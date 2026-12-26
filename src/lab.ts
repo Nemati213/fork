@@ -56,6 +56,32 @@ export function checkOp(op:Instruction){
   }
 }
 
+const fields:Record<string,string[]>={dash:['direction','range'],create:['speed','energy'],turn:['rate','nearest','incoming'],
+  field:['size','mode'],shoot:['power','interval'],stop:[],burst:[],split:['count','spread']}
+
+// Accept a program built outside the editor. Known fields are copied one by one,
+// so nothing else from the data reaches the simulation. Returns a reason on failure.
+export function readProgram(value:unknown):Program|string{
+  const data=value as {version?:unknown,ops?:unknown}|null
+  if(!data||typeof data!=='object'||data.version!==4||!Array.isArray(data.ops))return 'Нужна программа версии 4'
+  if(!data.ops.length||data.ops.length>MAX_OPS)return 'Нужно от 1 до '+MAX_OPS+' команд'
+  const ops:Instruction[]=[]
+  for(const raw of data.ops as Record<string,unknown>[]){
+    const own=raw&&typeof raw==='object'&&typeof raw.op==='string'&&Object.hasOwn(fields,raw.op)?fields[raw.op]:undefined
+    if(!own||!Number.isInteger(raw.line)||(raw.line as number)<1)return 'Неизвестная команда'
+    const op={} as Record<string,unknown>
+    for(const key of ['event','line','op','handle',...own,'key','after','near'])if(raw[key]!==undefined)op[key]=raw[key]
+    if(op.incoming!==undefined&&typeof op.incoming!=='boolean')return 'Строка '+raw.line+' · Неизвестный поиск цели'
+    const known=op as unknown as Instruction,issue=checkOp(known)
+    if(issue)return 'Строка '+raw.line+' · '+issue
+    ops.push(known)
+  }
+  if(!ops.some(op=>op.op==='create'||op.op==='dash'))return 'Добавьте создание снаряда или рывок'
+  for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
+    return 'Строка '+op.line+' · Нет создания снаряда '+op.handle
+  return {version:4,ops}
+}
+
 // Only visible enemy positions enter the targeting calculation. Heroes are sorted
 // by ID in step(), so equal distances always resolve to the same target.
 function scan(w:World,s:Shot,radius:number,incoming=false){

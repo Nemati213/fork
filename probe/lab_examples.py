@@ -1,0 +1,111 @@
+"""Примеры FORK Lab на Python. Должны совпадать с одноимёнными на JavaScript."""
+import json
+import sys
+
+from fork_lab import Program
+
+
+def guided_rocket():
+    game = Program()
+    rocket = game.shot("rocket")
+
+    @game.press("LMB")
+    def launch():
+        rocket.create(speed=220, energy=40)
+
+    @game.hold("LMB")
+    def steer():
+        rocket.turn_toward(game.cursor, 180)
+
+    @game.release("LMB")
+    def split():
+        rocket.split(8, 360)
+
+    return game
+
+
+def mine():
+    game = Program()
+    bomb = game.shot("mine")
+
+    @game.press("LMB")
+    def launch():
+        bomb.create(speed=300, energy=45)
+
+    @game.tick()
+    def wait(p):
+        with p.after(850):
+            p.stop()
+            with p.near(105):
+                p.burst()
+
+    return game
+
+
+def interceptor():
+    game = Program()
+    guard = game.shot("guard")
+
+    @game.press("LMB")
+    def launch():
+        guard.create(speed=180, energy=48)
+        guard.field(45, "absorb")
+
+    @game.tick()
+    def chase(p):
+        p.turn_toward(p.incoming(320), 540)
+
+    return game
+
+
+def drone():
+    game = Program()
+    helper = game.shot("drone")
+
+    @game.press("LMB")
+    def launch():
+        helper.create(speed=250, energy=75)
+
+    @game.tick()
+    def guard(p):
+        with p.after(500):
+            p.stop()
+            p.turn_toward(p.nearest(280), 300)
+            p.shoot(8, 700)
+
+    return game
+
+
+def dash_and_mine():
+    game = Program()
+    bomb, shot = game.shot("mine"), game.shot("shot")
+
+    @game.press("Space")
+    def leave():
+        bomb.create(speed=80, energy=35)
+        bomb.stop()
+        game.dash("move", 160)
+
+    @game.tick("Space")
+    def wait(p):
+        with p.near(105):
+            p.burst()
+
+    @game.press("LMB")
+    def fire():
+        shot.create(speed=540, energy=22)
+
+    return game
+
+
+EXAMPLES = {
+    "Управляемая ракета": guided_rocket,
+    "Мина": mine,
+    "Перехватчик": interceptor,
+    "Дрон-стрелок": drone,
+    "Рывок и мина": dash_and_mine,
+}
+
+if __name__ == "__main__":
+    out = {name: json.loads(build().json()) for name, build in EXAMPLES.items()}
+    sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False).encode())

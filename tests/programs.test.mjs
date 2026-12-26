@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {compile,LabError,paramsOf,samples,starter} from '../src/lab-compiler.ts'
-import {actionCost} from '../src/lab.ts'
+import {actionCost,readProgram} from '../src/lab.ts'
 import {keep,PROGRAM_LIMIT,readShelf} from '../src/programs.ts'
 
 const withParam=(source,p,value)=>source.slice(0,p.from)+value+source.slice(p.to)
@@ -61,4 +61,18 @@ test('button cost covers the dearest event of each key',()=>{
   assert.deepEqual(cost('Управляемая ракета'),[40,0])
   assert.deepEqual(cost('Рывок и мина'),[22,67])
   assert.deepEqual(cost('Веер из рывка'),[0,69])
+})
+
+test('a program from outside is copied field by field and refused with a reason',()=>{
+  for(const [name,code] of samples)assert.deepEqual(readProgram(JSON.parse(JSON.stringify(compile(code)))),compile(code),name)
+  const base=()=>JSON.parse(JSON.stringify(compile(starter)))
+  const edit=change=>{const p=base();change(p);return readProgram(p)}
+  assert.equal('evil' in edit(p=>{p.ops[0].evil=1;p.extra=1}).ops[0],false)
+  for(const value of [null,5,[],{},{version:3,ops:[]},{version:4,ops:[]},{version:4,ops:[null]},{version:4,ops:[{op:'constructor',line:1}]},
+    {version:4,ops:Array(17).fill(base().ops[0])}])assert.equal(typeof readProgram(value),'string')
+  assert.match(edit(p=>{p.ops[0].speed=9999}),/Строка 4.*speed/)
+  assert.match(edit(p=>{p.ops[0].energy='40'}),/energy/)
+  assert.match(edit(p=>{p.ops[1].handle='other'}),/Нет создания снаряда other/)
+  assert.match(edit(p=>{p.ops[1].incoming='yes'}),/поиск цели/)
+  assert.match(edit(p=>{p.ops[0].event='tick'}),/только по вводу/)
 })
