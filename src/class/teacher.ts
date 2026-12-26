@@ -7,6 +7,7 @@ import {compile,LabError} from '../lab-compiler.ts'
 import {codeEditor} from '../editor.ts'
 import {api,ApiError,type Cell,type GroupInfo,type GroupView,type Me,type StudentRow,type Task,type Try} from './api.ts'
 import {ago,el,h,plural,stars,store} from './dom.ts'
+import {lessons,missing,plan} from './lessons.ts'
 import {plans} from './plans.ts'
 import {stage} from './stage.ts'
 
@@ -138,6 +139,7 @@ function render(){
     h('div',{class:'entry'},h('span',{class:'code'+(group.open?'':' closed'),title:group.open?'Код входа':'Вход закрыт'},group.code),
       h('button',{class:'primary',onclick:()=>project()},'Показать классу')))
   const bar=h('div',{class:'bar'},
+    h('button',{onclick:lesson},'План урока'),
     h('button',{onclick:()=>groupForm(group)},'Задачи и название'),
     h('button',{onclick:async()=>{
       if(await attempt(api('PATCH','groups/'+group.id,{open:!group.open}))){toast(group.open?'Вход закрыт':'Вход открыт');await reload()}
@@ -185,6 +187,19 @@ function project(next:'code'|'board'='code'){
       h('p',{},'Первая решённая задача откроет рейтинг.'),h('div',{class:'row'},swap)],'show')
   }
   screen=next
+}
+function lesson(){
+  const {group,tasks}=view!
+  dialog('План урока',[h('p',{},'45 минут. Время примерное, подстройте под группу.'),h('ol',{class:'plan'},...plan.map(t=>h('li',{},t))),
+    ...lessons.map(l=>{
+      const absent=missing(l.tasks,tasks)
+      return h('details',{},h('summary',{},l.title),
+        h('p',{},l.tasks.map(id=>'«'+(challenges.find(c=>c.id===id)?.title??id)+'»').join(', ')),
+        h('p',{},h('b',{},'Начало. '),l.start),h('p',{},h('b',{},'Спросите. '),l.ask),h('p',{},h('b',{},'Если застряли. '),l.stuck),
+        absent.length?h('button',{onclick:async()=>{
+          if(await attempt(api('PATCH','groups/'+group.id,{tasks:[...group.tasks,...absent]}))){box.close();toast('Задачи выданы');await reload()}
+        }},'Выдать задачи этого занятия'):h('small',{},'Задачи уже выданы группе.'))
+    })])
 }
 function groupForm(group?:GroupInfo){
   const name=h('input',{id:'groupName',maxlength:60,required:true,placeholder:'Например, 7Б или Python по средам'}) as HTMLInputElement
@@ -302,6 +317,7 @@ function replay(scene:number){
   if(!c)return
   el('scenes').replaceChildren(...c.scenes.map((s,i)=>h('button',{'aria-pressed':String(i===scene),onclick:()=>replay(i)},s.name)))
   el('verdict').textContent=''
+  el('note').textContent=''
   try{pane.start(compile(shown.source),c.scenes[scene])}
   catch(e){
     if(!(e instanceof LabError))throw e
@@ -331,7 +347,7 @@ async function review(s:StudentRow,task:Task){
     if(!answer)return
     for(const b of buttons)b.setAttribute('aria-current','false')
     put(answer.source)
-    if(answer.note)toast(answer.note)
+    el('note').textContent=answer.note
   }
   el<HTMLDialogElement>('review').showModal()
   put(out.tries[0]?.source??library.find(c=>c.id===task.id)?.starter??'')

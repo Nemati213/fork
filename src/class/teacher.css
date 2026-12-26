@@ -87,7 +87,7 @@ aside{background:#fff;border-right:1px solid var(--line);padding:20px 16px;displ
 #tries button.done{background:#d3f3ea}
 #tries button[aria-current=true]{box-shadow:inset 0 0 0 3px var(--blue)}
 #tries small{font-weight:600;font-size:14px;overflow-wrap:anywhere}
-.replay{display:grid;grid-template-rows:minmax(180px,1fr) auto auto minmax(150px,.85fr);gap:10px;min-height:0}
+.replay{display:grid;grid-template-rows:minmax(180px,1fr) auto auto auto minmax(150px,.85fr);gap:10px;min-height:0}
 #labPlay{position:relative;border-radius:16px;overflow:hidden;background:var(--ground);border:1px solid var(--line)}
 #field{position:absolute;inset:0;width:100%;height:100%;outline:none}
 #replayBar{display:flex;gap:10px;justify-content:space-between;flex-wrap:wrap}
@@ -95,6 +95,11 @@ aside{background:#fff;border-right:1px solid var(--line);padding:20px 16px;displ
 #scenes button[aria-pressed=true]{background:#223a5a;color:#fff}
 #source{background:var(--code);border-radius:14px;overflow:hidden;min-height:0}
 #source .cm-editor{font-size:14.5px}
+#note:not(:empty){background:#fff6de;border-radius:12px;padding:10px 14px}
+.plan{margin:0;padding-left:22px;display:grid;gap:6px}
+#dialog details{border-top:1px solid var(--line);padding-top:12px}
+#dialog summary{cursor:pointer;font-weight:900;padding:4px 0}
+#dialog details p{margin:8px 0}
 #verdict{font-weight:800;min-height:1.5em}
 @media(max-width:900px){
   #app{grid-template-columns:minmax(0,1fr)}
@@ -107,6 +112,6 @@ aside{background:#fff;border-right:1px solid var(--line);padding:20px 16px;displ
   #review{height:auto}
   .reviewGrid{grid-template-columns:minmax(0,1fr)}
   #tries{max-height:180px}
-  .replay{grid-template-rows:240px auto auto 260px}
+  .replay{grid-template-rows:240px auto auto auto 260px}
   .plans{grid-template-columns:minmax(0,1fr)}
 }

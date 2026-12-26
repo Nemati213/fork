@@ -30,6 +30,7 @@ h1{font-size:clamp(38px,4.5vw,64px);line-height:1.02}
 .navy{background:#16243c;color:#e4edfb}
 .blue{background:var(--blue);color:#fff;display:flex;flex-wrap:wrap;gap:24px;align-items:center;justify-content:space-between}
 .lead{font-size:18px;max-width:62ch;margin-top:14px;color:var(--soft)}
+.own .lead{color:#33507a;font-size:19px}
 .steps,.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(20px,3vw,44px);margin-top:36px}
 .steps h3,.facts h3{font-size:22px;margin:18px 0 8px}
 .facts h3{margin-top:0;color:#8fd0ff}
