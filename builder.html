@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FORK Класс · Своя задача</title>
+  <link rel="icon" href="/mark.svg">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/teacher"><img src="/mark.svg" alt="">FORK <span>Класс</span></a>
+    <select id="shelf" aria-label="Мои задачи"></select>
+    <button id="remove" class="danger" hidden>Удалить</button>
+    <a class="button" href="/teacher">В кабинет</a>
+  </header>
+  <main id="builder">
+    <section id="labPlay">
+      <canvas id="field" tabindex="-1" aria-label="Сцена"></canvas><canvas id="mini" hidden></canvas>
+      <div id="palette" class="tile" role="group" aria-label="Что есть на сцене"></div>
+      <div id="notice" role="status"></div>
+      <div id="controls" class="tile">
+        <div id="scenes" role="group" aria-label="Сцены"></div>
+        <button id="record" class="sunny">Записать игру</button>
+        <button id="replay">Проверить запись</button>
+      </div>
+    </section>
+    <section id="form">
+      <ol id="steps">
+        <li><h2>Расставьте сцену</h2><p>Перетащите героя, мишени и круг. Кнопки слева вверху добавляют и убирают мишени.</p></li>
+        <li><h2>Напишите эталон</h2><p>Код, который решает задачу. Ученик его не увидит.</p><div id="solution" class="code"></div></li>
+        <li><h2>Запишите игру</h2><p>Нажмите «Записать игру» и сыграйте сцену с эталоном: мышь, ЛКМ, Space, WASD. Те же движения рук повторятся у каждого ученика, а решать будет его код.</p><p id="recorded"></p></li>
+        <li><h2>Выберите цели</h2><p>После записи здесь появятся результаты вашей игры. Отметьте то, чего должен добиться ученик.</p><div id="goals"></div></li>
+        <li><h2>Дайте заготовку</h2><p>С неё ученик начинает. Она должна запускаться, но не решать задачу.</p><div id="starter" class="code"></div></li>
+        <li><h2>Опишите задачу</h2>
+          <label>Название <input id="title" maxlength="60"></label>
+          <label>Чему учит <input id="topic" maxlength="80"></label>
+          <label>Условие <textarea id="story" rows="3" maxlength="600"></textarea></label>
+          <label>Подсказка <textarea id="hint" rows="2" maxlength="300"></textarea></label>
+          <label>Сложность <select id="level"><option value="1">Первые шаги</option><option value="2">Условия и события</option><option value="3">Для уверенных</option></select></label></li>
+      </ol>
+      <div id="save"><p id="status" role="status"></p><button id="go" class="primary">Сохранить задачу</button></div>
+    </section>
+  </main>
+  <script type="module" src="/src/class/builder.ts"></script>
+</body>
+</html>

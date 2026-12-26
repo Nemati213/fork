@@ -1,6 +1,6 @@
-import type {Report} from '../challenge.ts'
+import type {Challenge,Report} from '../challenge.ts'
 
-export type Limits={teachers:number,groups:number,students:number}
+export type Limits={teachers:number,groups:number,students:number,tasks:number}
 export type Me={user:{id:number,name:string,email:string,role:'owner'|'teacher'},
   org:{id:number,name:string,plan:'trial'|'solo'|'school',until:number,active:boolean,limits:Limits}}
 export type GroupInfo={id:number,name:string,code:string,open:boolean,archived:boolean,created:number,
@@ -13,7 +13,7 @@ export type GroupView={group:GroupInfo,tasks:Task[],students:StudentRow[]}
 export type Try={id:number,task:string,source:string,ok:boolean,stars:number,energy:number,ops:number,
   passed:number,total:number,error:string,created:number}
 export type Join={student:{id:number,nick:string,key:string},group:{name:string}}
-export type Play=Join & {tasks:Task[],cells:Record<string,Cell>,sources:Record<string,string>}
+export type Play=Join & {tasks:Task[],cells:Record<string,Cell>,sources:Record<string,string>,custom:Challenge[]}
 export type Submitted={report:Report,cell:Cell}
 export type Rank={nick:string,stars:number,solved:number,energy:number,me:boolean}
 

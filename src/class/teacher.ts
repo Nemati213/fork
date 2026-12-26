@@ -2,7 +2,7 @@ import '@fontsource-variable/nunito'
 import './base.css'
 import './teacher.css'
 import {challenges} from '../challenges.ts'
-import type {Run} from '../challenge.ts'
+import type {Challenge,Run} from '../challenge.ts'
 import {compile,LabError} from '../lab-compiler.ts'
 import {codeEditor} from '../editor.ts'
 import {api,ApiError,type Cell,type GroupInfo,type GroupView,type Me,type StudentRow,type Task,type Try} from './api.ts'
@@ -11,6 +11,7 @@ import {plans} from './plans.ts'
 import {stage} from './stage.ts'
 
 const STUCK=3
+let library:Challenge[]=challenges
 let me:Me,groups:GroupInfo[]=[],view:GroupView|undefined,drawn=''
 const play=()=>location.origin+'/play'
 
@@ -76,7 +77,9 @@ function account(){
   const left=days(),late=!me.org.active
   el('account').replaceChildren(
     h('button',{class:late?'late':'',onclick:billing},'Тариф «'+plans[me.org.plan].name+'» · '+(late?'закончился':plural(left,'день','дня','дней'))),
+    h('a',{class:'button',href:'/builder'},'Свои задачи'),
     h('button',{onclick:people},'Учителя'),
+    h('button',{onclick:password},'Сменить пароль'),
     h('button',{onclick:async()=>{await attempt(api('POST','logout'));location.href='/'}},'Выйти, '+me.user.name))
 }
 function sidebar(){
@@ -186,9 +189,9 @@ function project(next:'code'|'board'='code'){
 function groupForm(group?:GroupInfo){
   const name=h('input',{id:'groupName',maxlength:60,required:true,placeholder:'Например, 7Б или Python по средам'}) as HTMLInputElement
   if(group)name.value=group.name
-  const picks=challenges.map(c=>{
+  const picks=library.map(c=>{
     const input=h('input',{type:'checkbox',value:c.id}) as HTMLInputElement
-    input.checked=group?group.tasks.includes(c.id):true
+    input.checked=group?group.tasks.includes(c.id):challenges.includes(c)
     return {input,row:h('label',{},input,c.title,h('small',{},c.topic))}
   })
   const all=h('button',{type:'button',onclick:()=>{
@@ -251,6 +254,16 @@ async function people(){
         catch(err){error.textContent=(err as Error).message}
       }},field('tName','Имя'),field('tEmail','Почта','email'),field('tPass','Временный пароль','password'),error,h('button',{class:'primary'},'Добавить учителя'))])
 }
+function password(){
+  const error=h('p',{class:'wrong',role:'alert'}),value=(id:string)=>el<HTMLInputElement>(id).value
+  dialog('Смена пароля',[h('form',{onsubmit:async(e:Event)=>{
+    e.preventDefault()
+    try{await api('POST','password',{old:value('pOld'),new:value('pNew')});box.close();toast('Пароль изменён, другие устройства отключены')}
+    catch(err){error.textContent=(err as Error).message}
+  }},h('label',{},'Старый пароль',h('input',{id:'pOld',type:'password',required:true,autocomplete:'current-password'})),
+    h('label',{},'Новый пароль',h('input',{id:'pNew',type:'password',required:true,minlength:8,maxlength:200,autocomplete:'new-password'})),
+    error,h('button',{class:'primary'},'Сменить пароль'))])
+}
 function billing(){
   const chosen=me.org.plan==='school'?'school':'solo'
   const option=(id:'solo'|'school')=>{
@@ -285,7 +298,7 @@ function end(run:Run){
 function replay(scene:number){
   if(!shown)return
   shown.scene=scene
-  const c=challenges.find(c=>c.id===shown!.task.id)
+  const c=library.find(c=>c.id===shown!.task.id)
   if(!c)return
   el('scenes').replaceChildren(...c.scenes.map((s,i)=>h('button',{'aria-pressed':String(i===scene),onclick:()=>replay(i)},s.name)))
   el('verdict').textContent=''
@@ -318,10 +331,10 @@ async function review(s:StudentRow,task:Task){
     if(!answer)return
     for(const b of buttons)b.setAttribute('aria-current','false')
     put(answer.source)
-    toast(answer.note)
+    if(answer.note)toast(answer.note)
   }
   el<HTMLDialogElement>('review').showModal()
-  put(out.tries[0]?.source??challenges.find(c=>c.id===task.id)?.starter??'')
+  put(out.tries[0]?.source??library.find(c=>c.id===task.id)?.starter??'')
 }
 el('review').addEventListener('close',()=>{pane.stop();void refresh()})
 
@@ -341,6 +354,8 @@ async function start(){
   el('auth').hidden=true
   el('app').hidden=false
   account()
+  const own=await attempt(api<{tasks:Challenge[]}>('GET','tasks'))
+  library=[...challenges,...own?.tasks??[]]
   await reload()
 }
 try{me=await api<Me>('GET','me');await start()}

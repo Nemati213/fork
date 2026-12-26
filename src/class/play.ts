@@ -23,7 +23,7 @@ const editor=codeEditor(el('editor'),'',()=>run(),source=>{
 const source=()=>editor.state.doc.toString()
 const draftKey=()=>'fork-class:'+me.student.id+':'+task.id
 const savedSource=()=>store.get(draftKey())??me.sources[task.id]??task.starter
-const list=()=>me.tasks.flatMap(t=>challenges.find(c=>c.id===t.id)??[])
+const list=()=>me.tasks.flatMap(t=>[...challenges,...me.custom].find(c=>c.id===t.id)??[])
 
 function say(text:string,tone='',...extra:Node[]){
   el('status').className=tone

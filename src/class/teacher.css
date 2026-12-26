@@ -10,8 +10,8 @@ aside{background:#fff;border-right:1px solid var(--line);padding:20px 16px;displ
 #groups button[aria-current=true]{background:var(--sky);color:#0f56b4}
 #groups small{font-weight:800;color:var(--soft);font-size:14px}
 #account{margin-top:auto;display:grid;gap:4px;border-top:1px solid var(--line);padding-top:14px;font-size:15px}
-#account button{justify-content:flex-start;background:transparent;padding:6px 10px;min-height:40px;font-size:15px}
-#account button:hover{background:#eef4fd}
+#account button,#account .button{justify-content:flex-start;background:transparent;padding:6px 10px;min-height:40px;font-size:15px}
+#account button:hover,#account .button:hover{background:#eef4fd}
 #account .late{color:var(--red)}
 #main{padding:28px clamp(16px,3vw,40px) 60px;display:grid;gap:24px;align-content:start}
 .top{display:flex;flex-wrap:wrap;gap:16px 28px;align-items:end;justify-content:space-between}

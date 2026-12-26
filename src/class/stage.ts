@@ -1,4 +1,4 @@
-import {HZ} from '../abilities.ts'
+import {HZ,type Input} from '../abilities.ts'
 import {angle,type Point} from '../map.ts'
 import {Run,type Scene} from '../challenge.ts'
 import type {Program} from '../lab.ts'
@@ -6,7 +6,7 @@ import {draw,record,resize,resetCamera,frameOn,pointTo,marks,mouse,labCursor} fr
 import {hear,unlock} from '../audio.ts'
 
 // Plays graded scenes on the shared arena canvas. One stage per page.
-export function stage(canvas:HTMLCanvasElement,hooks:{tick?:(run:Run)=>void,end?:(run:Run)=>void}){
+export function stage(canvas:HTMLCanvasElement,hooks:{tick?:(run:Run)=>void,end?:(run:Run)=>void,input?:(run:Run,input:Input)=>void}){
   let program:Program={version:4,ops:[]},run:Run|undefined
   let playing=false,manual=false,slow=false,acc=0,last=performance.now(),tail=0
   let down=false,queued=false,space=false,spaceQueued=false
@@ -44,8 +44,10 @@ export function stage(canvas:HTMLCanvasElement,hooks:{tick?:(run:Run)=>void,end?
       while(acc>=1&&playing){
         if(manual){
           const key=(name:string)=>Number(keys.has('Key'+name)),cursor=labCursor()
-          run.step({x:key('D')-key('A'),y:key('S')-key('W'),aim:angle(run.world.heroes[0].p,cursor),
-            fire:queued||down,dash:spaceQueued||space,cursor})
+          const input={x:key('D')-key('A'),y:key('S')-key('W'),aim:angle(run.world.heroes[0].p,cursor),
+            fire:queued||down,dash:spaceQueued||space,cursor}
+          hooks.input?.(run,input)
+          run.step(input)
           queued=spaceQueued=false
         }else run.step()
         record(run.world);hear(run.world)
@@ -82,6 +84,13 @@ export function stage(canvas:HTMLCanvasElement,hooks:{tick?:(run:Run)=>void,end?
   requestAnimationFrame(frame)
   return {show,start,unlock,
     stop(){playing=false;manual=false},
+    // Drag support for the task builder. Marker 4 is the goal circle.
+    place(id:number,p:Point){
+      const hero=run?.world.heroes[id]
+      if(hero)hero.p=hero.prev={...p}
+      else for(const m of marks)if(m.p)m.p=p
+    },
+    get run(){return run},
     slow(){slow=!slow;return slow},
     get manual(){return manual},get playing(){return playing}}
 }
