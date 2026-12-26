@@ -16,11 +16,18 @@ function derive(password:string,salt:string){
   })
 }
 
-export async function account(body:Body){
-  const email=emailOf(body.email),user=name(body.name),password=body.password
+export async function hashed(password:unknown){
   if(typeof password!=='string'||[...password].length<8)invalid('Пароль должен содержать минимум 8 знаков')
   const salt=randomBytes(16).toString('hex')
-  return {email,name:user,password:salt+':'+await derive(password,salt)}
+  return salt+':'+await derive(password,salt)
+}
+async function matches(password:string,stored:string){
+  const [salt,expected]=stored.split(':')
+  return timingSafeEqual(encoder.encode(await derive(password,salt)),encoder.encode(expected))
+}
+export async function account(body:Body){
+  const email=emailOf(body.email),user=name(body.name)
+  return {email,name:user,password:await hashed(body.password)}
 }
 
 export function addTeacher(db:DatabaseSync,org:number,role:Teacher['role'],user:Awaited<ReturnType<typeof account>>){
@@ -38,9 +45,7 @@ export async function login(db:DatabaseSync,body:Body){
   const email=emailOf(body.email)
   if(typeof body.password!=='string')invalid()
   const row=db.prepare('SELECT id,password FROM teachers WHERE email=?').get(email)
-  const [salt,expected]=String(row?.password??dummy).split(':')
-  const actual=await derive(body.password,salt)
-  if(!timingSafeEqual(encoder.encode(actual),encoder.encode(expected))||!row)
+  if(!await matches(body.password,String(row?.password??dummy))||!row)
     throw new Failure(401,'credentials','Неверная почта или пароль')
   return Number(row.id)
 }
@@ -101,5 +106,15 @@ export function sessions(db:DatabaseSync,req:IncomingMessage,res:ServerResponse,
       return addTeacher(db,org.id,'teacher',user)
     })
   }
-  return {current,set,me,owner,signup,invite}
+  async function password(body:Body){
+    const id=current('teacher'),row=db.prepare('SELECT password FROM teachers WHERE id=?').get(id)!
+    if(typeof body.old!=='string'||!await matches(body.old,String(row.password)))
+      throw new Failure(403,'credentials','Старый пароль не подошёл')
+    const next=await hashed(body.new)
+    transaction(db,()=>{
+      db.prepare('UPDATE teachers SET password=? WHERE id=?').run(next,id)
+      db.prepare('DELETE FROM sessions WHERE teacher=? AND hash<>?').run(id,digest(cookie('teacher')!))
+    })
+  }
+  return {current,set,me,owner,signup,invite,password}
 }

@@ -77,7 +77,7 @@ test('регистрация → группа → проверка в симул
   const {me,group,code,path}=await classroom()
   assert.deepEqual(me.user,{id:1,role:'owner',email:'owner@example.org',name:'Анна'})
   assert.equal(me.org.until,now()+14*day)
-  assert.deepEqual(me.org.limits,{teachers:1,groups:1,students:15})
+  assert.deepEqual(me.org.limits,{teachers:1,groups:1,students:15,tasks:3})
   assert.deepEqual(await teacher.get('me'),me)
   assert.match(code,/^[A-HJ-NP-Z2-9]{6}$/)
   assert.deepEqual(group.tasks,challenges.map(t=>t.id))
@@ -365,7 +365,7 @@ test('файловая база переживает перезапуск, ад�
     admin('backup',backup)
     const copy=new DatabaseSync(backup)
     try{
-      assert.equal(copy.prepare('PRAGMA user_version').get().user_version,1)
+      assert.equal(copy.prepare('PRAGMA user_version').get().user_version,2)
       assert.equal(copy.prepare('SELECT status FROM invoices').get().status,'paid')
       assert.equal(copy.prepare('SELECT source FROM attempts').get().source,good)
     }finally{copy.close()}
@@ -376,7 +376,7 @@ test('зависший поток прерывается через 3 с, оче
   const fixture=`import {parentPort,threadId} from 'node:worker_threads'
     parentPort.on('message',({task})=>{
       if(task==='hang')Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0)
-      parentPort.postMessage(threadId)
+      parentPort.postMessage({report:threadId})
     })`
   const queue=grader(new URL('data:text/javascript,'+encodeURIComponent(fixture)))
   t.after(()=>queue.close())

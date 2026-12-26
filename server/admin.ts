@@ -1,4 +1,8 @@
-import {database,day,limits} from './db.ts'
+import {randomBytes} from 'node:crypto'
+import {writeFileSync} from 'node:fs'
+import {hashed} from './auth.ts'
+import {database,day,limits,transaction} from './db.ts'
+import {demo} from './demo.ts'
 
 function positive(input:string){
   const n=Number(input)
@@ -6,7 +10,7 @@ function positive(input:string){
   return n
 }
 
-function admin(){
+async function admin(){
   const [command,...args]=process.argv.slice(2)
   const db=database(process.env.FORK_DB??'data/fork.sqlite')
   try{
@@ -31,13 +35,42 @@ function admin(){
     }else if(command==='backup'&&args.length===1&&args[0]){
       db.prepare('VACUUM INTO ?').run(args[0])
       console.log('Копия сохранена',args[0])
-    }else throw new Error('Команды: orgs | plan <orgId> <trial|solo|school> <дней> | invoices | invoice <id> <new|sent|paid|cancelled> | backup <файл>')
+    }else if(command==='password'&&args.length===1){
+      const row=db.prepare('SELECT id FROM teachers WHERE email=?').get(args[0].trim().toLowerCase())
+      if(!row)throw new Error('Учитель не найден')
+      const password=randomBytes(9).toString('base64url'),stored=await hashed(password)
+      transaction(db,()=>{
+        db.prepare('UPDATE teachers SET password=? WHERE id=?').run(stored,row.id)
+        db.prepare('DELETE FROM sessions WHERE teacher=?').run(row.id)
+      })
+      console.log('Временный пароль',password)
+    }else if(command==='export-org'&&args.length===2){
+      const id=positive(args[0]),org=db.prepare('SELECT * FROM orgs WHERE id=?').get(id)
+      if(!org)throw new Error('Организация не найдена')
+      const all=(sql:string)=>db.prepare(sql).all(id)
+      const data={org,teachers:all('SELECT id,name,email,role FROM teachers WHERE org=?'),
+        groups:all('SELECT * FROM groups WHERE org=?'),tasks:all('SELECT * FROM tasks WHERE org=?'),
+        invoices:all('SELECT * FROM invoices WHERE org=?'),
+        students:all('SELECT s.id,s.grp,s.nick,s.created,s.lastSeen FROM students s JOIN groups g ON g.id=s.grp WHERE g.org=?'),
+        attempts:all('SELECT a.* FROM attempts a JOIN students s ON s.id=a.student JOIN groups g ON g.id=s.grp WHERE g.org=?')}
+      writeFileSync(args[1],JSON.stringify(data,null,1),{flag:'wx'})
+      console.log('Выгружено',args[1])
+    }else if(command==='delete-org'&&args.length===2){
+      // The exact name protects from a mistyped number.
+      if(!db.prepare('DELETE FROM orgs WHERE id=? AND name=?').run(positive(args[0]),args[1]).changes)
+        throw new Error('Номер и точное название не совпали, ничего не удалено')
+      console.log('Удалено',args[1])
+    }else if(command==='demo'&&args.length===1){
+      const password=randomBytes(9).toString('base64url')
+      console.log('Группа',await demo(db,args[0],password,Date.now()))
+      console.log('Вход',args[0],'пароль',password)
+    }else throw new Error('Команды: orgs | plan <orgId> <trial|solo|school> <дней> | invoices | invoice <id> <new|sent|paid|cancelled> | backup <файл> | password <почта> | export-org <orgId> <файл> | delete-org <orgId> <точное название> | demo <почта>')
   }finally{
     db.close()
   }
 }
 
-try{admin()}
+try{await admin()}
 catch(e){
   console.error(e instanceof Error?e.message:'Ошибка команды')
   process.exitCode=1

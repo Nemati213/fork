@@ -31,6 +31,7 @@
 | Учителей | 1 | 1 | 20 |
 | Групп | 1 | 5 | 200 |
 | Учеников в группе | 15 | 40 | 40 |
+| Своих задач | 3 | 50 | 500 |
 
 После окончания срока данные доступны для чтения и выгрузки, новые группы, входы новых учеников и проверки отклоняются с кодом `plan_expired`. Оплата по счёту: учитель оставляет заявку, владелец сервиса включает тариф командой `npm run admin -- plan <orgId> <plan> <дней>`.
 
@@ -43,10 +44,10 @@
 ```ts
 type Me={user:{id:number,name:string,email:string,role:'owner'|'teacher'},
   org:{id:number,name:string,plan:'trial'|'solo'|'school',until:number,active:boolean,
-    limits:{teachers:number,groups:number,students:number}}}
+    limits:{teachers:number,groups:number,students:number,tasks:number}}}
 type GroupInfo={id:number,name:string,code:string,open:boolean,archived:boolean,created:number,
   students:number,tasks:string[],solved:number,lastActive:number|null}
-// клетка таблицы: лучший результат ученика по задаче
+// клетка таблицы: лучший результат решённой задачи или последняя попытка нерешённой
 type Cell={tries:number,ok:boolean,stars:number,energy:number,ops:number,passed:number,total:number,
   last:number,error:string}
 type Task={id:string,title:string,topic:string,level:1|2|3}
@@ -73,6 +74,11 @@ type Task={id:string,title:string,topic:string,level:1|2|3}
 | `POST /api/teachers` | `{name,email,password}` | `{id,name,email,role}`, только owner |
 | `GET /api/teachers` | | `{teachers:[…]}` |
 | `DELETE /api/teachers/:id` | | `{ok:true}`, только owner, не себя |
+| `POST /api/password` | `{old,new}` | `{ok:true}`, выходит на других устройствах |
+| `GET /api/tasks` | | `{tasks:(Challenge & {solution:string})[]}`, свои задачи школы |
+| `POST /api/tasks` | `{task:Challenge,solution}` | `{task,report}`. Эталон обязан решать задачу, а заготовка нет |
+| `PATCH /api/tasks/:id` | `{task,solution}` | `{task,report}` |
+| `DELETE /api/tasks/:id` | | `{ok:true}`, задача исчезает из групп |
 | `POST /api/billing` | `{plan:'solo'|'school',company,inn?,contact,comment?}` | `{id,status:'new'}` |
 
 Ученик:
@@ -80,9 +86,28 @@ type Task={id:string,title:string,topic:string,level:1|2|3}
 | Запрос | Тело | Ответ |
 |---|---|---|
 | `POST /api/join` | `{code,nick,key?}` | `{student:{id,nick,key},group:{name}}`. Если имя занято и ключ не подошёл — `409 nick_taken` |
-| `GET /api/play` | | `{student:{id,nick,key},group:{name},tasks:Task[],cells:Record<string,Cell>,sources:Record<string,string>}`, в `sources` последний отправленный код |
+| `GET /api/play` | | `{student:{id,nick,key},group:{name},tasks:Task[],cells:Record<string,Cell>,sources:Record<string,string>,custom:Challenge[]}`, в `sources` последний отправленный код, в `custom` выданные задачи школы |
 | `POST /api/submit` | `{task,source}` | `{report:Report,cell:Cell}`, `Report` из `src/challenge.ts` |
 | `GET /api/board` | | `{rows:{nick,stars,solved,energy,me:boolean}[]}` |
 | `POST /api/leave` | | `{ok:true}` |
 
-Лучший результат: сначала решено, затем больше звёзд, меньше энергии, меньше команд. В таблице группы сортировка по звёздам, числу решённых, затем меньшей сумме энергии.
+Лучший результат: сначала решено, затем больше звёзд, меньше энергии, меньше команд. В таблице группы сортировка по звёздам, числу решённых, затем меньшей сумме энергии решённых задач. Неудачные попытки место не ухудшают.
+
+## Свои задачи
+
+Учитель расставляет героя и мишени, пишет эталон и записывает собственную игру. Запись превращается в ключевые кадры сценария. Формат проверяет `src/custom.ts`: сервер собирает задачу заново из известных полей, ограничивает размеры и принимает её, только если эталон проходит все сцены, а заготовка нет. Номера вида `own-12` видны только своей школе.
+
+## Команды владельца сервиса
+
+`npm run admin -- <команда>`
+
+| Команда | Что делает |
+|---|---|
+| `orgs`, `invoices` | Список школ и заявок |
+| `plan <orgId> <тариф> <дней>` | Включает тариф |
+| `invoice <id> <new\|sent\|paid\|cancelled>` | Меняет статус заявки |
+| `password <почта>` | Выдаёт временный пароль и завершает сессии учителя |
+| `demo <почта>` | Создаёт вымышленную школу «Пример» с 12 учениками для показа |
+| `export-org <orgId> <файл>` | Выгружает данные школы без паролей и ключей |
+| `delete-org <orgId> <точное название>` | Удаляет школу навсегда |
+| `backup <файл>` | Копия всей базы |

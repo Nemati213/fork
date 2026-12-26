@@ -4,9 +4,9 @@ import {dirname} from 'node:path'
 
 export const day=86400000
 export const limits={
-  trial:{teachers:1,groups:1,students:15},
-  solo:{teachers:1,groups:5,students:40},
-  school:{teachers:20,groups:200,students:40}
+  trial:{teachers:1,groups:1,students:15,tasks:3},
+  solo:{teachers:1,groups:5,students:40,tasks:50},
+  school:{teachers:20,groups:200,students:40,tasks:500}
 }
 export type Plan=keyof typeof limits
 export type Org={id:number,name:string,plan:Plan,until:number}
@@ -60,6 +60,15 @@ const schema=`
   ) STRICT;
   PRAGMA user_version=1;
 `
+// Each step upgrades a database made by the previous release.
+const upgrades=[schema,`
+  CREATE TABLE tasks(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, org INTEGER NOT NULL REFERENCES orgs ON DELETE CASCADE,
+    data TEXT NOT NULL, solution TEXT NOT NULL, created INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX shelf ON tasks(org);
+  PRAGMA user_version=2;
+`]
 
 export function transaction<T>(db:DatabaseSync,fn:()=>T){
   db.exec('BEGIN IMMEDIATE')
@@ -79,9 +88,9 @@ export function database(file:string|DatabaseSync){
   try{
     db.exec('PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL')
     transaction(db,()=>{
-      const version=db.prepare('PRAGMA user_version').get()!.user_version
-      if(version===0)db.exec(schema)
-      else if(version!==1)throw new Error('Неизвестная версия базы')
+      const version=Number(db.prepare('PRAGMA user_version').get()!.user_version)
+      if(version>upgrades.length)throw new Error('База создана более новой версией FORK Класс')
+      for(const sql of upgrades.slice(version))db.exec(sql)
     })
     return db
   }catch(e){

@@ -27,13 +27,12 @@ export function error(res:ServerResponse,e:unknown){
   json(res,{error:{code:'internal',message:'Внутренняя ошибка сервера'}},500)
 }
 
-const limit=32*1024
-export async function readBody(req:IncomingMessage,origin:string):Promise<Body>{
+export async function readBody(req:IncomingMessage,origin:string,limit=32*1024):Promise<Body>{
   if(req.headers.origin!==origin)throw new Failure(403,'origin','Недопустимый источник запроса')
   const type=req.headers['content-type']?.split(';')[0].trim().toLowerCase()
   if(type!=='application/json')
     throw new Failure(415,'content_type','Ожидается application/json')
-  const tooLarge=new Failure(413,'too_large','Запрос больше 32 КБ')
+  const tooLarge=new Failure(413,'too_large','Запрос больше '+limit/1024+' КБ')
   if(Number(req.headers['content-length'])>limit)throw tooLarge
   const decoder=new TextDecoder()
   let text='',size=0

@@ -1,7 +1,8 @@
 import type {DatabaseSync} from 'node:sqlite'
 import {transaction,type Group,type Org} from './db.ts'
 import {info} from './results.ts'
-import {active,assignment,code,Failure,field,flag,invalid,missing,name,quota,taskIds,tasks,unauthorized,type Body} from './validation.ts'
+import {catalog,course} from './catalog.ts'
+import {active,assignment,code,Failure,field,flag,invalid,missing,name,quota,taskIds,unauthorized,type Body} from './validation.ts'
 
 function uniqueCode(db:DatabaseSync){
   let next=code()
@@ -11,7 +12,7 @@ function uniqueCode(db:DatabaseSync){
 
 export function changeGroup(db:DatabaseSync,orgId:number,now:()=>number,body:Body,id?:number){
   return transaction(db,()=>{
-    const group=id===undefined?undefined:info(db,orgId,id)
+    const group=id===undefined?undefined:info(db,orgId,id),known=catalog(db,orgId)
     const archived=group?flag(body.archived,Number(group.archived)):0
     if(!group||(group.archived&&!archived)){
       const org=db.prepare('SELECT * FROM orgs WHERE id=?').get(orgId) as Org
@@ -20,13 +21,13 @@ export function changeGroup(db:DatabaseSync,orgId:number,now:()=>number,body:Bod
     }
     if(!group){
       const created=db.prepare('INSERT INTO groups(org,name,code,created,tasks) VALUES (?,?,?,?,?)')
-        .run(orgId,name(body.name),uniqueCode(db),now(),assignment(body.tasks))
+        .run(orgId,name(body.name),uniqueCode(db),now(),assignment(body.tasks,known,course.keys()))
       return info(db,orgId,created.lastInsertRowid)
     }
     if(body.newCode!==undefined&&body.newCode!==true)invalid()
     db.prepare('UPDATE groups SET name=?,open=?,archived=?,code=?,tasks=? WHERE id=? AND org=?')
       .run(body.name===undefined?group.name:name(body.name),flag(body.open,Number(group.open)),archived,
-        body.newCode?uniqueCode(db):group.code,assignment(body.tasks===undefined?group.tasks:body.tasks),group.id,orgId)
+        body.newCode?uniqueCode(db):group.code,assignment(body.tasks===undefined?group.tasks:body.tasks,known),group.id,orgId)
     return info(db,orgId,group.id)
   })
 }
@@ -63,16 +64,16 @@ export function join(db:DatabaseSync,body:Body,now:number){
 }
 
 export function pupil(db:DatabaseSync,id:number,now:number){
-  const row=db.prepare(`SELECT s.id,s.nick,s.key,g.name,g.id AS grp,g.tasks,g.archived,o.until
+  const row=db.prepare(`SELECT s.id,s.nick,s.key,g.name,g.id AS grp,g.org,g.tasks,g.archived,o.until
     FROM students s JOIN groups g ON g.id=s.grp JOIN orgs o ON o.id=g.org WHERE s.id=?`).get(id) as
-    Student & Pick<Group,'name'|'tasks'|'archived'> & {grp:number,until:number}
+    Student & Pick<Group,'name'|'tasks'|'archived'> & {grp:number,org:number,until:number}
   if(!row)unauthorized()
   db.prepare('UPDATE students SET lastSeen=? WHERE id=? AND lastSeen<>?').run(now,id,now)
-  return {...details(row,row),grp:row.grp,ids:taskIds(row),archived:row.archived,until:row.until}
+  return {...details(row,row),grp:row.grp,org:row.org,ids:taskIds(row),archived:row.archived,until:row.until}
 }
 
 export function canSubmit(student:ReturnType<typeof pupil>,task:string,now:number){
-  if(!tasks.has(task)||!student.ids.includes(task))missing('Задача не выдана')
+  if(!student.ids.includes(task))missing('Задача не выдана')
   active(student,now)
   if(student.archived)throw new Failure(403,'closed','Группа в архиве')
 }

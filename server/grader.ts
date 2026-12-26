@@ -1,8 +1,11 @@
 import {Worker} from 'node:worker_threads'
-import type {Report} from '../src/challenge.ts'
+import type {Challenge,Report} from '../src/challenge.ts'
 import {Failure} from './validation.ts'
 
-type Job={source:string,task:string,resolve:(r:Report)=>void,reject:(e:Error)=>void}
+// Course tasks travel by ID, tasks made by a school travel whole.
+export type Check={source:string,task:string|Challenge,solvable?:boolean}
+export type Answer={report?:Report,refused?:string}
+type Job=Check & {resolve:(r:Report)=>void,reject:(e:Error)=>void}
 // A full class of 40 can submit at the same time.
 const capacity=64
 const busy=()=>new Failure(503,'busy','Очередь проверок занята. Попробуйте позже')
@@ -25,10 +28,11 @@ export function grader(url=new URL('./worker.ts',import.meta.url)){
   }
   function spawn(){
     const w=new Worker(url)
-    w.on('message',(report:Report)=>{
+    w.on('message',({report,refused}:Answer)=>{
       if(w!==worker)return
       clearTimeout(timer)
-      current!.resolve(report)
+      if(report)current!.resolve(report)
+      else current!.reject(new Failure(400,'invalid',refused!))
       current=undefined
       next()
     })
@@ -43,7 +47,7 @@ export function grader(url=new URL('./worker.ts',import.meta.url)){
       const w=worker??=spawn()
       current=job
       timer=setTimeout(()=>failed(w,new Failure(503,'timeout','Проверка заняла больше 3 секунд')),3000)
-      w.postMessage({source:job.source,task:job.task})
+      w.postMessage({source:job.source,task:job.task,solvable:job.solvable})
     }catch{
       clearTimeout(timer)
       stop()
@@ -52,10 +56,10 @@ export function grader(url=new URL('./worker.ts',import.meta.url)){
       next()
     }
   }
-  function grade(source:string,task:string){
+  function grade(source:string,task:string|Challenge,solvable=false){
     if(queue.length>=capacity)throw busy()
     return new Promise<Report>((resolve,reject)=>{
-      queue.push({source,task,resolve,reject})
+      queue.push({source,task,solvable,resolve,reject})
       next()
     })
   }

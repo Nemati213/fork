@@ -1,7 +1,8 @@
 import type {DatabaseSync} from 'node:sqlite'
 import type {Report} from '../src/challenge.ts'
 import type {Group} from './db.ts'
-import {missing,taskIds,tasks} from './validation.ts'
+import type {Task} from './catalog.ts'
+import {missing,taskIds} from './validation.ts'
 
 type Stats={students:number,solved:number,lastActive:number|null}
 type Score=Pick<Report,'stars'|'energy'|'ops'|'passed'|'total'|'error'>
@@ -28,16 +29,21 @@ export function info(db:DatabaseSync,org:number,id:number){
   return groups(db,org,id)[0]??missing()
 }
 
-export function describe(ids:string[]){
-  return ids.flatMap(id=>tasks.get(id)??[])
+export function describe(ids:string[],tasks:Map<string,Task>){
+  return ids.flatMap(id=>{
+    const t=tasks.get(id)
+    return t?[{id,title:t.title,topic:t.topic,level:t.level}]:[]
+  })
 }
 
-// Rank only IDs and scores. The latest source can differ from the best submission.
+// A solved task shows its best attempt, an unsolved one shows the latest failure.
+// The latest source can differ from the best submission.
 function results(db:DatabaseSync,group:number,student?:number,task?:string){
   const rows=db.prepare(`
     WITH ranked AS (
       SELECT a.id, row_number() OVER (
-        PARTITION BY a.student,a.task ORDER BY a.ok DESC,a.stars DESC,a.energy,a.ops,a.id DESC
+        PARTITION BY a.student,a.task ORDER BY a.ok DESC,a.stars DESC,
+        CASE WHEN a.ok THEN a.energy END,CASE WHEN a.ok THEN a.ops END,a.id DESC
       ) AS place, count(*) OVER pair AS tries, max(a.id) OVER pair AS latest
       FROM students s JOIN groups g ON g.id=s.grp JOIN attempts a ON a.student=s.id
       WHERE s.grp=? AND (? IS NULL OR s.id=?) AND (? IS NULL OR a.task=?)
@@ -73,7 +79,8 @@ export function roster(db:DatabaseSync,group:number){
     for(const cell of Object.values(student.cells)){
       stars+=cell.stars
       solved+=Number(cell.ok)
-      energy+=cell.energy
+      // Failed tries must not cost a place in the ranking.
+      if(cell.ok)energy+=cell.energy
     }
     return {student,stars,solved,energy}
   }).sort((a,b)=>b.stars-a.stars||b.solved-a.solved||a.energy-b.energy)
@@ -95,8 +102,8 @@ function quote(s:string){
   return '"'+(/^[=+\-@\t]/.test(s)?"'":'')+s.replaceAll('"','""')+'"'
 }
 
-export function csv(rows:ReturnType<typeof roster>,ids:string[]){
-  const header=['Ученик','Звёзды','Решено','Энергия',...describe(ids).map(t=>t.title)]
+export function csv(rows:ReturnType<typeof roster>,ids:string[],tasks:Map<string,Task>){
+  const header=['Ученик','Звёзды','Решено','Энергия',...describe(ids,tasks).map(t=>t.title)]
   const lines=[header.map(quote).join(';')]
   for(const {student,stars,solved,energy} of rows){
     const scores=ids.map(id=>student.cells[id]?.stars??'')

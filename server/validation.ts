@@ -1,5 +1,4 @@
 import {randomInt} from 'node:crypto'
-import {challenges} from '../src/challenges.ts'
 import {limits,type Org} from './db.ts'
 
 export class Failure extends Error{
@@ -54,10 +53,9 @@ export function code(previous=''){
   }while(result===previous)
   return result
 }
-export const tasks=new Map(challenges.map(({id,title,topic,level})=>[id,{id,title,topic,level}]))
-export function assignment(value:unknown){
-  if(value===undefined)return JSON.stringify([...tasks.keys()])
-  if(!Array.isArray(value)||new Set(value).size!==value.length||value.some(id=>!tasks.has(id)))
+export function assignment(value:unknown,known:Map<string,unknown>,all:Iterable<string>=[]){
+  if(value===undefined)return JSON.stringify([...all])
+  if(!Array.isArray(value)||new Set(value).size!==value.length||value.some(id=>!known.has(id)))
     invalid('Проверьте список задач')
   return JSON.stringify(value)
 }

@@ -23,7 +23,7 @@ declare module 'node:sqlite'{
 }
 
 declare module 'node:crypto'{
-  interface Bytes{toString(encoding:'hex'):string}
+  interface Bytes{toString(encoding:'hex'|'base64url'):string}
   export function randomBytes(n:number):Bytes
   export function randomInt(max:number):number
   export function scrypt(password:string,salt:string,size:number,done:(error:Error|null,key:Bytes)=>void):void
@@ -32,6 +32,7 @@ declare module 'node:crypto'{
 }
 
 declare module 'node:fs'{
+  export function writeFileSync(path:string,data:string,options:{flag:'wx'}):void
   export function mkdirSync(path:string,options:{recursive:true}):string|undefined
 }
 declare module 'node:fs/promises'{
@@ -71,14 +72,14 @@ declare module 'node:http'{
 declare module 'node:worker_threads'{
   export class Worker{
     constructor(url:URL)
-    on(event:'message',listener:(data:import('../src/challenge.ts').Report)=>void):void
+    on(event:'message',listener:(data:import('./grader.ts').Answer)=>void):void
     on(event:'error',listener:(e:Error)=>void):void
     on(event:'exit',listener:()=>void):void
-    postMessage(data:{source:string,task:string}):void
+    postMessage(data:import('./grader.ts').Check):void
     terminate():Promise<number>
   }
   export const parentPort:{
-    on(event:'message',listener:(data:{source:string,task:string})=>void):void
-    postMessage(value:import('../src/challenge.ts').Report):void
+    on(event:'message',listener:(data:import('./grader.ts').Check)=>void):void
+    postMessage(value:import('./grader.ts').Answer):void
   }|null
 }
