@@ -10,7 +10,7 @@ import {el,h,plural,stars,store} from './dom.ts'
 import {reference} from './reference.ts'
 import {stage} from './stage.ts'
 
-let me:Play,task:Challenge,scene=0,busy=false,noticeUntil=0
+let me:Play,task:Challenge,scene=0,busy=false,graded=false,noticeUntil=0
 let verdicts:(boolean|undefined)[]=[]
 const pane=stage(el<HTMLCanvasElement>('field'),{tick,end})
 const editor=codeEditor(el('editor'),'',()=>run(),source=>{
@@ -72,6 +72,8 @@ function end(run:Run){
   goals(result.goals)
   scenes()
   el('notice').textContent=''
+  // After grading keep the server verdict on screen.
+  if(graded)return
   if(result.ok){
     const rest=task.scenes.length-1
     say(rest?'Сцена пройдена. Сервер проверит все '+plural(rest+1,'сцену','сцены','сцен')+'.':'Сцена пройдена. Можно сдавать.','good')
@@ -88,7 +90,13 @@ function build(){
   }
 }
 function run(byHand=false){
+  graded=false
+  play(byHand)
+  if(pane.playing)say(byHand?'Управляй сам. Мышь целится, ЛКМ и Space запускают программу, WASD двигает героя.':'Сцена «'+task.scenes[scene].name+'». Игрок действует по сценарию, твой код решает, что будет дальше.')
+}
+function play(byHand=false){
   help(false)
+  pane.stop()
   const program=build()
   el('hand').setAttribute('aria-pressed',String(byHand&&!!program))
   if(!program)return
@@ -97,11 +105,11 @@ function run(byHand=false){
   scenes()
   pane.start(program,task.scenes[scene],byHand)
   goals()
-  say(byHand?'Управляй сам. Мышь целится, ЛКМ и Space запускают программу, WASD двигает героя.':'Сцена «'+task.scenes[scene].name+'». Игрок действует по сценарию, твой код решает, что будет дальше.')
 }
 function open(next:Challenge){
   task=next
   scene=0
+  graded=false
   verdicts=[]
   if(location.hash!=='#'+task.id)history.replaceState(null,'','#'+task.id)
   document.title=task.title+' · FORK Класс'
@@ -142,11 +150,13 @@ async function submit(){
     if(task!==current){nav();return}
     verdicts=report.scenes.map(s=>s.ok)
     const failed=report.scenes.findIndex(s=>!s.ok)
+    graded=true
+    if(failed>=0)scene=failed
+    play()
     if(report.ok){
       const more=report.stars<3?tips(current,report.energy,report.ops):'Лучше не бывает.'
       say((report.stars>before&&before?'Новый рекорд! ':'Решено! '),'good',stars(report.stars),document.createTextNode(more))
     }else{
-      if(failed>=0){scene=failed;run()}
       const why=report.scenes[failed]
       say('Пройдено '+report.passed+' из '+report.total+'. '+(why?'Сцена «'+why.name+'»: '+(why.error||why.goals.filter(g=>!g.ok).map(g=>g.text.toLowerCase()).join(', ')):report.error),'bad')
     }

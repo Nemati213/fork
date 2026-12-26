@@ -47,7 +47,7 @@ export function resize(){
   zoom=Math.max(.55,Math.min(width/835,height/740,1.42))
   if(labView)zoom=Math.min(width/780,height/620,1.72)
   if(still){
-    zoom=Math.min(width/still.w,height/still.h,2.2)
+    zoom=Math.min(width/still.w,height/still.h,1.75)
     camera.x=still.x;camera.y=still.y
   }
   if(!mouse.moved){mouse.x=width/2+(labView?203:228)*zoom;mouse.y=height/2-(labView?0:106)*zoom}

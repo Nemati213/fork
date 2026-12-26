@@ -133,7 +133,7 @@ function render(){
   const head=h('div',{class:'top'},
     h('div',{},h('h1',{},group.name),h('p',{},plural(students.length,'ученик','ученика','учеников')+' · '+plural(tasks.length,'задача','задачи','задач'))),
     h('div',{class:'entry'},h('span',{class:'code'+(group.open?'':' closed'),title:group.open?'Код входа':'Вход закрыт'},group.code),
-      h('button',{class:'primary',onclick:project},'Показать классу')))
+      h('button',{class:'primary',onclick:()=>project()},'Показать классу')))
   const bar=h('div',{class:'bar'},
     h('button',{onclick:()=>groupForm(group)},'Задачи и название'),
     h('button',{onclick:async()=>{
@@ -161,10 +161,27 @@ function render(){
   if(table)table.scrollLeft=scroll
 }
 
-function project(){
-  const {group}=view!
-  dialog('Вход в группу «'+group.name+'»',[h('p',{},'Откройте '+location.host+'/play'),h('span',{class:'code'},group.code),
-    h('button',{onclick:()=>copy(play()+'?code='+group.code)},'Скопировать ссылку')],'show')
+// The projector screen keeps updating while it is open.
+let screen:'code'|'board'|''=''
+box.addEventListener('close',()=>{screen=''})
+function total(s:StudentRow){
+  const done=Object.values(s.cells).filter(c=>c.ok)
+  return {nick:s.nick,solved:done.length,stars:done.reduce((n,c)=>n+c.stars,0),energy:done.reduce((n,c)=>n+c.energy,0)}
+}
+function project(next:'code'|'board'='code'){
+  const {group,students,tasks}=view!
+  const other=next==='code'?'board':'code'
+  const swap=h('button',{onclick:()=>project(other)},next==='code'?'Показать рейтинг':'Показать код входа')
+  if(next==='code')dialog('Вход в группу «'+group.name+'»',[h('p',{},'Откройте '+location.host+'/play'),h('span',{class:'code'},group.code),
+    h('p',{class:'joined'},students.length?'Уже вошли: '+students.map(s=>s.nick).join(', '):'Ждём первого ученика'),
+    h('div',{class:'row'},h('button',{onclick:()=>copy(play()+'?code='+group.code)},'Скопировать ссылку'),swap)],'show')
+  else{
+    const rows=students.map(total).filter(r=>r.solved).sort((a,b)=>b.stars-a.stars||b.solved-a.solved||a.energy-b.energy).slice(0,10)
+    dialog('Рейтинг «'+group.name+'»',[rows.length?h('ol',{class:'ranks'},...rows.map(r=>h('li',{},h('b',{},r.nick),
+      h('span',{class:'track'},h('i',{style:'width:'+Math.round(100*r.stars/(3*tasks.length))+'%'})),h('strong',{},r.stars)))):
+      h('p',{},'Первая решённая задача откроет рейтинг.'),h('div',{class:'row'},swap)],'show')
+  }
+  screen=next
 }
 function groupForm(group?:GroupInfo){
   const name=h('input',{id:'groupName',maxlength:60,required:true,placeholder:'Например, 7Б или Python по средам'}) as HTMLInputElement
@@ -189,7 +206,7 @@ function groupForm(group?:GroupInfo){
       store.set('fork-class:group',String(saved.id))
       view=undefined
       await reload()
-      if(!group)project()
+      if(!group&&view)project()
     }catch(err){error.textContent=(err as Error).message}
   }},h('label',{},'Название',name),h('div',{class:'picks'},...picks.map(p=>p.row)),error,
     h('div',{class:'row'},h('button',{class:'primary'},group?'Сохранить':'Создать группу'),all,
@@ -309,12 +326,13 @@ async function review(s:StudentRow,task:Task){
 el('review').addEventListener('close',()=>{pane.stop();void refresh()})
 
 async function refresh(){
-  if(!view||document.hidden||document.querySelector('dialog[open]'))return
+  if(!view||document.hidden||document.querySelector('dialog[open]')&&!screen)return
   try{
     view=await api<GroupView>('GET','groups/'+view.group.id)
     const listed=groups.find(g=>g.id===view!.group.id)
     if(listed)Object.assign(listed,view.group)
     render()
+    if(screen)project(screen)
   }catch{ /* the next poll retries */ }
 }
 setInterval(refresh,5000)
