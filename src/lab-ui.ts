@@ -11,6 +11,8 @@ import {dashPreview} from './lab.ts'
 import {createLab,step} from './world.ts'
 import {draw,record,aim,labCursor,mouse,resetCamera} from './view.ts'
 import {hear,unlock} from './audio.ts'
+import {keep,loadShelf,storeShelf} from './programs.ts'
+import type {Program} from './lab.ts'
 
 const el=(id:string)=>document.getElementById(id)!
 function text(id:string,value:string|number){
@@ -35,12 +37,16 @@ const syntax=HighlightStyle.define([
   {tag:tags.operator,color:'#eea3d8'}
 ])
 
-export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab-compiler.ts')){
-  const {compile,LabError,samples}=compiler
+export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab-compiler.ts'),
+  fight:(program:Program,name:string)=>void){
+  const {compile,LabError,samples,paramsOf}=compiler
   // Links select bundled examples by name only. Never accept source from the URL.
   const requested=new URLSearchParams(location.search).get('example')
-  const initial=Math.max(0,samples.findIndex(([name])=>name===requested))
-  let working=samples[initial][1],previous='',program=compile(working)
+  const initial=samples.findIndex(([name])=>name===requested)
+  let shelf=loadShelf()
+  // Restore the last session unless the link asks for a particular example.
+  const safe=(source:string)=>{try{compile(source);return source}catch{return ''}}
+  let working=initial<0?safe(shelf.working)||samples[0][1]:samples[initial][1],previous='',program=compile(working)
   let world=createLab(program,program.ops.some(op=>op.op==='field'))
   let acc=0,down=false,queued=false,damage=0,message='',until=0,slow=false
   let compileError='',status='Код применён. Зажмите ЛКМ на поле.'
@@ -48,12 +54,45 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   const space=el('labSpace')
   let spaceQueued=false,spacePointer=false,cancelHeld=false
   const select=el('labSample') as HTMLSelectElement
-  samples.forEach(([name],i)=>select.add(new Option(name,String(i))))
-  select.value=String(initial)
-  select.add(new Option('Свой код','custom',false,false))
-  select.options[samples.length].disabled=true
+  // Own programs come first. A value starts with its list: m for mine, s for samples.
+  const current=()=>editor.state.doc.toString()
+  let chosen='',writing=0,sliding=false
+  function menu(){
+    const group=(label:string,names:string[],letter:string)=>{
+      const node=document.createElement('optgroup')
+      node.label=label
+      node.append(...names.map((name,i)=>new Option(name,letter+i)))
+      return node
+    }
+    const custom=new Option('Свой код','custom')
+    custom.disabled=true
+    select.replaceChildren(...(shelf.saved.length?[group('Мои программы',shelf.saved.map(p=>p.name),'m')]:[]),
+      group('Примеры',samples.map(([name])=>name),'s'),custom)
+    pick()
+  }
+  function pick(){
+    const source=current()
+    const mine=shelf.saved.findIndex(p=>p.source===source),sample=samples.findIndex(([,s])=>s===source)
+    select.value=mine>=0?'m'+mine:sample>=0?'s'+sample:'custom'
+    if(mine>=0)chosen=shelf.saved[mine].name
+    else if(sample>=0)chosen=''
+    el('labDelete').hidden=!shelf.saved.some(p=>p.name===chosen)
+  }
+  function title(){
+    if(shelf.saved.some(p=>p.name===chosen))return chosen
+    return samples.find(([,s])=>s===working)?.[0]??'Свой код'
+  }
+  function remember(){
+    clearTimeout(writing)
+    // After an edit a reload should bring this work back, not the linked example.
+    if(location.search)window.history.replaceState(null,'',location.pathname+location.hash)
+    writing=window.setTimeout(()=>{
+      shelf={...loadShelf(),working,draft:current()}
+      storeShelf(shelf)
+    },250)
+  }
   const editor=new EditorView({
-    parent:el('labEditor'),doc:working,
+    parent:el('labEditor'),doc:(initial<0&&shelf.draft)||working,
     extensions:[
       lineNumbers(),highlightActiveLine(),history(),bracketMatching(),drawSelection(),
       EditorState.tabSize.of(2),javascript(),syntaxHighlighting(syntax),closeBrackets(),
@@ -64,13 +103,42 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       EditorView.updateListener.of(update=>{
         if(!update.docChanged)return
         compileError=''
-        const source=update.state.doc.toString()
-        const index=samples.findIndex(([,s])=>s===source)
-        select.value=index<0?'custom':String(index)
-        refresh()
+        pick();knobs();remember();refresh()
       })
     ]
   })
+  function knobs(){
+    // While a slider moves only its number changes, so keep the element under the finger.
+    if(sliding)return
+    let params:ReturnType<typeof paramsOf>=[]
+    try{params=paramsOf(current())}catch{ /* the status line reports errors on apply */ }
+    el('labKnobs').hidden=!params.length
+    el('labKnobs').replaceChildren(...params.map(({name,value,min,max})=>{
+      const row=document.createElement('label'),range=document.createElement('input'),out=document.createElement('b')
+      Object.assign(range,{type:'range',min:String(min),max:String(max),step:'1',value:String(value)})
+      range.setAttribute('aria-label',name)
+      out.textContent=String(value)
+      range.oninput=()=>{
+        const p=paramsOf(current()).find(q=>q.name===name)
+        if(!p)return
+        const clean=current()===working
+        sliding=true
+        editor.dispatch({changes:{from:p.from,to:p.to,insert:range.value}})
+        sliding=false
+        out.textContent=range.value
+        // A slider acts at once. Edits of the code itself still wait for Apply.
+        if(clean){
+          working=current()
+          program=world.lab!.program=compile(working)
+          status=name+' = '+range.value+'. Уже действует.'
+          remember();refresh()
+        }
+      }
+      range.onchange=()=>field.focus({preventScroll:true})
+      row.append(name,range,out)
+      return row
+    }))
+  }
   function refresh(){
     const dirty=editor.state.doc.toString()!==working
     const err=compileError||(!dirty&&world.lab!.error)
@@ -150,10 +218,49 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     compileError=''
     const preset=source!==working&&samples.some(([,s])=>s===source)
     if(source!==working){previous=working;working=source}
+    remember()
     reset(preset?program.ops.some(op=>op.op==='field'):world.lab!.armed)
     field.focus({preventScroll:true})
+    return true
   }
-  select.onchange=()=>{setSource(samples[Number(select.value)][1]);select.blur()}
+  select.onchange=()=>{
+    const index=Number(select.value.slice(1))
+    setSource(select.value[0]==='m'?shelf.saved[index].source:samples[index][1])
+    select.blur()
+  }
+  const box=el('labDialog') as HTMLDialogElement,name=el('labName') as HTMLInputElement
+  let removing=false
+  function ask(remove:boolean){
+    removing=remove
+    text('labDialogTitle',remove?'Удалить «'+chosen+'»?':'Сохранить программу')
+    text('labDialogHint',remove?'Код останется в редакторе, пока вы его не замените.':'Программа хранится в этом браузере. Такое же название перезапишет прежнюю.')
+    text('labConfirm',remove?'Удалить':'Сохранить')
+    el('labNameLabel').hidden=remove
+    name.value=chosen
+    release()
+    box.showModal()
+    if(!remove)name.select()
+  }
+  el('labSave').onclick=()=>ask(false)
+  el('labDelete').onclick=()=>ask(true)
+  el('labCancel').onclick=()=>box.close()
+  ;(el('labForm') as HTMLFormElement).onsubmit=e=>{
+    e.preventDefault()
+    // Read again, another tab may have added programs.
+    const next={...loadShelf(),working,draft:current()}
+    let issue=''
+    if(removing)next.saved=next.saved.filter(p=>p.name!==chosen)
+    else issue=keep(next,name.value,current())
+    issue||=storeShelf(next)
+    if(issue){text('labDialogHint',issue);return}
+    shelf=next
+    const kept=name.value.trim()
+    status=removing?'Программа удалена.':'Сохранено как «'+kept+'».'
+    chosen=removing?'':kept
+    box.close()
+    menu();refresh()
+  }
+  el('labFight').onclick=()=>{if(apply())fight(program,title())}
   el('labApply').onclick=apply
   space.onpointerdown=e=>{
     if(e.button!==0)return
@@ -183,6 +290,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     else if(previous){setSource(previous);apply()}
   }
   function keydown(e:KeyboardEvent){
+    if(box.open)return
     if((e.ctrlKey||e.metaKey)&&e.code==='Enter'){e.preventDefault();apply();return}
     if(e.code==='Escape'){
       if(completionStatus(editor.state))return
@@ -257,7 +365,9 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     text('labMessage',now<until?message:'')
     draw(world,dt,world.tick/HZ,true,null,acc,preview)
   }
+  menu()
+  knobs()
   reset()
-  return {frame,keydown,pointer,release,keyup:(key:string)=>keys.delete(key),
+  return {frame,get program(){return program},get title(){return title()},keydown,pointer,release,keyup:(key:string)=>keys.delete(key),
     up:()=>{down=false},open:()=>{resetCamera(world.heroes[0].p);editor.requestMeasure()}}
 }

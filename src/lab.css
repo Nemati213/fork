@@ -13,6 +13,14 @@
 #labReset{background:white}
 #labReset:hover{background:#edf5ff}
 #labExit{color:#1663c3}
+#lab #labFight{background:#ffbf26;color:#3a2a00}
+#lab #labFight:hover{background:#ffcd52}
+#labSave,#labDelete{padding:7px 11px;border-radius:9px}
+#labKnobs{padding:12px 20px;background:#19263c;border-top:1px solid var(--line);display:grid;gap:4px;max-height:26vh;overflow:auto}
+#labKnobs label{display:grid;grid-template-columns:minmax(70px,auto) minmax(0,1fr) 3.4em;align-items:center;gap:14px;font-size:15px;color:#c3d5f1;min-height:32px}
+#labKnobs input{width:100%;accent-color:#ffbf26}
+#labKnobs b{text-align:right;color:#ffc176;font-variant-numeric:tabular-nums}
+#labDialog{pointer-events:auto;font-size:16px}
 #labPlay{min-width:0;position:relative;overflow:hidden}
 #labPlay #field{position:absolute;outline:none}
 .labMeter,.labGuide,#labMessage{position:absolute;pointer-events:none}
@@ -40,14 +48,15 @@
 #lab #labSpace.empty{background:#fff0dd;color:#a55518}
 #lab #labSpace.pressed{box-shadow:inset 0 0 0 2px #20c9b0}
 #labMessage:not(:empty){top:24px;padding:9px 16px;border-radius:14px;background:#223a5af2;color:white;max-width:90%;white-space:normal;width:max-content;text-align:center}
-.labCode{min-width:0;min-height:0;display:grid;grid-template-rows:62px minmax(0,1fr) auto;background:#121d30;color:#e3edff;--line:#2b3a51;--raised:#24344e}
+.labCode{min-width:0;min-height:0;display:grid;grid-template-rows:62px minmax(0,1fr) auto auto;background:#121d30;color:#e3edff;--line:#2b3a51;--raised:#24344e}
 .labTools{padding:0 19px;gap:10px;border-bottom:1px solid var(--line);background:#19263c}
 .labJS{border-radius:5px;background:#ffda50;color:#192033;font:900 14px/26px Arial;width:24px;height:24px;text-align:right;padding-right:2px}
 #labSample{min-width:0;background:#19263c;color:#f0f5ff;cursor:pointer;font:900 17px "Nunito Variable",sans-serif;border:none;padding-right:6px}
 #lab .labCode button:not(.primary){background:var(--raised);color:#c3d5f1}
 #lab .labCode button:not(.primary):hover{background:#304568}
 #lab .labCode button:disabled{opacity:.55;cursor:default}
-#labHelp{margin-left:auto;padding:7px 11px;border-radius:9px}
+#labSave{margin-left:auto}
+#labHelp{padding:7px 11px;border-radius:9px}
 #lab #labHelp[aria-expanded=true]{background:#2469ce;color:white}
 .labWorkspace,#labEditor,.labCode .cm-editor{height:100%;min-height:0;min-width:0}
 .labCode .cm-editor{font-size:clamp(14px,1.04vw,17px);outline:none}
@@ -96,7 +105,7 @@
   #lab button{padding:7px 9px;font-size:14px}
 }
 @media(max-height:650px),(max-width:850px){
-  .labCode{grid-template-rows:46px minmax(0,1fr) auto}
+  .labCode{grid-template-rows:46px minmax(0,1fr) auto auto}
   .labConsole{padding:8px 13px 10px}
   .labTools{padding:0 12px}
   #labStatus{margin:6px 0}

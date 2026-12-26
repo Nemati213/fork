@@ -91,7 +91,7 @@
 #builder #reset,#builder #removeKit{background:transparent;font-size:14px;padding:6px}
 #builder #removeKit{color:#d54b5f}
 #builder #try{padding:12px 18px;color:#1771e8}
-#kitName{border:1px solid #c8d8ec;border-radius:10px;font:800 17px "Nunito Variable",sans-serif;padding:9px;cursor:text;color:#25385a}
+#kitName,#labName{border:1px solid #c8d8ec;border-radius:10px;font:800 17px "Nunito Variable",sans-serif;padding:9px;cursor:text;color:#25385a}
 #kit{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px}
 #saveDialog::backdrop{background:#1934583d;backdrop-filter:blur(2px)}
 @media(max-height:730px),(max-width:850px){

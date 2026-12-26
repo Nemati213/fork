@@ -40,7 +40,7 @@
     <div class="skill"><button class="buttonIcon" id="shoot" aria-label="Залп"><svg viewBox="0 0 48 48" fill="white">
       <path d="M21 27V10l3-6 3 6v17zm-6 4L6 17l-1-7 6 4 9 14zm18 0-5-3 9-14 6-4-1 7z"/>
       <path d="M24 32v8m-8-4 3 5m13-5-3 5" stroke="white" stroke-width="3" stroke-linecap="round"/>
-    </svg><i></i><kbd>ЛКМ / F</kbd></button><b>Залп</b></div>
+    </svg><i></i><kbd>ЛКМ / F</kbd></button><b id="shootName">Залп</b></div>
     <div class="skill"><button class="buttonIcon" id="dash" aria-label="Рывок"><svg viewBox="0 0 48 48" fill="white">
       <path d="M9 10h10l12 14-12 14H9l12-14zm15 0h9l12 14-12 14h-9l12-14zM3 22h12v4H3z"/>
     </svg><i></i><kbd>Space</kbd></button><b id="dashName">Рывок</b></div>
@@ -104,7 +104,7 @@
     </section>
     <section id="info">
       <div id="modes" class="actions">
-        <button id="freeMode">Свободный бой</button><button id="roundMode">Зона · 90 с</button>
+        <button id="freeMode">Свободный бой</button><button id="roundMode">Зона · 90 с</button><button id="codeMode">Бой с кодом</button>
       </div>
       <p id="summary"></p>
       <details id="keyPanel"><summary>Управление</summary>
@@ -132,6 +132,7 @@
       <span class="labLive">Полигон</span>
       <button id="labSlow" aria-label="Замедление" aria-pressed="false" title="Замедлить время в 4 раза"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M10 2h4m-2 7v4l3 2"/></svg><span id="labSpeed">1×</span></button>
       <button id="labReset" title="Вернуть мишени и восстановить энергию"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>Заново</button>
+      <button id="labFight" title="Взять эту программу в бой с 12 ботами"><svg viewBox="0 0 24 24"><path d="m5 19 9-9m-7 1 6 6M20 4l-1 6-5-5z"/></svg>В бой</button>
       <button id="labExit"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>В арену <kbd>Esc</kbd></button>
     </div>
     <div id="labPlay">
@@ -153,6 +154,8 @@
       <div class="labTools">
         <span class="labJS">JS</span>
         <select id="labSample" aria-label="Примеры JavaScript"></select>
+        <button id="labSave" title="Сохранить программу в этом браузере">Сохранить</button>
+        <button id="labDelete" title="Удалить эту программу" hidden>Удалить</button>
         <button id="labHelp" aria-expanded="false" aria-controls="labDocs"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>API</button>
       </div>
       <div class="labWorkspace">
@@ -160,6 +163,8 @@
         <div id="labDocs" hidden>
           <h3>JavaScript в Lab</h3>
           <p>Объявите снаряд через <code>let rocket</code>. Для чисел можно использовать <code>const</code>. Редактор принимает только эти объявления и команды ниже.</p>
+          <code>const angle = param(60, 20, 120)</code>
+          <p>Число с ползунком под редактором: значение, минимум и максимум. Программа должна работать на всём диапазоне. До 6 настроек.</p>
           <code>on.press("LMB", () => { … })</code>
           <p>Первый шаг нажатия. Замените press на hold для следующих шагов удержания или release для отпускания. Клавиши — "LMB" и "Space". При одновременном вводе первым срабатывает Space. В секунде 60 шагов.</p>
           <code>self.dash("move", 160)</code>
@@ -190,6 +195,7 @@
           <p>Все числа целые. До 16 команд и 36 активных снарядов. Ctrl + Пробел открывает подсказки.</p>
         </div>
       </div>
+      <div id="labKnobs" role="group" aria-label="Настройки программы" hidden></div>
       <div class="labConsole">
         <div class="labReadout"><span>Расход <b id="labSpent">0</b></span><span>В полёте <b id="labCount">0</b></span><span>Урон <b id="labDamage">0</b></span></div>
         <div id="labStatus" role="status"></div>
@@ -199,6 +205,14 @@
         </div>
       </div>
     </section>
+    <dialog id="labDialog">
+      <form id="labForm">
+        <h2 id="labDialogTitle"></h2>
+        <label id="labNameLabel">Название<input id="labName" maxlength="24" autocomplete="off" placeholder="Например, Вьюга"></label>
+        <p id="labDialogHint" role="status"></p>
+        <div class="actions"><button type="button" id="labCancel">Отмена</button><button id="labConfirm" class="primary"></button></div>
+      </form>
+    </dialog>
   </main>
   <script type="module" src="/src/main.ts"></script>
 </body>

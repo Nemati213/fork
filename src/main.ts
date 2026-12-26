@@ -1,13 +1,14 @@
 import '@fontsource-variable/nunito'
 import './style.css'
 import {workshop} from './workshop.ts'
-import { HZ, kits, abilityName, shotCost, SKILL_COOLDOWN, payloadCost } from './abilities.ts'
-import { step, create, bots, ROUND, ranking, ZONE, REGEN } from './world.ts'
+import { HZ, idle, kits, abilityName, shotCost, SKILL_COOLDOWN, payloadCost } from './abilities.ts'
+import { step, create, createBattle, bots, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
+import { actionCost, dashPreview, type Program } from './lab.ts'
 import { Controls, defaults, actions } from './controls.ts'
 import { hear, toggleSound, unlock } from './audio.ts'
-import { docks, DOCK_RADIUS, distance } from './map.ts'
+import { along, docks, DOCK_RADIUS, distance } from './map.ts'
 import { CRATE_VALUE, KILL_VALUE } from './arena.ts'
-import { resize, record, draw, aim, colors, names, mouse, resetCamera } from './view.ts'
+import { resize, record, draw, aim, labCursor, colors, names, mouse, resetCamera } from './view.ts'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
 const text=(id:string,v:string|number)=>{
@@ -19,8 +20,9 @@ const board=document.querySelector<HTMLElement>('.board')!
 let lab:ReturnType<typeof import('./lab-ui.ts').laboratory>|undefined
 let inLab=false
 let current=kits[0]
-const sessions={free:create(current),round:create(current,'round')}
+const sessions:{free:World,round:World,code?:World}={free:create(current),round:create(current,'round')}
 let match=sessions.free,world=match
+let programName='',cancelHeld=false
 const bench=workshop(kit=>{
   current=kit
   world.heroes[0].kit=match.heroes[0].kit=kit
@@ -37,7 +39,8 @@ const symbols:Record<string,string>={Mouse0:'ЛКМ',ArrowUp:'↑',ArrowLeft:'�
 const keyName=(key:string)=>symbols[key]??key.replace(/^Key|^Digit/,'')
 const controls=new Controls()
 const bindings=controls.bindings
-function release(){controls.clear()}
+// A held Lab action must not fire its release handler because a menu opened.
+function release(){controls.clear();cancelHeld=true}
 function press(code:string){
   if(panel.open)return
   unlock()
@@ -82,6 +85,7 @@ window.onkeydown=e=>{
     e.preventDefault()
     if(e.repeat)return
     if(panel.open)closePanel()
+    else if(e.code==='Tab'&&match.code)location.hash='lab'
     else show(e.code==='Tab'?'builder':'pause')
     return
   }
@@ -109,7 +113,10 @@ let redraw=true
 window.onresize=()=>{resize();redraw=true}
 panel.oncancel=e=>{e.preventDefault();closePanel()}
 el('pause').onclick=()=>show('pause')
-el('edit').onclick=el('configure').onclick=()=>show('builder')
+el('edit').onclick=el('configure').onclick=()=>{
+  if(match.code)location.hash='lab'
+  else show('builder')
+}
 el('close').onclick=el('resume').onclick=closePanel
 el('defaults').onclick=()=>{bindings.splice(0,bindings.length,...defaults);capture=-1;keyButtons()}
 function keyButtons(){
@@ -142,12 +149,17 @@ function show(next:string){
     const first=ranking(match)[0]
     const me=match.heroes[0]
     el('modes').hidden=world.range
-    el('freeMode').classList.toggle('active',world.mode==='free')
+    el('freeMode').classList.toggle('active',match===sessions.free)
+    el('codeMode').classList.toggle('active',match===sessions.code)
+    text('configure',match.code?'Изменить код':'Мастерская')
+    el('menuLab').hidden=!!match.code
     el('roundMode').classList.toggle('active',world.mode==='round')
     el<HTMLDetailsElement>('keyPanel').open=false
     text('summary',over?(first.id===0?'Вы победили!':'Победитель — '+names[first.id])+
       '\nВаше время в зоне — '+(me.score/HZ).toFixed(1)+' с. Уничтожено — '+me.kills+'.':
       world.range?'Полигон. Мишень восстанавливается после уничтожения. Матч на паузе.':
+      match.code?
+      'Герой действует по программе «'+programName+'». Бой ждёт, пока вы меняете код. После кнопки «В бой» противники и очки остаются прежними.\n\nЭнергия восстанавливается так же, как у ботов. Очки как в свободном бою.':
       world.mode==='free'?
       'Свободный бой без таймера. Очки сохраняются после возрождения.\n\n+100 за соперника, +25 за контейнер, +10 в секунду за удержание круга в одиночку.\n\nСтреляйте по ящикам и подбирайте аптечки. На площадках с крестом ремонт начинается через 2 секунды без урона. Кристаллы дают 25 энергии.':
       'Удерживайте круг в одиночку. Побеждает тот, кто дольше контролировал зону за 90 секунд. Кристаллы дают 25 энергии.')
@@ -160,12 +172,31 @@ function switchTo(range:boolean){
   if(!range&&match.mode==='round'&&match.tick>=ROUND){
     sessions.round=match=create(current,'round')
   }
-  match.heroes[0].kit=current
+  if(!match.code)match.heroes[0].kit=current
   world=range?create(current,'range'):match
   started=world.tick>0
   notice='';expires=0;rewardUntil=0;rankingKey='';acc=0
   resetCamera(world.heroes[0].p)
   hud(performance.now())
+}
+// A program keeps the running battle, so a changed ability meets the same opponents.
+function fight(program:Program,name:string){
+  programName=name
+  const battle=sessions.code
+  if(battle){
+    battle.code!.program=program
+    battle.code!.error=battle.code!.notice=''
+    battle.shots=battle.shots.filter(s=>s.owner)
+  }else sessions.code=createBattle(program)
+  match=sessions.code!
+  switchTo(false)
+  location.hash=''
+}
+el('codeMode').onclick=async()=>{
+  if(sessions.code){match=sessions.code;switchTo(false);show('pause');return}
+  const lab=await openLaboratory()
+  fight(lab.program,lab.title)
+  closePanel()
 }
 for(const name of ['free','round'] as const){
   el(name+'Mode').onclick=()=>{
@@ -186,7 +217,7 @@ el('try').onclick=()=>{switchTo(true);closePanel()}
 el('back').onclick=()=>{switchTo(false);closePanel()}
 
 function hud(now:number){
-  const me=world.heroes[0]
+  const me=world.heroes[0],code=world.code
   const free=world.mode==='free'
   const sec=Math.ceil((ROUND-world.tick)/HZ)
   if(world.mode==='round')text('timer',Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'))
@@ -202,25 +233,31 @@ function hud(now:number){
   el('back').hidden=!world.range
   board.hidden=world.range
   const contested=world.control===-2&&distance(world.zone,me.p)<=ZONE&&!me.dead
-  text('mode',world.range?'Полигон':world.control===0?(free?'Зона +10/с':'Зона ваша'):contested?'Идёт спор':free?'Свободный бой':'Захват зоны')
-  text('kit',me.kit.name)
-  const skillName=abilityName(me.kit)
+  text('mode',world.range?'Полигон':world.control===0?(free?'Зона +10/с':'Зона ваша'):contested?'Идёт спор':code?'Бой с кодом':free?'Свободный бой':'Захват зоны')
+  text('kit',code?programName:me.kit.name)
+  el('edit').title=code?'Изменить код в Lab (Tab)':'Мастерская (Tab)'
+  const skillName=code?(code.program.ops.some(op=>op.op==='dash'&&op.key==='Space')?'Рывок':'Навык'):abilityName(me.kit)
   if(el('dashName').textContent!==skillName){
     text('dashName',skillName)
     el('dash').setAttribute('aria-label',skillName)
   }
   text('health',me.hp);text('charge',Math.floor(me.energy))
   el('hp').style.width=me.hp+'%';el('energy').style.width=me.energy+'%'
-  const recharge=(shotCost(me.kit)-me.energy)/(world.range?1:REGEN)
-  for(const [id,f] of [['shoot',Math.max(me.cool,recharge)/me.kit.cooldown],['dash',me.dashCool/SKILL_COOLDOWN]] as const){
+  const gun=code?actionCost(code.program,'LMB'):shotCost(me.kit),skill=code?actionCost(code.program,'Space'):payloadCost(me.kit)
+  const uses=(key:string)=>!code||code.program.ops.some(op=>op.key===key&&op.event!=='tick')
+  el('shoot').parentElement!.hidden=!uses('LMB')
+  el('dash').parentElement!.hidden=!uses('Space')
+  text('shootName',code?'Программа':'Залп')
+  const recharge=(gun-me.energy)/(world.range?1:REGEN)
+  for(const [id,f] of [['shoot',Math.max(me.cool,recharge)/(code?Math.max(1,gun/REGEN):me.kit.cooldown)],['dash',me.dashCool/SKILL_COOLDOWN]] as const){
     el(id).querySelector('i')!.style.clipPath='inset('+Math.max(0,100-100*f)+'% 0 0)'
   }
-  el('shoot').classList.toggle('empty',me.energy<shotCost(me.kit))
-  el('shoot').classList.toggle('pressed',me.cool>me.kit.cooldown-6)
+  el('shoot').classList.toggle('empty',me.energy<gun)
+  el('shoot').classList.toggle('pressed',code?code.down:me.cool>me.kit.cooldown-6)
   el('dash').classList.toggle('pressed',me.dashCool>SKILL_COOLDOWN-6)
-  el('dash').classList.toggle('empty',me.energy<payloadCost(me.kit))
+  el('dash').classList.toggle('empty',me.energy<skill)
   el('hint').hidden=started||world.range
-  text('feedback',me.dead?names[me.killer]+' уничтожил вас · Возрождение через '+Math.ceil(me.dead/HZ)+' с':now<expires?notice:'')
+  text('feedback',me.dead?names[me.killer]+' уничтожил вас · Возрождение через '+Math.ceil(me.dead/HZ)+' с'+(code?' · Tab — изменить код':''):now<expires?notice:'')
   if(world.range)return
   const order=ranking(world)
   const visible=order.slice(0,innerWidth<=765||innerHeight<=570?3:5)
@@ -241,13 +278,19 @@ function hud(now:number){
 let last=performance.now(),acc=0,clock=1
 el('menuLab').onclick=el('openLab').onclick=()=>{location.hash='lab'}
 el('labExit').onclick=()=>{location.hash=''}
+async function openLaboratory(){
+  if(!lab){
+    const [{laboratory},compiler]=await Promise.all([import('./lab-ui.ts'),import('./lab-compiler.ts')])
+    lab??=laboratory(field,compiler,fight)
+  }
+  return lab
+}
 async function route(){
   const open=location.hash==='#lab'
   if(open===inLab)return
   if(open&&!lab){
-    const [{laboratory},compiler]=await Promise.all([import('./lab-ui.ts'),import('./lab-compiler.ts')])
+    await openLaboratory()
     if(location.hash!=='#lab'||inLab)return
-    lab=laboratory(field,compiler)
   }
   if(panel.open){if(mode==='builder')bench.close();panel.close()}
   el<HTMLDialogElement>('saveDialog').close()
@@ -287,8 +330,14 @@ function frame(now:number){
     if(started||world.range){
       acc+=dt*HZ
       while(acc>=1){
-        const input=controls.sample(aim(),me.cool,!!me.dead)
+        const input=controls.sample(aim(),me.cool,!!me.dead),code=world.code,before=code?.error
+        if(code){
+          input.cursor=controls.keyboardAim===null?labCursor():along(me.p,input.aim,320)
+          input.cancelHeld=cancelHeld
+          cancelHeld=false
+        }
         step(world,{0:input,...bots(world)})
+        if(code?.error&&(code.error!==before||world.tick%30===0)){notice=code.error;expires=now+1600}
         record(world);hear(world)
         if(world.mode==='free')for(const e of world.effects){
           if(e.kind==='burst'&&e.source===0){
@@ -305,7 +354,8 @@ function frame(now:number){
     }else me.aim=aim()
   }
   field.classList.toggle('keyboard',controls.keyboardAim!==null)
-  draw(world,panel.open?0:dt,clock,!panel.open,controls.keyboardAim,acc)
+  const preview=world.code&&dashPreview(world.code.program,world.heroes[0].p,{...idle,aim:aim()})
+  draw(world,panel.open?0:dt,clock,!panel.open,controls.keyboardAim,acc,preview)
   hud(now)
 }
 resize()
