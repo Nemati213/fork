@@ -35,18 +35,18 @@ export function create(kit=kits[0],mode:Mode='free'):World{
   return {mode,range,heroes,tick:0,shots:[],queue:[],zone:{x:42,y:-12},effects:[],
     gems:range?[]:crystals(),crates:mode==='free'?supplies():[],control:-1}
 }
-export function createLab(program:Program,armed=false){
+export function createLab(program:Program,armed=false,starts=labStarts,still=false){
   const w=create(kits[0],'range')
-  w.heroes=labStarts.map((p,id)=>hero(id,{...p},{...kits[0],count:1},id?Math.PI:0))
+  w.heroes=starts.map((p,id)=>hero(id,{...p},{...kits[0],count:1},id?Math.PI:0))
   w.heroes[2].kit={...kits[0],count:1,speed:10,power:14,radius:7}
-  w.lab={program,down:false,spaceDown:false,spent:0,notice:'',error:'',armed,blocked:0}
+  w.lab={program,down:false,spaceDown:false,spent:0,notice:'',error:'',armed,blocked:0,starts,still}
   return w
 }
 export const ranking=(w:World)=>[...w.heroes].sort((a,b)=>b.score-a.score||b.kills-a.kills||a.id-b.id)
 
 function respawn(w:World,h:Hero){
   let p=w.range?{x:h.id?193:-148,y:40}:w.zone
-  if(w.lab)p={...labStarts[h.id]}
+  if(w.lab)p={...w.lab.starts[h.id]}
   if(w.mode==='free')p=spawnNear(w,h)
   if(w.mode==='round'){
     let best=-1
@@ -181,7 +181,7 @@ export function step(w:World,inputs:Record<number,Input>){
   for(const h of w.heroes){
     let i=inputs[h.id]??idle
     if(w.lab){
-      if(h.id===2)i={...idle,x:.48*Math.cos(w.tick*.016),aim:angle(h.p,w.heroes[0].p),
+      if(h.id===2)i={...idle,x:w.lab.still?0:.48*Math.cos(w.tick*.016),aim:angle(h.p,w.heroes[0].p),
         fire:w.lab.armed&&!w.heroes[0].dead&&w.tick%90===30}
       else i={...i,fire:false,dash:false}
     }

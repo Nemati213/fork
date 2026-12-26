@@ -17,7 +17,8 @@ type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard &
 )
 export type Program={version:4,ops:Instruction[]}
 export type LabState={
-  program:Program,down:boolean,spaceDown:boolean,spent:number,notice:string,error:string,armed:boolean,blocked:number
+  program:Program,down:boolean,spaceDown:boolean,spent:number,notice:string,error:string,armed:boolean,blocked:number,
+  starts:Point[],still:boolean
 }
 export const labStarts=[{x:-145,y:40},{x:205,y:40},{x:50,y:212},{x:23,y:-110}]
 export const MAX_OPS=16
