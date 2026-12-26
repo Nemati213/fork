@@ -85,9 +85,9 @@ export class Run{
     }
     return {...idle,...held,aim:angle(this.world.heroes[0].p,this.cursor),cursor:this.cursor}
   }
-  step(){
+  // The page can pass live input to let a student try the scene by hand.
+  step(input=this.input()){
     const {world}=this,lab=world.lab!
-    const input=this.input()
     lab.spent=0
     step(world,{0:input})
     this.energy+=lab.spent

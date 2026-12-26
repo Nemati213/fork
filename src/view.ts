@@ -25,12 +25,31 @@ let width=0,height=0,zoom=1,ratio=1,labView=false
 const labOffset=147
 const camera={x:-130,y:66}
 export const mouse={x:0,y:0,moved:false}
+// Class pages show a whole scene from a fixed camera and mark goals on the ground.
+type Mark={p?:Point,hero?:number,radius:number,text:string,tone:string}
+export const marks:Mark[]=[]
+let still:{x:number,y:number,w:number,h:number}|undefined
+export function frameOn(points:Point[]){
+  const xs=points.map(p=>p.x),ys=points.map(p=>p.y)
+  const left=Math.min(...xs),right=Math.max(...xs),top=Math.min(...ys),bottom=Math.max(...ys)
+  still={x:(left+right)/2,y:(top+bottom)/2,w:Math.max(right-left+190,560),h:Math.max(bottom-top+210,430)}
+  resize()
+}
+export function pointTo(p:Point){
+  mouse.moved=false
+  mouse.x=width/2+(p.x-camera.x)*zoom
+  mouse.y=height/2+(p.y-camera.y)*zoom
+}
 export function resize(){
   labView=canvas.parentElement?.id==='labPlay'
   width=canvas.clientWidth;height=canvas.clientHeight;ratio=Math.min(devicePixelRatio,1.5)
   canvas.width=width*ratio;canvas.height=height*ratio
   zoom=Math.max(.55,Math.min(width/835,height/740,1.42))
   if(labView)zoom=Math.min(width/780,height/620,1.72)
+  if(still){
+    zoom=Math.min(width/still.w,height/still.h,2.2)
+    camera.x=still.x;camera.y=still.y
+  }
   if(!mouse.moved){mouse.x=width/2+(labView?203:228)*zoom;mouse.y=height/2-(labView?0:106)*zoom}
   for(const panel of panels)bounds.set(panel,panel.getBoundingClientRect())
 }
@@ -339,7 +358,8 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
   const me=w.heroes[0]
   // Keep the gun at screen center even through a dash or a dropped frame.
   Object.assign(camera,smooth(me,fraction))
-  if(w.lab)camera.x+=labOffset
+  if(still)Object.assign(camera,{x:still.x,y:still.y})
+  else if(w.lab)camera.x+=labOffset
   else clearSight(w)
   const reticle=keyboardAim===null?mouse:along({x:width/2,y:height/2},keyboardAim,180*zoom)
   c.setTransform(ratio*zoom,0,0,ratio*zoom,ratio*width/2,ratio*height/2)
@@ -355,6 +375,14 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
   walls.forEach((v,i)=>{
     if(v.x<camera.x+a+40&&v.y<camera.y+b+40&&v.x+v.w+40>camera.x-a&&v.y+v.h+40>camera.y-b)block(v,i)
   })
+  for(const m of marks){
+    const p=m.p??w.heroes[m.hero!].p
+    c.save()
+    c.setLineDash([10,8])
+    circle(p.x,p.y,m.radius,m.tone+'1f',m.tone,3)
+    c.restore()
+    label(m.text,p.x,p.y+m.radius+19,14,m.tone)
+  }
   if(w.range&&!w.lab&&!me.dead&&showCursor)rangeGuide(me)
   else if(!me.dead&&showCursor){
     const target={x:camera.x+(reticle.x-width/2)/zoom,y:camera.y+(reticle.y-height/2)/zoom}
