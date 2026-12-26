@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FORK Класс · Программирование, которое видно в бою</title>
+  <meta name="description" content="Практика по программированию для школ, кружков и курсов. Ученик пишет несколько строк на JavaScript и сразу видит бой, сервер проверяет решение, учитель видит, кому помочь.">
+  <link rel="icon" href="/mark.svg">
+</head>
+<body>
+  <header>
+    <a class="brand" href="/"><img src="/mark.svg" alt="">FORK <span>Класс</span></a>
+    <nav><a href="#program">Программа</a><a href="#price">Цены</a><a href="/play">Вход для ученика</a></nav>
+    <a class="button" href="/teacher">Кабинет учителя</a>
+  </header>
+  <main>
+    <section id="hero">
+      <div class="pitch">
+        <h1>Ученик пишет код и тут же видит его в бою</h1>
+        <p>Готовая практика по программированию для школ, кружков и курсов. Решения проверяет сервер, а вы видите, кому сейчас нужна помощь.</p>
+        <div class="row"><a class="button primary" href="/teacher#new">Провести пробный урок</a><a class="quietLink" href="#lesson">Как проходит урок</a></div>
+        <small>14 дней бесплатно, до 15 учеников. Почта учеников не нужна.</small>
+      </div>
+      <div class="demo">
+        <div id="labPlay"><canvas id="field" tabindex="-1" aria-label="Пример задачи"></canvas><canvas id="mini" hidden></canvas><div id="goals"></div></div>
+        <div class="demoCode">
+          <p><b>Попробуйте сами.</b> Нужно попасть во все три цели. Поменяйте угол веера в <code>split</code>.</p>
+          <div id="editor"></div>
+          <div class="demoBar"><span id="status" role="status"></span><button id="run" class="sunny">Запустить</button></div>
+        </div>
+      </div>
+    </section>
+    <section id="lesson" class="band white">
+      <h2>Урок начинается с кода на доске</h2>
+      <div class="steps">
+        <div><div class="pic"><span class="bigcode">K7M4PX</span></div><h3>Ученики входят за минуту</h3><p>Открывают страницу, вводят код группы и имя. Ничего не устанавливают, почту и телефон не оставляют.</p></div>
+        <div><div class="pic dark"><code><i>on</i>.tick(p =&gt; {<br>&nbsp;&nbsp;<i>if</i> (p.near(<b>105</b>)) p.burst()<br>})</code></div><h3>Пишут несколько строк</h3><p>Событие, условие, порядок команд. Каждая ошибка видна: ракета ушла в стену, мина взорвалась рано, щит не успел.</p></div>
+        <div><div class="pic"><div id="mini3"></div></div><h3>Вы подходите к тому, кто застрял</h3><p>Кабинет обновляется сам и поднимает наверх учеников с тремя неудачными попытками. Рядом причина и повтор боя.</p></div>
+      </div>
+    </section>
+    <section class="band sky">
+      <div class="split">
+        <div><h2>Вся группа на одном экране</h2>
+          <p>Клетка открывает код ученика и повтор его боя. Эталон лежит рядом. Итоги выгружаются в Excel для отчёта родителям или методисту.</p>
+          <small>Пример с вымышленными учениками.</small></div>
+        <div class="tableWrap tile"><table id="sample"></table></div>
+      </div>
+    </section>
+    <section id="program" class="band white">
+      <h2 id="programTitle"></h2>
+      <p class="lead">Для тех, кто пишет первые строки, и для тех, кто уже знает условия. Задачи можно выдавать все сразу или по одной.</p>
+      <ol id="list"></ol>
+    </section>
+    <section class="band navy">
+      <h2>Проверке можно доверять</h2>
+      <div class="facts">
+        <div><h3>Код учеников не исполняется</h3><p>Программа разбирается в короткий список разрешённых команд. Чужой скрипт не доберётся ни до компьютера, ни до сервера.</p></div>
+        <div><h3>Один код, один результат</h3><p>Бой считается по шагам без случайности. Повтор у учителя точно такой же, как проверка на сервере.</p></div>
+        <div><h3>Минимум данных о детях</h3><p>Хранятся имя внутри группы и попытки. Учитель удаляет ученика или всю группу сам, одной кнопкой.</p></div>
+      </div>
+    </section>
+    <section id="price" class="band white"><h2>Платите, когда урок понравился</h2><div id="plans"></div></section>
+    <section class="band sky faq">
+      <h2>Вопросы перед первым уроком</h2>
+      <details><summary>Какой возраст и подготовка нужны?</summary><p>Задачи рассчитаны на учеников, которые печатают на клавиатуре и готовы читать короткий код. Синтаксис как в JavaScript, но набор команд небольшой, справочник открыт рядом с редактором.</p></details>
+      <details><summary>Это полноценный JavaScript?</summary><p>Нет. Это его часть: переменные, события, условия и вызовы методов. Циклы и произвольные выражения пока не поддерживаются. Курс тренирует мышление событиями и порядком действий, а не заменяет учебник языка.</p></details>
+      <details><summary>На чём работает?</summary><p>Браузер на компьютере или ноутбуке. С телефона можно войти и посмотреть, но писать код удобнее с клавиатурой.</p></details>
+      <details><summary>Что будет, когда закончится пробный период?</summary><p>Таблица, код учеников и выгрузка останутся доступны. Остановятся только проверка новых решений и вход новых учеников.</p></details>
+    </section>
+    <section class="band blue"><h2>Первый урок можно провести сегодня</h2><a class="button sunny" href="/teacher#new">Создать кабинет</a></section>
+  </main>
+  <footer><a class="brand" href="/"><img src="/mark.svg" alt="">FORK</a><a href="/arena">Играть в арену</a><a href="/play">Вход для ученика</a><a href="/teacher">Кабинет учителя</a></footer>
+  <script type="module" src="/src/class/landing.ts"></script>
+</body>
+</html>
