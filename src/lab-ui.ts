@@ -1,11 +1,6 @@
 import './lab.css'
-import {EditorView,lineNumbers,highlightActiveLine,keymap,drawSelection} from '@codemirror/view'
-import {EditorState} from '@codemirror/state'
-import {defaultKeymap,history,historyKeymap,indentWithTab} from '@codemirror/commands'
-import {javascript} from '@codemirror/lang-javascript'
-import {HighlightStyle,syntaxHighlighting,bracketMatching} from '@codemirror/language'
-import {autocompletion,closeBrackets,completionStatus,type CompletionContext} from '@codemirror/autocomplete'
-import {tags} from '@lezer/highlight'
+import {completionStatus} from '@codemirror/autocomplete'
+import {codeEditor} from './editor.ts'
 import {HZ} from './abilities.ts'
 import {dashPreview} from './lab.ts'
 import {createLab,step} from './world.ts'
@@ -17,24 +12,6 @@ function text(id:string,value:string|number){
   const node=el(id)
   if(node.textContent!==String(value))node.textContent=String(value)
 }
-function complete(ctx:CompletionContext){
-  const token=ctx.matchBefore(/[\w.]+/)
-  if(!token&&!ctx.explicit)return null
-  const source=ctx.state.doc.toString()
-  const names=Array.from(source.matchAll(/\blet\s+(\w+(?:\s*,\s*\w+)*)/g),m=>m[1].split(/\s*,\s*/)).flat()
-  const params=Array.from(source.matchAll(/on\.tick\s*\(\s*(?:["'](?:Space|LMB)["']\s*,\s*)?\(?\s*(\w+)/g),m=>m[1])
-  const entries=['on.press','on.hold','on.release','on.tick','projectile.create','input.cursor','self.dash','speed','energy',
-    ...params.flatMap(p=>[p+'.age',p+'.near']),
-    ...new Set([...names,...params].flatMap(n=>['turnToward','split','stop','nearest','incoming','burst','shoot','field'].map(key=>n+'.'+key)))]
-  return {from:token?.from??ctx.pos,options:entries.map(label=>({label,type:label.includes('.')?'method':'property'}))}
-}
-const syntax=HighlightStyle.define([
-  {tag:tags.keyword,color:'#c099ff'},{tag:tags.string,color:'#99e4ba'},
-  {tag:tags.number,color:'#ffc176'},{tag:tags.comment,color:'#8295b4'},
-  {tag:tags.propertyName,color:'#74d7ec'},{tag:tags.variableName,color:'#9ec6ff'},
-  {tag:tags.operator,color:'#eea3d8'}
-])
-
 export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab-compiler.ts')){
   const {compile,LabError,samples}=compiler
   // Links select bundled examples by name only. Never accept source from the URL.
@@ -52,24 +29,11 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   select.value=String(initial)
   select.add(new Option('Свой код','custom',false,false))
   select.options[samples.length].disabled=true
-  const editor=new EditorView({
-    parent:el('labEditor'),doc:working,
-    extensions:[
-      lineNumbers(),highlightActiveLine(),history(),bracketMatching(),drawSelection(),
-      EditorState.tabSize.of(2),javascript(),syntaxHighlighting(syntax),closeBrackets(),
-      autocompletion({override:[complete]}),
-      keymap.of([{key:'Mod-Enter',run:()=>{apply();return true}},...defaultKeymap,...historyKeymap,indentWithTab]),
-      EditorView.contentAttributes.of({'aria-label':'Код способности JavaScript'}),
-      EditorView.lineWrapping,
-      EditorView.updateListener.of(update=>{
-        if(!update.docChanged)return
-        compileError=''
-        const source=update.state.doc.toString()
-        const index=samples.findIndex(([,s])=>s===source)
-        select.value=index<0?'custom':String(index)
-        refresh()
-      })
-    ]
+  const editor=codeEditor(el('labEditor'),working,()=>apply(),source=>{
+    compileError=''
+    const index=samples.findIndex(([,s])=>s===source)
+    select.value=index<0?'custom':String(index)
+    refresh()
   })
   function refresh(){
     const dirty=editor.state.doc.toString()!==working
