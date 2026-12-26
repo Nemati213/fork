@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FORK Класс · Кабинет</title>
+  <link rel="icon" href="/mark.svg">
+</head>
+<body>
+  <main id="auth" hidden>
+    <a class="brand" href="/"><img src="/mark.svg" alt="">FORK <span>Класс</span></a>
+    <form id="authForm" class="tile">
+      <h1 id="authTitle">Вход для учителя</h1>
+      <label data-new>Школа или проект <input id="org" autocomplete="organization" maxlength="80"></label>
+      <label data-new>Ваше имя <input id="name" autocomplete="name" maxlength="60"></label>
+      <label>Почта <input id="email" type="email" autocomplete="username" required maxlength="120"></label>
+      <label>Пароль <input id="password" type="password" required minlength="8" maxlength="200"></label>
+      <p id="authError" class="wrong" role="alert"></p>
+      <button class="primary" id="authGo">Войти</button>
+      <button type="button" class="quiet" id="authSwitch">Создать кабинет</button>
+    </form>
+  </main>
+  <div id="app" hidden>
+    <aside>
+      <a class="brand" href="/"><img src="/mark.svg" alt="">FORK <span>Класс</span></a>
+      <nav id="groups" aria-label="Группы"></nav>
+      <button id="newGroup" class="primary">Новая группа</button>
+      <div id="account"></div>
+    </aside>
+    <main id="main"></main>
+  </div>
+  <dialog id="dialog"><button class="shut" aria-label="Закрыть">×</button><h2></h2><div class="body"></div></dialog>
+  <dialog id="review">
+    <button class="shut" aria-label="Закрыть">×</button>
+    <h2 id="reviewTitle"></h2>
+    <div class="reviewGrid">
+      <div id="tries"></div>
+      <div class="replay">
+        <div id="labPlay"><canvas id="field" tabindex="-1" aria-label="Повтор решения"></canvas><canvas id="mini" hidden></canvas></div>
+        <div id="replayBar"><div id="scenes" role="group" aria-label="Сцены"></div><button id="solution">Эталон</button></div>
+        <p id="verdict" role="status"></p>
+        <div id="source"></div>
+      </div>
+    </div>
+  </dialog>
+  <script type="module" src="/src/class/teacher.ts"></script>
+</body>
+</html>
