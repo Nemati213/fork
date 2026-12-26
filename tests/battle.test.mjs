@@ -1,0 +1,149 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {compile,samples} from '../src/lab-compiler.ts'
+import {idle,examples,MAX_SHOTS,HZ} from '../src/abilities.ts'
+import {bots,create,createBattle,createLab,step} from '../src/world.ts'
+import {SHOT_LIFE} from '../src/flight.ts'
+
+const source=name=>samples.find(([label])=>label===name)[1]
+const battle=(name='Управляемая ракета')=>createBattle(compile(source(name)))
+const press={...idle,fire:true,cursor:{x:900,y:0}}
+// Leave one enemy next to the player in open ground.
+function duel(w){
+  for(const h of w.heroes)if(h.id>1)h.dead=1e6
+  w.heroes[0].p=w.heroes[0].prev={x:-145,y:40}
+  w.heroes[1].p=w.heroes[1].prev={x:205,y:40}
+  w.crates=[]
+  return w
+}
+
+test('a program replaces the kit in the arena, scores there and leaves bots untouched',()=>{
+  const w=duel(battle())
+  step(w,{0:press})
+  assert.equal(w.shots.length,1)
+  assert.equal(w.shots[0].power,40)
+  assert.equal(w.heroes[0].energy,60)
+  w.heroes[1].hp=30
+  for(let i=0;i<120&&!w.heroes[0].kills;i++)step(w,{0:{...press,cursor:w.heroes[1].p}})
+  assert.equal(w.heroes[0].kills,1)
+  assert.equal(w.heroes[0].score,100)
+  // A bot fires with its own kit, not with the program.
+  step(w,{1:{...idle,fire:true}})
+  w.heroes[1].dead=0;w.heroes[1].hp=100;w.heroes[1].shield=0
+  step(w,{1:{...idle,fire:true}})
+  assert.equal(w.shots.filter(s=>s.owner===1).length,w.heroes[1].kit.count)
+  assert.ok(w.shots.filter(s=>s.owner===1).every(s=>s.born===undefined))
+})
+
+test('respawn protection ends with the first shot of the hero or of an old drone',()=>{
+  const w=duel(battle())
+  w.heroes[0].shield=90
+  step(w,{0:idle})
+  assert.equal(w.heroes[0].shield,89)
+  step(w,{0:press})
+  assert.equal(w.heroes[0].shield,0)
+  const d=duel(battle('Дрон-стрелок'))
+  step(d,{0:press})
+  for(let i=0;i<28;i++)step(d,{})
+  d.heroes[0].shield=90
+  for(let i=0;i<6;i++)step(d,{})
+  assert.ok(d.shots.some(s=>s.radius===5))
+  assert.equal(d.heroes[0].shield,0)
+})
+
+test('death keeps the match, drops held input and lets the program work after respawn',()=>{
+  const w=duel(battle())
+  step(w,{0:press})
+  w.heroes[0].dead=5;w.shots=[]
+  for(let i=0;i<4;i++)step(w,{0:press})
+  assert.equal(w.shots.length,0)
+  for(let i=0;i<3;i++)step(w,{0:idle})
+  assert.equal(w.heroes[0].dead,0)
+  step(w,{0:press})
+  assert.equal(w.shots.filter(s=>!s.owner).length,1)
+})
+
+function shieldAt(x,y){
+  const w=createLab(compile(source('Зеркальный щит')))
+  step(w,{0:{...idle,fire:true}})
+  w.shots[0].p={x,y}
+  return w
+}
+const round=(x,y,opts={})=>({owner:2,p:{x,y},life:SHOT_LIFE,power:14,aim:Math.PI,speed:10,radius:7,
+  turn:0,blast:false,split:false,bounces:0,...opts})
+
+test('a shield meets a round after its bounce inside one step and keeps the unused bounces',()=>{
+  // Wall face at x=345. The round flies right, bounces and enters the field from the wall side.
+  const w=shieldAt(200,0)
+  w.shots.push(round(325,0,{aim:0,speed:60,bounces:2}))
+  step(w,{})
+  assert.equal(w.lab.blocked,14)
+  const back=w.shots.find(s=>s.power===14)
+  assert.equal(back.owner,0)
+  assert.equal(back.bounces,1)
+  assert.ok(back.p.x>297&&back.p.x<338,'x='+back.p.x)
+  // Before the bounce the shield is out of reach, a round without bounces dies on the wall.
+  const plain=shieldAt(200,0)
+  plain.shots.push(round(325,0,{aim:0,speed:60}))
+  step(plain,{})
+  assert.equal(plain.lab.blocked,0)
+  assert.equal(plain.shots.length,1)
+})
+
+test('a curved round is reflected by its real course and curves on afterwards',()=>{
+  const turn=.05,w=shieldAt(0,40)
+  // The course of this step is aim+turn, straight at the centre of the field.
+  w.shots.push(round(102,40,{aim:Math.PI-turn,turn}))
+  step(w,{})
+  assert.equal(w.lab.blocked,14)
+  const s=w.shots.find(b=>b.power===14)
+  assert.ok(Math.abs(Math.sin(s.aim))<1e-9&&Math.cos(s.aim)>0)
+  step(w,{})
+  assert.ok(Math.abs(s.aim-Math.round((s.aim-turn)/(2*Math.PI))*2*Math.PI-turn)<1e-9)
+})
+
+test('a crate stops a round before the field behind it',()=>{
+  const w=duel(battle('Зеркальный щит'))
+  step(w,{0:press})
+  const field=w.shots[0]
+  field.p={x:0,y:40}
+  w.crates=[{x:125,y:40,hp:30,wait:0}]
+  w.shots.push({...round(170,40,{speed:60}),owner:1})
+  step(w,{})
+  assert.equal(w.code.blocked,0)
+  assert.ok(w.crates[0].hp<30)
+})
+
+test('battles with every program replay exactly, respect quotas and the usual arena is unchanged',()=>{
+  for(const [name,code] of samples){
+    const a=createBattle(compile(code)),b=createBattle(compile(code))
+    for(let i=0;i<HZ*12;i++){
+      const me=a.heroes[0].p
+      const input={...idle,x:Math.cos(i/90),y:Math.sin(i/70),aim:i/40,fire:i%50<25,dash:i%90<4,
+        cursor:{x:me.x+300*Math.cos(i/40),y:me.y+300*Math.sin(i/40)}}
+      step(a,{...bots(a),0:input})
+      if(i%7===0)b.heroes.reverse()
+      step(b,{...bots(b),0:input})
+      const mine=a.shots.filter(s=>!s.owner)
+      assert.ok(mine.length<=MAX_SHOTS,name)
+      assert.ok(a.heroes.every(h=>h.energy>=0&&h.energy<=100&&h.hp>=0),name)
+    }
+    assert.deepEqual(a,b,name)
+  }
+  const plain=create(examples[3])
+  for(let i=0;i<60;i++)step(plain,bots(plain))
+  assert.equal('code' in plain,false)
+})
+
+test('fast rounds turn wide, slow samples keep their requested rate',()=>{
+  const turned=(speed,rate)=>{
+    const w=createLab(compile(`let r\non.press("LMB", () => { r = projectile.create({speed: ${speed}, energy: 40}) })\non.hold("LMB", () => { r.turnToward(input.cursor, ${rate}) })`))
+    const input={...idle,fire:true,cursor:{x:-145,y:900}}
+    step(w,{0:input});step(w,{0:input})
+    return w.shots[0].aim*180/Math.PI*HZ
+  }
+  assert.ok(Math.abs(turned(210,240)-240)<1e-6)
+  assert.ok(Math.abs(turned(180,540)-540)<1e-6)
+  assert.ok(Math.abs(turned(900,720)-100000/900)<1e-6)
+  assert.ok(Math.abs(turned(900,60)-60)<1e-6)
+})

@@ -1,24 +1,47 @@
 import {MAX_SHOTS,slots} from './abilities.ts'
-import {along,angle,contact,obstruction,R,type Point} from './map.ts'
-import type {Shot} from './flight.ts'
+import {CRATE_RADIUS} from './arena.ts'
+import {angle,contact,obstruction,R,type Point} from './map.ts'
+import {pathOf,type Segment,type Shot} from './flight.ts'
 import type {World} from './world.ts'
 import type {LabState} from './lab.ts'
 
-type Motion={s:Shot,end:Point,until:number}
+type Leg=Segment & {bounces:number}
+type Motion={s:Shot,legs:Leg[],until:number}
+const mix=(a:Point,b:Point,t:number)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t})
 
-// Lab rounds and field emitters travel in straight segments within a tick.
-// Clip contacts at the first wall or body, including a moving target.
+// A round can curve and bounce, so its step is a chain of straight legs.
+// It ends at the first body, crate or final wall.
 function motion(w:World,s:Shot,old:boolean):Motion{
-  const end=along(s.p,s.aim,s.speed)
-  let until=obstruction(s.p,end,s.radius)
-  for(const h of w.heroes){
-    if(h.id===s.owner||h.dead||h.shield)continue
-    until=Math.min(until,contact(s.p,end,old?h.prev:h.p,h.p,s.radius+R))
+  const legs=pathOf({...s}).map((leg,i)=>({...leg,bounces:s.bounces-i}))
+  const last=legs[legs.length-1],radius=s.radius
+  let until=last.wall?last.to:Infinity
+  for(const {a,b,from,to} of legs){
+    const meet=(c:Point,d:Point,r:number)=>{until=Math.min(until,from+(to-from)*contact(a,b,c,d,radius+r))}
+    for(const h of w.heroes){
+      if(h.id===s.owner||h.dead||h.shield)continue
+      meet(old?mix(h.prev,h.p,from):h.p,old?mix(h.prev,h.p,to):h.p,R)
+    }
+    for(const box of w.crates)if(!box.wait)meet(box,box,CRATE_RADIUS)
   }
-  return {s,end,until}
+  return {s,legs,until}
 }
-function at({s,end}:Motion,t:number){
-  return {x:s.p.x+(end.x-s.p.x)*t,y:s.p.y+(end.y-s.p.y)*t}
+function legAt({legs}:Motion,t:number){
+  return legs.find(leg=>t<=leg.to)??legs[legs.length-1]
+}
+function at(m:Motion,t:number){
+  const {a,b,from,to}=legAt(m,t)
+  return to>from?mix(a,b,Math.max(0,Math.min(1,(t-from)/(to-from)))):b
+}
+function meeting(round:Motion,field:Motion){
+  const r=field.s.field!.radius+round.s.radius
+  for(const x of round.legs)for(const y of field.legs){
+    const lo=Math.max(x.from,y.from),hi=Math.min(x.to,y.to)
+    if(lo>hi)continue
+    const part=(leg:Leg,t:number)=>leg.to>leg.from?mix(leg.a,leg.b,(t-leg.from)/(leg.to-leg.from)):leg.b
+    const t=contact(part(x,lo),part(x,hi),part(y,lo),part(y,hi),r)
+    if(t!==Infinity)return lo+(hi-lo)*t
+  }
+  return Infinity
 }
 
 // Resolve contacts in time order. Absorbed rounds and depleted fields have
@@ -37,7 +60,7 @@ export function resolveFields(w:World,lab:LabState,oldCount:number){
   for(const e of w.queue)if(e.owner===0)for(const p of e.packets)used+=slots(p)
   const contacts:{field:Motion,round:Motion,t:number}[]=[]
   for(const field of fields)for(const round of incoming){
-    const t=contact(round.s.p,round.end,field.s.p,field.end,field.s.field!.radius+round.s.radius)
+    const t=meeting(round,field)
     if(t<round.until&&t<field.until)contacts.push({field,round,t})
   }
   const reflected=new Map<Shot,number>()
@@ -61,8 +84,11 @@ export function resolveFields(w:World,lab:LabState,oldCount:number){
     if(releasesSlot)used--
     lab.blocked+=bullet.power
     if(mode==='reflect'){
-      const normal=angle(center,point)
-      bullet.aim=2*normal+Math.PI-bullet.aim
+      const normal=angle(center,point),leg=legAt(round,t)
+      const course=leg.a.x===leg.b.x&&leg.a.y===leg.b.y?bullet.aim:angle(leg.a,leg.b)
+      // The rest of this step goes through pathOf again and adds the curve once more.
+      bullet.aim=2*normal+Math.PI-course-(bullet.turn||0)
+      bullet.bounces=Math.max(0,leg.bounces)
       bullet.p=point
       bullet.owner=emitter.owner
       reflected.set(bullet,t)

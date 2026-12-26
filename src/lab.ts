@@ -25,6 +25,10 @@ export const limits={speed:[80,900],energy:[1,100],rate:[0,720],count:[2,MAX_SHO
   range:[40,240],
   after:[0,Math.floor((4*HZ-1)*1000/HZ)],radius:[1,320],size:[16,110],power:[1,40],interval:[150,4000]} as const
 const rad=Math.PI/180
+// Inertia. A round at speed v turns at most GRIP/v degrees per second, so a fast
+// homing shot flies a wide arc and can be dodged. Slow and stopped objects are free.
+export const GRIP=100000
+export const turnRate=(rate:number,speed:number)=>speed*HZ*rate>GRIP?GRIP/(speed*HZ):rate
 
 export function checkOp(op:Instruction){
   const check=(key:keyof typeof limits,value:number)=>{
@@ -220,7 +224,7 @@ function commit(w:World,lab:LabState,input:Input,active:Instruction[],oldCount:n
         }
         if(!cursor||!Number.isFinite(cursor.x)||!Number.isFinite(cursor.y))return fail(line,'Нужны координаты прицела')
         if(distance(s.p,cursor)<.001)continue
-        const delta=angle(s.p,cursor)-s.aim,limit=op.rate*rad/HZ
+        const delta=angle(s.p,cursor)-s.aim,limit=turnRate(op.rate,s.speed)*rad/HZ
         const turn=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),-limit,limit)
         const degrees=(s.turned??0)+Math.abs(turn)/rad
         const cost=Math.floor((degrees+1e-8)/30)
@@ -258,6 +262,8 @@ function commit(w:World,lab:LabState,input:Input,active:Instruction[],oldCount:n
   me.p=position
   me.dashCool=dashCool
   w.shots=shots
+  // Firing ends the protection after a respawn, for drones as well.
+  if(effects.some(e=>e.kind==='shot'))me.shield=0
   w.effects.push(...effects)
   return oldCount
 }
