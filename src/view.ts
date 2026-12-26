@@ -4,6 +4,7 @@ import {ZONE,BULLET,type World,type Hero,type Effect} from './world.ts'
 import {BLAST,volley,type Kit} from './abilities.ts'
 import {satellite,spawn,traceShot} from './flight.ts'
 import {shell,drawDrone} from './shell.ts'
+import type {dashPreview} from './lab.ts'
 
 export const colors=['#358aff','#ff5366','#a16aff','#ff9e32','#00ba96','#f057a2','#796aff','#14b7d4','#eb6c44','#90bc21','#e54748','#c250ee','#efa719']
 const dark=['#1859b4','#b4304c','#693cc0','#c86622','#078570','#ae2b6b','#4b36b6','#0687a3','#b43c28','#578c22','#a9233a','#7f2abe','#b86a0d']
@@ -333,7 +334,8 @@ function rangeGuide(me:Hero){
   c.stroke(trace.lines)
   c.restore()
 }
-export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:number|null,fraction:number){
+export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:number|null,fraction:number,
+  dash?:ReturnType<typeof dashPreview>){
   const me=w.heroes[0]
   // Keep the gun at screen center even through a dash or a dropped frame.
   Object.assign(camera,smooth(me,fraction))
@@ -366,6 +368,16 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     const r=24+Math.min(28,e.due-w.tick)
     circle(e.anchor.x,e.anchor.y,r,colors[e.owner]+'25',colors[e.owner],2)
     circle(e.anchor.x,e.anchor.y,7,colors[e.owner],'white',2)
+  }
+  if(dash&&!me.dead&&dash.length>=1){
+    const tone=me.dashCool?'#7489a3':me.energy<dash.total?'#e56e23':'#079e91'
+    const {x,y}=dash.end
+    c.save()
+    c.setLineDash([9,7])
+    path([me.p.x,me.p.y,x,y],'',tone+'ae',3)
+    circle(x,y,24,tone+'19',tone,2.5)
+    c.restore()
+    label('↯ '+dash.cost,x,y+5,16,tone)
   }
   for(const s of w.shots){
     if(!visible(s.p,s.field?.radius??65))continue

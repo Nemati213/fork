@@ -1,5 +1,8 @@
 import {parse,type Node,type Expression,type Statement} from 'acorn'
-import {checkOp,limits,MAX_OPS,type Program,type Trigger,type Guard} from './lab.ts'
+import {dashDirections} from './abilities.ts'
+import {checkOp,limits,MAX_OPS,type Program,type Trigger,type Guard,type LabKey} from './lab.ts'
+
+type Context=Guard & {key?:LabKey}
 
 export const starter=`let rocket
 
@@ -115,6 +118,35 @@ on.press("LMB", () => {
 
 on.release("LMB", () => {
   barrier.stop()
+})`],
+  ['Рывок и мина',`let mine, shot
+
+on.press("Space", () => {
+  mine = projectile.create({speed: 80, energy: 35})
+  mine.stop()
+  self.dash("move", 160)
+})
+
+on.tick("Space", p => {
+  if (p.near(105)) p.burst()
+})
+
+on.press("LMB", () => {
+  shot = projectile.create({speed: 540, energy: 22})
+})`],
+  ['Веер из рывка',`let shot
+
+on.release("Space", () => {
+  self.dash("aim", 150)
+  shot = projectile.create({
+    speed: 300, energy: 40
+  })
+  shot.split(5, 48)
+})`],
+  ['Ракета и отскок',starter+`
+
+on.press("Space", () => {
+  self.dash("back", 140)
 })`]
 ]
 
@@ -178,6 +210,13 @@ export function compile(source:string):Program{
       return {event,line:line(e),op:'create',handle,speed:values.get('speed')!,energy:values.get('energy')!}
     }
     const {object:handle,method,args}=call(e)
+    if(handle==='self'){
+      const requested=args[0]?.type==='Literal'?args[0].value:null
+      const direction=dashDirections.find(d=>d===requested)
+      if(method!=='dash'||args.length!==2||!direction)
+        return fail(e,'Используйте self.dash("move", 160). Направления — move, aim, back, left, right')
+      return {event,line:line(e),op:'dash',handle,direction,range:number(args[1])}
+    }
     if(param?handle!==param:!handles.has(handle))
       return fail(e,param?'Вызовите метод у '+param:'Вызовите метод у объявленного снаряда')
     if(method==='turnToward'&&args.length===2){
@@ -200,13 +239,13 @@ export function compile(source:string):Program{
       return {event,line:line(e),op:'split',handle,count:number(args[0]),spread:number(args[1])}
     return fail(e,'Доступны turnToward, split, stop, burst, field и shoot. Проверьте аргументы.')
   }
-  function emit(e:Expression,event:Trigger,param?:string,guard:Guard={}){
+  function emit(e:Expression,event:Trigger,param:string|undefined,guard:Context){
     if(ops.length>=MAX_OPS)return fail(e,'Максимум '+MAX_OPS+' команд')
     const op={...action(event,e,param),...guard},issue=checkOp(op)
     if(issue)return fail(e,issue)
     ops.push(op)
   }
-  function statements(body:Statement[],event:Trigger,param?:string,guard:Guard={}){
+  function statements(body:Statement[],event:Trigger,param:string|undefined,guard:Context){
     for(const stmt of body){
       if(stmt.type==='EmptyStatement')continue
       if(stmt.type==='ExpressionStatement'){emit(stmt.expression,event,param,guard);continue}
@@ -231,7 +270,7 @@ export function compile(source:string):Program{
     if(node.type==='EmptyStatement')continue
     if(node.type==='VariableDeclaration'){
       for(const d of node.declarations){
-        if(d.id.type!=='Identifier'||d.id.name.length>32||['input','on','projectile'].includes(d.id.name))
+        if(d.id.type!=='Identifier'||d.id.name.length>32||['self','input','on','projectile'].includes(d.id.name))
           return fail(d,'Выберите свободное имя до 32 символов')
         if(node.kind==='const'&&d.init)constants.set(d.id.name,number(d.init))
         else if(node.kind==='let'&&!d.init)handles.add(d.id.name)
@@ -243,23 +282,29 @@ export function compile(source:string):Program{
     const {object,method,args}=call(node.expression)
     if(object!=='on'||!['press','hold','release','tick'].includes(method))
       return fail(node,'Доступны on.press, on.hold, on.release и on.tick')
-    const tick=method==='tick',fn=args[tick?0:1]
+    const tick=method==='tick',fn=args.at(-1)
     if(fn?.type!=='ArrowFunctionExpression'||fn.async)return fail(node,'Ожидается стрелочная функция')
+    const context:Context={}
+    if(!tick||args.length!==1){
+      const key=args[0].type==='Literal'?args[0].value:null
+      if(args.length!==2||(key!=='LMB'&&key!=='Space'))return fail(node,'Укажите клавишу "LMB" или "Space"')
+      context.key=key
+    }
     let param:string|undefined
     if(tick){
       const p=fn.params[0]
-      if(args.length!==1||fn.params.length!==1||p.type!=='Identifier'||p.name.length>32||
-        ['input','on','projectile'].includes(p.name)||constants.has(p.name))
+      if(fn.params.length!==1||p.type!=='Identifier'||p.name.length>32||
+        ['self','input','on','projectile'].includes(p.name)||constants.has(p.name))
         return fail(node,'Формат обработчика — on.tick(p => { … })')
       param=p.name
-    }else if(args.length!==2||args[0].type!=='Literal'||args[0].value!=='LMB'||fn.params.length){
+    }else if(fn.params.length){
       return fail(node,'Формат обработчика — on.'+method+'("LMB", () => { … })')
     }
-    if(fn.body.type==='BlockStatement')statements(fn.body.body,method as Trigger,param)
-    else emit(fn.body,method as Trigger,param)
+    if(fn.body.type==='BlockStatement')statements(fn.body.body,method as Trigger,param,context)
+    else emit(fn.body,method as Trigger,param,context)
   }
-  if(!ops.some(op=>op.op==='create'))throw new LabError(1,'Добавьте создание снаряда через projectile.create')
-  for(const op of ops)if(op.event!=='tick'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
+  if(!ops.some(op=>op.op==='create'||op.op==='dash'))throw new LabError(1,'Добавьте projectile.create или self.dash')
+  for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
     throw new LabError(op.line,'Нет создания снаряда '+op.handle)
-  return {version:3,ops}
+  return {version:4,ops}
 }

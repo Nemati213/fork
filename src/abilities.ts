@@ -2,7 +2,7 @@ import { along, angle, distance, travel, type Point } from './map.ts'
 
 export const HZ=60, MAX_SHOTS=36, MAX_EVENTS=3, BLAST=92
 export const SHOT_LIFE=44, SPLIT_AT=10, SKILL_COOLDOWN=66
-export type Input={x:number,y:number,aim:number,fire:boolean,dash:boolean,cursor?:Point}
+export type Input={x:number,y:number,aim:number,fire:boolean,dash:boolean,cursor?:Point,cancelHeld?:boolean}
 export const idle:Input={x:0,y:0,aim:0,fire:false,dash:false}
 export type Kit={
   name:string, spread:number, count:number, range:number,
@@ -36,6 +36,15 @@ export type Snapshot={
   p:Point,energy:number,cool:number,dashCool:number,active:number,pending:number,held:boolean
 }
 export const price=(d:number)=>Math.ceil(d*d/800)
+export const dashDirections=['move','aim','back','left','right'] as const
+export type DashDirection=typeof dashDirections[number]
+export function dashPath(start:Point,i:Input,direction:DashDirection,range:number){
+  const a=direction==='move'&&(i.x||i.y)?Math.atan2(i.y,i.x):
+    i.aim+({move:0,aim:0,back:Math.PI,left:-Math.PI/2,right:Math.PI/2})[direction]
+  const end=travel(start,a,range)
+  const length=distance(start,end)
+  return {end,length,cost:price(Math.round(length*1000)/1000)}
+}
 export const validInput=(i:Input)=>[i.x,i.y,i.aim].every(Number.isFinite) &&
   Math.abs(i.x)<=1 && Math.abs(i.y)<=1 && typeof i.dash==='boolean' && typeof i.fire==='boolean'
 
@@ -143,12 +152,10 @@ export function plan(s:Snapshot,k:Kit,i:Input){
   const dir=moving?Math.atan2(i.y,i.x):i.aim
   if(i.dash&&!s.held){
     const stationary=k.direction==='stay'
-    const a=k.direction==='move'?dir:i.aim+(k.direction==='back'?Math.PI:0)
-    const end=stationary?p:travel(p,a,k.range)
-    const d=distance(p,end)
+    const {end,length,cost}=k.direction==='stay'?{end:p,length:0,cost:0}:dashPath(p,i,k.direction,k.range)
     if(dashCool)error=k.action==='off'?'Рывок заряжается':'Навык заряжается'
-    else if(!stationary&&d<1)error='На пути стена'
-    else if(commit(payload(k,i.aim,p),price(Math.round(d*1000)/1000)+payloadCost(k),abilityName(k))){
+    else if(!stationary&&length<1)error='На пути стена'
+    else if(commit(payload(k,i.aim,p),cost+payloadCost(k),abilityName(k))){
       p=end;dashCool=SKILL_COOLDOWN;dashed=!stationary
     }
   }

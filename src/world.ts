@@ -39,7 +39,7 @@ export function createLab(program:Program,armed=false){
   const w=create(kits[0],'range')
   w.heroes=labStarts.map((p,id)=>hero(id,{...p},{...kits[0],count:1},id?Math.PI:0))
   w.heroes[2].kit={...kits[0],count:1,speed:10,power:14,radius:7}
-  w.lab={program,down:false,spent:0,notice:'',error:'',armed,blocked:0}
+  w.lab={program,down:false,spaceDown:false,spent:0,notice:'',error:'',armed,blocked:0}
   return w
 }
 export const ranking=(w:World)=>[...w.heroes].sort((a,b)=>b.score-a.score||b.kills-a.kills||a.id-b.id)

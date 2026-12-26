@@ -15,7 +15,7 @@ test('Lab JS builds serializable operations with line numbers and rejects unsupp
     [starter.replace('180','99999'),11],[starter.replace('360','361'),15],
     [starter.replace('8,','1,'),15],[starter.replace('8,','8 + 1,'),15],
     [starter.replace('input.cursor','self.hp'),11],[starter.replace('speed:', 'get speed() {}, speed:'),5],
-    [starter.replace('split(8','split('),15],[starter.replace('LMB','Space'),3],
+    [starter.replace('split(8','split('),15],[starter.replace('LMB','Enter'),3],
     [starter.replace('  rocket.split','  self.hp = 5\n  rocket.split'),15],
     [starter+'\n'.padEnd(8193,' '),1]
   ])assert.throws(()=>compile(text),e=>e instanceof LabError&&e.line===line,text)

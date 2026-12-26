@@ -1,11 +1,13 @@
-import {HZ,MAX_SHOTS,divide,slots,type Input} from './abilities.ts'
+import {HZ,MAX_SHOTS,SKILL_COOLDOWN,dashDirections,dashPath,divide,slots,type DashDirection,type Input} from './abilities.ts'
 import {angle,clamp,distance,obstruction,type Point} from './map.ts'
 import {spawn,type Shot} from './flight.ts'
 import type {World,Effect} from './world.ts'
 
 export type Trigger='press'|'hold'|'release'|'tick'
+export type LabKey='LMB'|'Space'
 export type Guard={after?:number,near?:number}
-type Instruction={event:Trigger,line:number,handle:string} & Guard & (
+type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard & (
+  {op:'dash',direction:DashDirection,range:number} |
   {op:'create',speed:number,energy:number} |
   {op:'turn',rate:number,nearest?:number,incoming?:boolean} |
   {op:'field',size:number,mode:'absorb'|'reflect'} |
@@ -13,13 +15,14 @@ type Instruction={event:Trigger,line:number,handle:string} & Guard & (
   {op:'stop'|'burst'} |
   {op:'split',count:number,spread:number}
 )
-export type Program={version:3,ops:Instruction[]}
+export type Program={version:4,ops:Instruction[]}
 export type LabState={
-  program:Program,down:boolean,spent:number,notice:string,error:string,armed:boolean,blocked:number
+  program:Program,down:boolean,spaceDown:boolean,spent:number,notice:string,error:string,armed:boolean,blocked:number
 }
 export const labStarts=[{x:-145,y:40},{x:205,y:40},{x:50,y:212},{x:23,y:-110}]
 export const MAX_OPS=16
 export const limits={speed:[80,900],energy:[1,100],rate:[0,720],count:[2,MAX_SHOTS],spread:[0,360],
+  range:[40,240],
   after:[0,Math.floor((4*HZ-1)*1000/HZ)],radius:[1,320],size:[16,110],power:[1,40],interval:[150,4000]} as const
 const rad=Math.PI/180
 
@@ -30,11 +33,15 @@ export function checkOp(op:Instruction){
   }
   if(!['press','hold','release','tick'].includes(op.event)||typeof op.handle!=='string'||!op.handle||op.handle.length>32)
     return 'Неизвестное событие или имя снаряда'
-  if(op.event==='tick'&&op.op==='create')return 'Создавать снаряды можно только по ЛКМ'
+  if((op.event!=='tick'||op.key!==undefined)&&op.key!=='LMB'&&op.key!=='Space')return 'Нужна клавиша LMB или Space'
+  if(op.event==='tick'&&op.op==='create')return 'Создавать снаряды можно только по вводу'
   if(op.event!=='tick'&&(op.after!==undefined||op.near!==undefined))return 'Условия доступны в on.tick'
   const guardIssue=(op.after!==undefined&&check('after',op.after))||(op.near!==undefined&&check('radius',op.near))
   if(guardIssue)return guardIssue
   switch(op.op){
+    case 'dash':
+      if(op.handle!=='self'||(op.event!=='press'&&op.event!=='release'))return 'Рывок доступен только при нажатии или отпускании'
+      return dashDirections.includes(op.direction)?check('range',op.range):'Неизвестное направление рывка'
     case 'create':return check('speed',op.speed)||check('energy',op.energy)
     case 'turn':return check('rate',op.rate)||(op.nearest===undefined?'':check('radius',op.nearest))
     case 'field':return check('size',op.size)||(['absorb','reflect'].includes(op.mode)?'':'Выберите absorb или reflect')
@@ -70,23 +77,46 @@ function scan(w:World,s:Shot,radius:number,incoming=false){
   return true
 }
 
+function trigger(down:boolean,wasDown:boolean){
+  return down?(wasDown?'hold':'press'):wasDown?'release':null
+}
+
+export function dashPreview(program:Program,start:Point,input:Input){
+  const action=program.ops.find(op=>op.op==='dash'&&op.key==='Space')
+  if(action?.op!=='dash')return
+  const path=dashPath(start,input,action.direction,action.range)
+  let total=path.cost
+  for(const op of program.ops){
+    if(op.key===action.key&&op.event===action.event&&op.op==='create')total+=op.energy
+  }
+  return {...path,total}
+}
+
 export function runLab(w:World,lab:LabState,input:Input,oldCount:number){
   const me=w.heroes[0],{program}=lab
-  const event=input.fire?(lab.down?'hold':'press'):lab.down?'release':null
+  const actions={Space:trigger(input.dash,!input.cancelHeld&&lab.spaceDown),LMB:trigger(input.fire,!input.cancelHeld&&lab.down)}
   lab.down=input.fire
+  lab.spaceDown=input.dash
   if(me.dead)return
-  if(event==='press'){lab.spent=0;lab.error='';lab.notice=''}
-  if(program.version!==3||program.ops.length>MAX_OPS){lab.error='Строка 1 · Недопустимая программа';return}
+  if(program.version!==4||program.ops.length>MAX_OPS){lab.error='Строка 1 · Недопустимая программа';return}
+  if(program.ops.some(op=>op.event!=='tick'&&op.key&&actions[op.key]==='press')){
+    lab.spent=0;lab.error='';lab.notice=''
+  }
   for(const shot of w.shots)if(shot.born!==undefined)delete shot.sensor
-  const active=program.ops.filter(op=>op.event===event)
-  if(active.length)oldCount=commit(w,lab,input,active,oldCount)??oldCount
+  // Like the arena, let the skill act first. Each control has its own transaction.
+  for(const key of ['Space','LMB'] as const){
+    if(!actions[key])continue
+    const active=program.ops.filter(op=>op.event===actions[key]&&op.key===key)
+    if(active.length)oldCount=commit(w,lab,input,active,oldCount)??oldCount
+  }
   const tick=program.ops.filter(op=>op.event==='tick')
   if(tick.length){
     // Iterate the original references once. Rebinding a JS variable only changes
     // which shot receives mouse events. Older shots keep their own clocks.
     for(const shot of w.shots){
       if(shot.owner!==me.id||shot.born===undefined)continue
-      oldCount=commit(w,lab,input,tick,oldCount,shot)??oldCount
+      const active=tick.filter(op=>op.key===undefined||op.key===shot.originKey)
+      if(active.length)oldCount=commit(w,lab,input,active,oldCount,shot)??oldCount
     }
   }
   return oldCount
@@ -98,6 +128,9 @@ function commit(w:World,lab:LabState,input:Input,active:Instruction[],oldCount:n
   const me=w.heroes[0]
   const fail=(line:number,reason:string)=>{lab.error='Строка '+line+' · '+reason}
   let energy=me.energy,notice=lab.notice
+  // A successful dash replaces the walking step. On failure keep normal movement.
+  let dashCool=me.dashCool
+  let position=!dashCool&&active.some(op=>op.op==='dash')?me.prev:me.p
   const instance=target?{...target}:undefined
   const shots=target?w.shots.map(s=>s===target?instance!:s):w.shots.map(s=>({...s}))
   const effects:Effect[]=[]
@@ -106,6 +139,18 @@ function commit(w:World,lab:LabState,input:Input,active:Instruction[],oldCount:n
   for(const op of active){
     const {line,handle}=op,issue=checkOp(op)
     if(issue)return fail(line,issue)
+    if(op.op==='dash'){
+      if(dashCool)return fail(line,'Рывок заряжается')
+      const {end,length,cost}=dashPath(position,input,op.direction,op.range)
+      if(length<1)return fail(line,'На пути стена')
+      if(energy<cost)return fail(line,'На рывок нужно '+cost+' энергии, доступно '+Math.floor(energy))
+      energy-=cost
+      dashCool=SKILL_COOLDOWN
+      effects.push({kind:'dash',id:me.id,p:position,end})
+      position=end
+      notice='Рывок на '+Math.round(length)+' · −'+cost+' энергии'
+      continue
+    }
     const s=instance??shots.find(b=>b.owner===me.id&&b.handle===handle)
     if(op.op==='create'){
       if(used>=MAX_SHOTS)return fail(line,'Лимит '+MAX_SHOTS+' снарядов')
@@ -114,12 +159,13 @@ function commit(w:World,lab:LabState,input:Input,active:Instruction[],oldCount:n
       used++
       if(s)delete s.handle
       const shot=spawn({aim:input.aim,power:op.energy,speed:op.speed/HZ,radius:9,
-        turn:0,bounces:0,blast:false,split:false},me.p,me.id,w.tick)
+        turn:0,bounces:0,blast:false,split:false},position,me.id,w.tick)
       shot.life=4*HZ
       shot.born=w.tick
+      shot.originKey=op.key
       shot.handle=handle
       shots.push(shot)
-      effects.push({kind:'shot',id:me.id,p:me.p,aim:shot.aim})
+      effects.push({kind:'shot',id:me.id,p:position,aim:shot.aim})
       notice='Запуск · −'+op.energy+' энергии'
     }else if(s){
       if(op.after!==undefined&&(s.born===undefined||(w.tick-s.born)*1000<op.after*HZ))continue
@@ -202,9 +248,15 @@ function commit(w:World,lab:LabState,input:Input,active:Instruction[],oldCount:n
       }
     }
   }
-  lab.spent+=me.energy-energy
+  const spent=me.energy-energy
+  if(dashCool!==me.dashCool&&active.some(op=>op.op==='create')){
+    notice='Рывок и запуск · всего −'+spent+' энергии'
+  }
+  lab.spent+=spent
   lab.notice=notice
   me.energy=energy
+  me.p=position
+  me.dashCool=dashCool
   w.shots=shots
   w.effects.push(...effects)
   return oldCount
