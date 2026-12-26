@@ -46,6 +46,7 @@
     </svg><i></i><kbd>Space</kbd></button><b id="dashName">Рывок</b></div>
   </div>
   <div id="feedback"></div>
+  <div id="netStatus" class="tile" role="status" hidden></div>
   <div id="reward" role="status"></div>
   <div id="radar" class="tile"><canvas id="mini" width="384" height="288"></canvas><div id="district"></div></div>
   <svg width="0" height="0" style="position:absolute"><defs><path id="bolt" d="M14 1 4 14h7l-1 9 10-14h-7z" fill="#ffbd18" stroke="#ec9e00" stroke-width="1.5" stroke-linejoin="round"/></defs></svg>
@@ -104,7 +105,7 @@
     </section>
     <section id="info">
       <div id="modes" class="actions">
-        <button id="freeMode">Свободный бой</button><button id="roundMode">Зона · 90 с</button><button id="codeMode">Бой с кодом</button>
+        <button id="freeMode">Свободный бой</button><button id="roundMode">Зона · 90 с</button><button id="codeMode">Бой с кодом</button><button id="netMode">По сети</button>
       </div>
       <p id="summary"></p>
       <details id="keyPanel"><summary>Управление</summary>
@@ -116,6 +117,16 @@
       <button id="menuLab">FORK Lab · JavaScript</button>
     </section>
     <button id="resume" class="primary">Продолжить</button>
+  </dialog>
+  <dialog id="netDialog">
+    <form id="netForm">
+      <h2>Игра по сети</h2>
+      <label>Имя<input id="netName" maxlength="16" autocomplete="off" placeholder="Как вас зовут"></label>
+      <label>Адрес хоста<input id="netHost" autocomplete="off" spellcheck="false"></label>
+      <label>Чем сражаться<select id="netLoadout"></select></label>
+      <p id="netHint" role="status"></p>
+      <div class="actions"><button type="button" id="netCancel">Отмена</button><button id="netJoin" class="primary">Подключиться</button></div>
+    </form>
   </dialog>
   <dialog id="saveDialog">
     <form id="saveForm">

@@ -8,6 +8,8 @@ import { Controls, defaults, actions } from './controls.ts'
 import { hear, toggleSound, unlock } from './audio.ts'
 import { along, docks, DOCK_RADIUS, distance } from './map.ts'
 import { CRATE_VALUE, KILL_VALUE } from './arena.ts'
+import { Online, hostAddress } from './online.ts'
+import type { Loadout } from './room.ts'
 import { resize, record, draw, aim, labCursor, colors, names, mouse, resetCamera } from './view.ts'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
@@ -23,9 +25,13 @@ let current=kits[0]
 const sessions:{free:World,round:World,code?:World}={free:create(current),round:create(current,'round')}
 let match=sessions.free,world=match
 let programName='',cancelHeld=false
+// While online is set, match is the latest frame of the host's battle.
+let online:Online|undefined
+const botNames=[...names]
 const bench=workshop(kit=>{
   current=kit
-  world.heroes[0].kit=match.heroes[0].kit=kit
+  world.heroes[0].kit=kit
+  if(!online)match.heroes[0].kit=kit
 })
 let started=false,mode='',capture=-1,notice='',expires=0,rankingKey=''
 let reward='',rewardUntil=0
@@ -85,7 +91,7 @@ window.onkeydown=e=>{
     e.preventDefault()
     if(e.repeat)return
     if(panel.open)closePanel()
-    else if(e.code==='Tab'&&match.codes)location.hash='lab'
+    else if(e.code==='Tab'&&coded())location.hash='lab'
     else show(e.code==='Tab'?'builder':'pause')
     return
   }
@@ -105,16 +111,19 @@ window.onkeydown=e=>{
 }
 window.onkeyup=e=>inLab?lab?.keyup(e.code):controls.release(e.code)
 window.onblur=()=>{
+  online?.rest()
   if(inLab){lab?.release();return}
   release()
   if((started||world.range)&&!panel.open)show('pause')
 }
+document.onvisibilitychange=()=>{if(document.hidden)online?.rest()}
+const coded=()=>online?'program' in online.loadout:!!match.codes
 let redraw=true
 window.onresize=()=>{resize();redraw=true}
 panel.oncancel=e=>{e.preventDefault();closePanel()}
 el('pause').onclick=()=>show('pause')
 el('edit').onclick=el('configure').onclick=()=>{
-  if(match.codes)location.hash='lab'
+  if(coded())location.hash='lab'
   else show('builder')
 }
 el('close').onclick=el('resume').onclick=closePanel
@@ -149,15 +158,19 @@ function show(next:string){
     const first=ranking(match)[0]
     const me=match.heroes[0]
     el('modes').hidden=world.range
-    el('freeMode').classList.toggle('active',match===sessions.free)
-    el('codeMode').classList.toggle('active',match===sessions.code)
-    text('configure',match.codes?'Изменить код':'Мастерская')
-    el('menuLab').hidden=!!match.codes
-    el('roundMode').classList.toggle('active',world.mode==='round')
+    el('freeMode').classList.toggle('active',!online&&match===sessions.free)
+    el('codeMode').classList.toggle('active',!online&&match===sessions.code)
+    el('netMode').classList.toggle('active',!!online)
+    text('netMode',online?'Выйти из сети':'По сети')
+    text('configure',coded()?'Изменить код':'Мастерская')
+    el('menuLab').hidden=coded()
+    el('roundMode').classList.toggle('active',!online&&world.mode==='round')
     el<HTMLDetailsElement>('keyPanel').open=false
     text('summary',over?(first.id===0?'Вы победили!':'Победитель — '+names[first.id])+
       '\nВаше время в зоне — '+(me.score/HZ).toFixed(1)+' с. Уничтожено — '+me.kills+'.':
       world.range?'Полигон. Мишень восстанавливается после уничтожения. Матч на паузе.':
+      online?
+      'Бой по сети не останавливается, герой стоит на месте, пока открыто меню.\n\nСборку или программу можно поменять в любой момент. После обрыва связи место хранится минуту.':
       match.codes?
       'Герой действует по программе «'+programName+'». Бой ждёт, пока вы меняете код. После кнопки «В бой» противники и очки остаются прежними.\n\nЭнергия восстанавливается так же, как у ботов. Очки как в свободном бою.':
       world.mode==='free'?
@@ -169,6 +182,14 @@ function show(next:string){
   el(editing?'applyKit':'resume').focus({preventScroll:true})
 }
 function switchTo(range:boolean){
+  if(online){
+    // Practice runs locally while the hero waits in the network battle.
+    world=range?create(current,'range'):match
+    if(!range&&'kit' in online.loadout&&JSON.stringify(online.loadout.kit)!==JSON.stringify(current))online.equip({kit:current})
+    started=true;notice='';expires=0;rewardUntil=0;rankingKey='';acc=0
+    if(range)resetCamera(world.heroes[0].p)
+    return
+  }
   if(!range&&match.mode==='round'&&match.tick>=ROUND){
     sessions.round=match=create(current,'round')
   }
@@ -182,6 +203,12 @@ function switchTo(range:boolean){
 // A program keeps the running battle, so a changed ability meets the same opponents.
 function fight(program:Program,name:string){
   programName=name
+  if(online){
+    online.equip({program,title:name})
+    switchTo(false)
+    location.hash=''
+    return
+  }
   const battle=sessions.code
   if(battle){
     battle.codes![0].program=program
@@ -192,7 +219,66 @@ function fight(program:Program,name:string){
   switchTo(false)
   location.hash=''
 }
+const saved=(key:string)=>{try{return localStorage.getItem(key)??''}catch{return ''}}
+function leaveNet(){
+  online?.close()
+  online=undefined
+  names.splice(0,names.length,...botNames)
+  el('netStatus').hidden=true
+  match=sessions.free
+  switchTo(false)
+}
+el('netMode').onclick=async()=>{
+  if(online){leaveNet();show('pause');return}
+  const input=el<HTMLInputElement>
+  // The host serves the game itself, the dev server lives on another port.
+  input('netHost').value=saved('fork:host')||(location.port==='8790'?location.host:location.hostname+':8790')
+  input('netName').value=saved('fork:name')
+  text('netHint','')
+  const {program,title}=await openLaboratory()
+  const list=el<HTMLSelectElement>('netLoadout')
+  list.replaceChildren(new Option('Сборка «'+current.name+'»','kit'),new Option('Программа «'+title+'»','program'))
+  list.value=match.codes?'program':'kit'
+  el('netForm').onsubmit=e=>{
+    e.preventDefault()
+    const host=hostAddress(input('netHost').value),name=input('netName').value.trim()
+    if(!host){text('netHint','Проверьте адрес. Пример: 192.168.0.5:8790');return}
+    try{localStorage.setItem('fork:host',host);localStorage.setItem('fork:name',name)}catch{ /* private mode */ }
+    if(list.value==='program')programName=title
+    joinNet(host,name,list.value==='program'?{program,title}:{kit:current})
+  }
+  el<HTMLDialogElement>('netDialog').showModal()
+}
+el('netCancel').onclick=()=>{
+  if(online&&!online.remote){online.close();online=undefined}
+  el<HTMLDialogElement>('netDialog').close()
+}
+el('netDialog').addEventListener('cancel',()=>{if(online&&!online.remote){online.close();online=undefined}})
+function joinNet(host:string,name:string,loadout:Loadout){
+  online?.close()
+  const game:Online=online=new Online(host,name,loadout,()=>{
+    if(online!==game)return
+    const dialog=el<HTMLDialogElement>('netDialog')
+    if(game.status==='closed'&&!game.remote){
+      text('netHint',game.message);online=undefined
+      return
+    }
+    if(!game.remote){text('netHint',game.message);return}
+    if(game.status==='closed'){
+      const reason=game.message
+      leaveNet()
+      show('pause')
+      text('summary',reason+' Вы вернулись в бой с ботами.')
+      return
+    }
+    for(const p of game.remote.players)names[game.remote.swap(p.id)]=p.human?p.name:botNames[game.remote.swap(p.id)]
+    names[0]='Вы'
+    rankingKey=''
+    if(dialog.open){dialog.close();if(panel.open)panel.close();started=true;acc=0}
+  })
+}
 el('codeMode').onclick=async()=>{
+  if(online)leaveNet()
   if(sessions.code){match=sessions.code;switchTo(false);show('pause');return}
   const lab=await openLaboratory()
   fight(lab.program,lab.title)
@@ -200,6 +286,7 @@ el('codeMode').onclick=async()=>{
 }
 for(const name of ['free','round'] as const){
   el(name+'Mode').onclick=()=>{
+    if(online)leaveNet()
     match=sessions[name]
     switchTo(false)
     show('pause')
@@ -207,6 +294,7 @@ for(const name of ['free','round'] as const){
 }
 function closePanel(){
   if(mode==='builder')bench.close()
+  if(online&&!world.range)switchTo(false)
   if(world.mode==='round'&&world.tick>=ROUND)switchTo(false)
   panel.close();capture=-1;release()
   if(document.activeElement instanceof HTMLElement)document.activeElement.blur()
@@ -224,7 +312,14 @@ function hud(now:number){
   el('timer').hidden=world.mode!=='round'
   el('kills').hidden=!free
   text('fragCount',me.kills)
-  text('population',free?'1 игрок · 12 ботов':'1 игрок · 3 бота')
+  const people=online?.remote?.players.filter(p=>p.human).length??1,robots=13-people
+  text('population',free?people+(people===1?' игрок · ':people<5?' игрока · ':' игроков · ')+robots+(robots<5?' бота':' ботов'):'1 игрок · 3 бота')
+  if(online){
+    const bad=online.status!=='playing'||online.late
+    el('netStatus').hidden=false
+    el('netStatus').classList.toggle('bad',bad)
+    text('netStatus',online.status!=='playing'?online.message:online.late?'Хост молчит, ждём…':'По сети · '+Math.round(online.ping)+' мс')
+  }
   el('district').hidden=!free
   const dock=docks.find(p=>distance(p,me.p)<650)
   if(free)text('district',dock?.name??(Math.abs(me.p.x)<820&&Math.abs(me.p.y)<660?'Центр':Math.abs(me.p.x)>Math.abs(me.p.y)?(me.p.x>0?'Восток':'Запад'):(me.p.y>0?'Юг':'Север')))
@@ -233,8 +328,8 @@ function hud(now:number){
   el('back').hidden=!world.range
   board.hidden=world.range
   const contested=world.control===-2&&distance(world.zone,me.p)<=ZONE&&!me.dead
-  text('mode',world.range?'Полигон':world.control===0?(free?'Зона +10/с':'Зона ваша'):contested?'Идёт спор':code?'Бой с кодом':free?'Свободный бой':'Захват зоны')
-  text('kit',code?programName:me.kit.name)
+  text('mode',world.range?'Полигон':world.control===0?(free?'Зона +10/с':'Зона ваша'):contested?'Идёт спор':online?'Бой по сети':code?'Бой с кодом':free?'Свободный бой':'Захват зоны')
+  text('kit',code?programName:online&&'kit' in online.loadout?online.loadout.kit.name:me.kit.name)
   el('edit').title=code?'Изменить код в Lab (Tab)':'Мастерская (Tab)'
   const skillName=code?(code.program.ops.some(op=>op.op==='dash'&&op.key==='Space')?'Рывок':'Навык'):abilityName(me.kit)
   if(el('dashName').textContent!==skillName){
@@ -316,18 +411,54 @@ async function route(){
 }
 window.onhashchange=route
 void route()
+function rewards(now:number){
+  if(world.mode==='free')for(const e of world.effects){
+    if(e.kind==='burst'&&e.source===0){
+      reward='Уничтожен '+names[e.id]+'  +'+KILL_VALUE;rewardUntil=now+1250
+    }else if(e.kind==='open'&&e.id===0){
+      reward='Контейнер  +'+CRATE_VALUE;rewardUntil=now+850
+    }
+  }
+}
+// The network battle goes on behind menus, the Lab and the practice range.
+let netAcc=0
+function runOnline(game:Online,dt:number,now:number){
+  const busy=panel.open||inLab||world.range
+  netAcc+=dt*HZ
+  while(netAcc>=1){
+    netAcc--
+    const me=match.heroes[0]
+    let input=busy?{...idle,aim:me.aim}:controls.sample(aim(),me.cool,!!me.dead)
+    if(!busy)input={...input,cursor:controls.keyboardAim===null?labCursor():along(me.p,input.aim,320)}
+    game.tick(busy||cancelHeld?{...input,cancelHeld:true}:input)
+    if(!busy)cancelHeld=false
+  }
+  game.flush()
+  const view=game.frame(dt)
+  if(!view)return
+  const before=match.codes?.[0]?.error
+  match=view
+  if(world.range)return
+  world=view
+  if(busy)return
+  record(world);hear(world);rewards(now)
+  const error=world.heroes[0].error||world.codes?.[0]?.error
+  if(error&&(error!==before||world.heroes[0].error)){notice=error;expires=now+1100}
+}
 function frame(now:number){
   const dt=Math.max(0,Math.min(.15,(now-last)/1000))
   last=now
   requestAnimationFrame(frame)
+  if(online?.remote)runOnline(online,dt,now)
   if(inLab){lab!.frame(dt,now);return}
   if(panel.open&&mode==='builder')bench.tick(now)
-  if(panel.open&&!redraw)return
+  if(panel.open&&!redraw&&!online)return
   redraw=false
   if(!panel.open){
     clock+=dt
     const me=world.heroes[0]
-    if(started||world.range){
+    if(online&&!world.range)acc=netAcc
+    else if(started||world.range){
       acc+=dt*HZ
       while(acc>=1){
         const input=controls.sample(aim(),me.cool,!!me.dead),code=world.codes?.[0],before=code?.error
@@ -339,13 +470,7 @@ function frame(now:number){
         step(world,{0:input,...bots(world)})
         if(code?.error&&(code.error!==before||world.tick%30===0)){notice=code.error;expires=now+1600}
         record(world);hear(world)
-        if(world.mode==='free')for(const e of world.effects){
-          if(e.kind==='burst'&&e.source===0){
-            reward='Уничтожен '+names[e.id]+'  +'+KILL_VALUE;rewardUntil=now+1250
-          }else if(e.kind==='open'&&e.id===0){
-            reward='Контейнер  +'+CRATE_VALUE;rewardUntil=now+850
-          }
-        }
+        rewards(now)
         if(me.error){notice=me.error;expires=now+650}
         else if(world.effects.some(e=>e.id===0&&e.kind==='shot'))expires=0
         acc--
