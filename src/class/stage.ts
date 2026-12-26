@@ -59,15 +59,17 @@ export function stage(canvas:HTMLCanvasElement,hooks:{tick?:(run:Run)=>void,end?
     if(!manual)pointTo(run.cursor)
     draw(run.world,playing||tail?dt:0,run.world.tick/HZ+(playing?0:now/1000),true,null,playing?acc:1)
   }
-  canvas.addEventListener('pointermove',e=>{
-    if(!manual)return
+  function track(e:PointerEvent){
     const box=canvas.getBoundingClientRect()
     mouse.x=e.clientX-box.left;mouse.y=e.clientY-box.top;mouse.moved=true
-  })
+  }
+  canvas.addEventListener('pointermove',e=>{if(manual)track(e)})
   canvas.addEventListener('pointerdown',e=>{
     unlock()
     if(!manual||e.button)return
     e.preventDefault()
+    // A tap on a touch screen has no move before it.
+    track(e)
     canvas.focus({preventScroll:true})
     canvas.setPointerCapture(e.pointerId)
     down=queued=true

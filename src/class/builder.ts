@@ -39,7 +39,7 @@ const pane=stage(canvas,{
     setTimeout(()=>{if(!pane.playing)layout()},900)
   }
 })
-const solution=codeEditor(el('solution'),task.solution,()=>replay(),s=>{task.solution=s;touch()})
+const solution=codeEditor(el('solution'),task.solution,()=>{if(!recorder)replay()},s=>{task.solution=s;touch()})
 const starter=codeEditor(el('starter'),task.starter,()=>{},s=>{task.starter=s;touch()})
 function touch(){dirty=true}
 function say(text:string,tone=''){el('status').textContent=text;el('status').className=tone}
@@ -145,17 +145,23 @@ function record(){
   recorder=new Recorder()
   canvas.classList.remove('edit')
   el('labPlay').classList.add('live')
+  freeze(true)
   el('record').textContent='Закончить'
   el('record').classList.add('on')
   el('notice').textContent='Идёт запись. Сыграйте сцену и нажмите «Закончить».'
   pane.unlock()
   pane.start(program,{...scene(),goals:circle?[{kind:'reach',p:circle,radius:70}]:[]},true)
 }
+// The recording belongs to the scene and layout it was started on.
+function freeze(on:boolean){
+  for(const n of document.querySelectorAll<HTMLButtonElement>('#palette input,#scenes button,#shelf,#replay,#remove,#go'))n.disabled=on
+}
 function stop(){
   const rec=recorder,run=pane.run
   if(!rec||!run)return
   recorder=undefined
   el('labPlay').classList.remove('live')
+  freeze(false)
   el('record').textContent='Записать заново'
   el('record').classList.remove('on')
   el('notice').textContent=''

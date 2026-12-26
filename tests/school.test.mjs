@@ -141,3 +141,24 @@ test('the local address works by both names, a public one only by its own',async
     assert.equal((await send('http://evil.example')).status,403)
   }
 })
+
+test('closed entry stops newcomers only, two classes can enter from one address',async t=>{
+  const {client}=await start(t)
+  const codes=[]
+  for(const n of [1,2]){
+    const teacher=client()
+    await signup(teacher,n)
+    const g=await teacher('POST','groups',{name:'А'})
+    codes.push(g.code)
+    if(n===1){
+      const {student}=await client()('POST','join',{code:g.code,nick:'Аня'})
+      await teacher('PATCH','groups/'+g.id,{open:false})
+      await client()('POST','join',{code:g.code,nick:'Новый'},403)
+      await client()('POST','join',{code:g.code,nick:'Аня',key:student.key})
+    }
+  }
+  // One class reaching its limit must not block the other.
+  for(let i=0;i<57;i++)await client()('POST','join',{code:codes[0],nick:'Новый'},403)
+  assert.equal((await client()('POST','join',{code:codes[0],nick:'Новый'},429)).error.code,'rate_limit')
+  await client()('POST','join',{code:codes[1],nick:'Боря'})
+})

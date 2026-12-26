@@ -294,10 +294,13 @@ test('скользящая минута для submit по ученику, дл�
   await other.post('submit',{task,source:good})
   advance(1)
   await again.post('submit',{task,source:good})
-  for(const [route,n] of [['signup',10],['login',20],['join',59]]){
+  for(const [route,n] of [['signup',10],['login',20],['join',60]]){
     for(let i=0;i<n;i++)await other.post(route,{},400)
     await other.post(route,{},429,{'x-forwarded-for':'192.0.2.1'})
   }
+  // Guessing many different codes still hits the shared limit of 300.
+  for(let i=0;i<238;i++)await other.post('join',{code:'Q'+i,nick:'Вор'},404)
+  await other.post('join',{code,nick:'Вор'},429)
 })
 
 test('доверие к адресу прокси включается отдельно',async t=>{

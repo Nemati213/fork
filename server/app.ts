@@ -69,7 +69,9 @@ export function createApp({db:file,dist,origin,proxy,now=Date.now}:Options){
       return json(res,{ok:true})
     }
     if(route==='POST join'){
-      limit(route+ip,60)
+      // A whole school often shares one address, so count each group separately.
+      limit(route+ip,300)
+      limit(route+ip+' '+String(body.code).slice(0,8).toUpperCase(),60)
       const result=join(db,body,now())
       session.set('student',result.student.id)
       return json(res,result)

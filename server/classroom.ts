@@ -44,7 +44,7 @@ export function join(db:DatabaseSync,body:Body,now:number){
   return transaction(db,()=>{
     const group=db.prepare('SELECT * FROM groups WHERE code=?').get(entry) as Group & {org:number}
     if(!group)missing('Группа не найдена')
-    if(group.archived||!group.open)throw new Failure(403,'closed','Вход в группу закрыт')
+    if(group.archived)throw new Failure(403,'closed','Вход в группу закрыт')
     const existing=db.prepare('SELECT id,nick,key FROM students WHERE grp=? AND normalized=?')
       .get(group.id,normalized) as Student|undefined
     if(existing){
@@ -53,6 +53,8 @@ export function join(db:DatabaseSync,body:Body,now:number){
       return details(existing,group)
     }
     if(key)missing('Проверьте имя и личный ключ')
+    // Closing entry stops newcomers, students of the group can still return.
+    if(!group.open)throw new Failure(403,'closed','Вход в группу закрыт')
     const org=db.prepare('SELECT * FROM orgs WHERE id=?').get(group.org) as Org
     const count=db.prepare('SELECT count(*) AS n FROM students WHERE grp=?').get(group.id)!
     quota(org,now,'students',Number(count.n))

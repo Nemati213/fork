@@ -125,7 +125,8 @@ function render(){
   }
   const {group,tasks,students}=view
   // Polling redraws only when data changed, so focus and scroll survive.
-  const key=JSON.stringify([view,me.org.active])
+  // Relative times age even when nothing else changes.
+  const key=JSON.stringify([view,me.org.active,Math.floor(Date.now()/60000)])
   if(key===drawn)return
   drawn=key
   const scroll=main.querySelector('.matrix')?.scrollLeft??0
@@ -201,7 +202,8 @@ function lesson(){
         }},'Выдать задачи этого занятия'):h('small',{},'Задачи уже выданы группе.'))
     })])
 }
-function groupForm(group?:GroupInfo){
+async function groupForm(group?:GroupInfo){
+  await stock()
   const name=h('input',{id:'groupName',maxlength:60,required:true,placeholder:'Например, 7Б или Python по средам'}) as HTMLInputElement
   if(group)name.value=group.name
   const picks=library.map(c=>{
@@ -216,7 +218,8 @@ function groupForm(group?:GroupInfo){
   const error=h('p',{class:'wrong',role:'alert'})
   const form=h('form',{onsubmit:async(e:Event)=>{
     e.preventDefault()
-    const tasks=picks.filter(p=>p.input.checked).map(p=>p.input.value)
+    const tasks=[...picks.filter(p=>p.input.checked).map(p=>p.input.value),
+      ...missing(group?.tasks??[],library)]
     if(!tasks.length){error.textContent='Выберите хотя бы одну задачу.';return}
     try{
       const saved=await api<GroupInfo>(group?'PATCH':'POST',group?'groups/'+group.id:'groups',{name:name.value.trim(),tasks})
@@ -236,12 +239,12 @@ function groupForm(group?:GroupInfo){
 }
 function confirm(title:string,text:string,action:string,work:()=>Promise<unknown>){
   dialog(title,[h('p',{},text),h('div',{class:'row'},h('button',{class:'danger',onclick:async()=>{
-    if(await attempt(work())){box.close();await reload()}
+    if(await attempt(work().then(()=>true))){box.close();await reload()}
   }},action),h('button',{onclick:()=>box.close()},'Отмена'))])
 }
 function remove(g:GroupInfo){
   confirm('Удалить «'+g.name+'»?','Вместе с группой исчезнут '+plural(g.students,'ученик','ученика','учеников')+' и все попытки. Вернуть их нельзя. Если отчёт ещё нужен, сначала выгрузите его.',
-    'Удалить навсегда',()=>{view=undefined;return api('DELETE','groups/'+g.id)})
+    'Удалить навсегда',async()=>{await api('DELETE','groups/'+g.id);view=undefined})
 }
 function student(s:StudentRow){
   const done=Object.values(s.cells).filter(c=>c.ok)
@@ -357,7 +360,10 @@ el('review').addEventListener('close',()=>{pane.stop();void refresh()})
 async function refresh(){
   if(!view||document.hidden||document.querySelector('dialog[open]')&&!screen)return
   try{
-    view=await api<GroupView>('GET','groups/'+view.group.id)
+    const id=view.group.id,next=await api<GroupView>('GET','groups/'+id)
+    // The teacher may have opened another group meanwhile.
+    if(view?.group.id!==id)return
+    view=next
     const listed=groups.find(g=>g.id===view!.group.id)
     if(listed)Object.assign(listed,view.group)
     render()
@@ -366,12 +372,16 @@ async function refresh(){
 }
 setInterval(refresh,5000)
 el('newGroup').onclick=()=>groupForm()
+// Colleagues can add school tasks while this page is open.
+async function stock(){
+  const own=await attempt(api<{tasks:Challenge[]}>('GET','tasks'))
+  if(own)library=[...challenges,...own.tasks]
+}
 async function start(){
   el('auth').hidden=true
   el('app').hidden=false
   account()
-  const own=await attempt(api<{tasks:Challenge[]}>('GET','tasks'))
-  library=[...challenges,...own?.tasks??[]]
+  await stock()
   await reload()
 }
 try{me=await api<Me>('GET','me');await start()}

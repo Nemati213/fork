@@ -57,3 +57,17 @@ on.hold("LMB", () => { rocket.turnToward(input.cursor, 180) })`
   assert.equal(report.ok,true)
   assert.equal(report.energy,live.energy)
 })
+
+test('a one-step tap survives recording on every step',()=>{
+  const program=compile(shot(30)),scene={name:'',hero:{x:-145,y:40},targets:{},keys:[],duration:1000,goals:[]}
+  for(let tap=0;tap<12;tap++){
+    const live=new Run(program,scene),rec=new Recorder()
+    while(!live.done){
+      const input={...idle,fire:live.world.tick===tap,cursor:{x:205,y:40}}
+      rec.add(live.time,input);live.step(input)
+    }
+    const again=new Run(program,{...scene,keys:rec.result()})
+    while(!again.done)again.step()
+    assert.equal(again.energy,30,'step '+tap)
+  }
+})

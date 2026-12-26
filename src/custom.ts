@@ -98,7 +98,8 @@ export class Recorder{
   held={fire:false,dash:false,x:0,y:0}
   sampled=-Infinity
   add(t:number,input:Input){
-    const key:Key={t:Math.round(t)}
+    // Rounding up would replay the key one step late and swallow a quick tap.
+    const key:Key={t:Math.floor(t)}
     for(const name of ['fire','dash'] as const)if(!!input[name]!==this.held[name])key[name]=this.held[name]=!!input[name]
     for(const name of ['x','y'] as const)if(input[name]!==this.held[name])key[name]=this.held[name]=input[name]
     const changed=Object.keys(key).length>1

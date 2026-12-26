@@ -34,9 +34,9 @@ docker run -d --name fork-class --restart unless-stopped \
 | Список школ | `docker exec fork-class node server/admin.ts orgs` |
 | Заявки на счёт | `docker exec fork-class node server/admin.ts invoices` |
 | Включить тариф после оплаты | `docker exec fork-class node server/admin.ts plan 12 school 30` |
-| Копия базы | `docker exec fork-class node server/admin.ts backup /data/copy.sqlite` |
+| Копия базы | `docker exec fork-class node server/admin.ts backup /data/copy-$(date +%F).sqlite` |
 
-Копию базы забирайте на другой компьютер. Раз в месяц проверяйте, что она открывается.
+Имя копии каждый день новое, готовый файл команда не перезаписывает. Забирайте копии на другой компьютер и удаляйте старые. Раз в месяц проверяйте, что она открывается.
 
 ## До первых настоящих учеников
 
