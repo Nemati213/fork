@@ -9,13 +9,13 @@ export type Guard={after?:number,near?:number}
 type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard & (
   {op:'dash',direction:DashDirection,range:number} |
   {op:'create',speed:number,energy:number} |
-  {op:'turn',rate:number,nearest?:number,incoming?:boolean} |
+  {op:'turn',rate:number,nearest?:number,incoming?:boolean,home?:boolean} |
   {op:'field',size:number,mode:'absorb'|'reflect'} |
   {op:'shoot',power:number,interval:number} |
   {op:'stop'|'burst'} |
   {op:'split',count:number,spread:number}
 )
-export type Program={version:4,ops:Instruction[]}
+export type Program={version:5,ops:Instruction[]}
 export type LabState={
   program:Program,down:boolean,spaceDown:boolean,spent:number,notice:string,error:string,armed:boolean,blocked:number
 }
@@ -56,14 +56,14 @@ export function checkOp(op:Instruction){
   }
 }
 
-const fields:Record<string,string[]>={dash:['direction','range'],create:['speed','energy'],turn:['rate','nearest','incoming'],
+const fields:Record<string,string[]>={dash:['direction','range'],create:['speed','energy'],turn:['rate','nearest','incoming','home'],
   field:['size','mode'],shoot:['power','interval'],stop:[],burst:[],split:['count','spread']}
 
 // Accept a program built outside the editor. Known fields are copied one by one,
 // so nothing else from the data reaches the simulation. Returns a reason on failure.
 export function readProgram(value:unknown):Program|string{
   const data=value as {version?:unknown,ops?:unknown}|null
-  if(!data||typeof data!=='object'||data.version!==4||!Array.isArray(data.ops))return 'Нужна программа версии 4'
+  if(!data||typeof data!=='object'||data.version!==5||!Array.isArray(data.ops))return 'Нужна программа версии 5'
   if(!data.ops.length||data.ops.length>MAX_OPS)return 'Нужно от 1 до '+MAX_OPS+' команд'
   const ops:Instruction[]=[]
   for(const raw of data.ops as Record<string,unknown>[]){
@@ -72,6 +72,7 @@ export function readProgram(value:unknown):Program|string{
     const op={} as Record<string,unknown>
     for(const key of ['event','line','op','handle',...own,'key','after','near'])if(raw[key]!==undefined)op[key]=raw[key]
     if(op.incoming!==undefined&&typeof op.incoming!=='boolean')return 'Строка '+raw.line+' · Неизвестный поиск цели'
+    if(op.home!==undefined&&(op.home!==true||op.nearest!==undefined))return 'Строка '+raw.line+' · Выберите одну цель поворота'
     const known=op as unknown as Instruction,issue=checkOp(known)
     if(issue)return 'Строка '+raw.line+' · '+issue
     ops.push(known)
@@ -79,7 +80,7 @@ export function readProgram(value:unknown):Program|string{
   if(!ops.some(op=>op.op==='create'||op.op==='dash'))return 'Добавьте создание снаряда или рывок'
   for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
     return 'Строка '+op.line+' · Нет создания снаряда '+op.handle
-  return {version:4,ops}
+  return {version:5,ops}
 }
 
 // Only visible enemy positions enter the targeting calculation. Heroes are sorted
@@ -135,7 +136,7 @@ export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number)
   lab.down=input.fire
   lab.spaceDown=input.dash
   if(me.dead)return
-  if(program.version!==4||program.ops.length>MAX_OPS){lab.error='Строка 1 · Недопустимая программа';return}
+  if(program.version!==5||program.ops.length>MAX_OPS){lab.error='Строка 1 · Недопустимая программа';return}
   if(program.ops.some(op=>op.event!=='tick'&&op.key&&actions[op.key]==='press')){
     lab.spent=0;lab.error='';lab.notice=''
   }
@@ -248,7 +249,8 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         notice='Взрыв · мощность '+s.power
         if(instance)break
       }else if(op.op==='turn'){
-        let cursor=input.cursor
+        // position already includes a dash made earlier in this event.
+        let cursor=op.home?position:input.cursor
         if(op.nearest!==undefined){
           if(!scan(w,s,op.nearest,op.incoming))return fail(line,'Не хватает энергии на сенсор')
           cursor=s.sensor?.target

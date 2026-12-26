@@ -123,7 +123,7 @@ test('flooding inputs buys no speed and bad data changes nothing',()=>{
     [{...idle,seq:1.5}],[{...idle,seq:1e9,fire:1}]])room.receive(seat,bad)
   assert.equal(seat.newest,newest)
   assert.equal(readInput({...idle,seq:1,evil:1}).evil,undefined)
-  for(const bad of [null,{},{kit:{}},{kit:{...kit,power:999}},{program:{version:4,ops:[]}},{program:'let a'}])
+  for(const bad of [null,{},{kit:{}},{kit:{...kit,power:999}},{program:{version:5,ops:[]}},{program:'let a'}])
     assert.equal(typeof readLoadout(bad),'string')
   assert.deepEqual(Object.keys(readLoadout({kit:{...kit,evil:1}}).kit),Object.keys(kits[0]))
   assert.equal(readLoadout({...program('Мина'),title:'  \u202eОчень длинное название программы '}).title.length<=16,true)

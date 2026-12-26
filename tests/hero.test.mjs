@@ -163,3 +163,20 @@ test('mixed controls in Lab produce an identical armed replay',()=>{
     }
   }
 })
+
+test('a boomerang comes back to a hero who moved away and then circles nearby',()=>{
+  const source=samples.find(([n])=>n==='Бумеранг')[1],w=createLab(compile(source))
+  for(const h of w.heroes.slice(1))h.dead=1e6
+  let far=0,near=Infinity
+  for(let i=0;i<200&&(!i||w.shots.length);i++){
+    step(w,{0:{...idle,fire:i<2,y:-1*Number(i>10&&i<70)}})
+    const s=w.shots[0]
+    if(!s)break
+    const d=Math.hypot(s.p.x-w.heroes[0].p.x,s.p.y-w.heroes[0].p.y)
+    far=Math.max(far,d)
+    if(i>90)near=Math.min(near,d)
+  }
+  assert.ok(far>200,'far '+far)
+  assert.ok(near<60,'near '+near)
+  assert.throws(()=>compile(source.replace('self, 400','hero, 400')),/self/)
+})

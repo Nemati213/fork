@@ -119,6 +119,18 @@ on.press("LMB", () => {
 on.release("LMB", () => {
   barrier.stop()
 })`],
+  ['Бумеранг',`let blade
+const out = param(450, 250, 900)
+
+on.press("LMB", () => {
+  blade = projectile.create({
+    speed: 420, energy: 32
+  })
+})
+
+on.tick(p => {
+  if (p.age >= out) p.turnToward(self, 400)
+})`],
   ['Рывок и мина',`let mine, shot
 
 on.press("Space", () => {
@@ -256,10 +268,11 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     if(method==='turnToward'&&args.length===2){
       const turn={event,line:line(e),op:'turn' as const,handle,rate:number(args[1])}
       if(member(args[0]).join('.')==='input.cursor')return turn
-      const target=call(args[0])
+      if(args[0].type==='Identifier'&&args[0].name==='self')return {...turn,home:true}
+      const target=args[0].type==='CallExpression'?call(args[0]):{object:'',method:'',args:[]}
       if(target.object===handle&&['nearest','incoming'].includes(target.method)&&target.args.length===1)
         return {...turn,nearest:number(target.args[0]),incoming:target.method==='incoming'}
-      return fail(e,'Цель — input.cursor, nearest(радиус) или incoming(радиус)')
+      return fail(e,'Цель — input.cursor, self, nearest(радиус) или incoming(радиус)')
     }
     if(method==='shoot'&&args.length===2)
       return {event,line:line(e),op:'shoot',handle,power:number(args[0]),interval:number(args[1])}
@@ -340,5 +353,5 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
   if(!ops.some(op=>op.op==='create'||op.op==='dash'))throw new LabError(1,'Добавьте projectile.create или self.dash')
   for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
     throw new LabError(op.line,'Нет создания снаряда '+op.handle)
-  return {version:4,ops}
+  return {version:5,ops}
 }

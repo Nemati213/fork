@@ -179,6 +179,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     if(!hold)status='Код применён. Нажмите ЛКМ на поле.'
     if(mouseOps.some(op=>op.op==='turn'&&op.incoming))text('labGesture','Запустите навстречу выстрелу')
     else if(mouseOps.some(op=>op.op==='field'))text('labGesture',onRelease?'Удерживайте для броска':'Разверните щит')
+    else if(mouseOps.some(op=>op.op==='turn'&&op.home))text('labGesture','Бросьте и отойдите в сторону')
     else if(mouseOps.some(op=>op.op==='shoot'))text('labGesture','Отправьте дрона к мишеням')
     else if(mouseOps.some(op=>op.op==='stop')&&mouseOps.some(op=>op.near!==undefined))text('labGesture','Поставьте мину на пути бота')
     else if(mouseOps.some(op=>op.op==='turn'&&op.nearest!==undefined))text('labGesture','Стреляйте чуть в сторону от цели')

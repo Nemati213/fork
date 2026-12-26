@@ -76,6 +76,22 @@ def drone():
     return game
 
 
+def boomerang():
+    game = Program()
+    blade = game.shot("blade")
+
+    @game.press("LMB")
+    def throw():
+        blade.create(speed=420, energy=32)
+
+    @game.tick()
+    def back(p):
+        with p.after(450):
+            p.turn_toward(game.hero, 400)
+
+    return game
+
+
 def dash_and_mine():
     game = Program()
     bomb, shot = game.shot("mine"), game.shot("shot")
@@ -103,6 +119,7 @@ EXAMPLES = {
     "Мина": mine,
     "Перехватчик": interceptor,
     "Дрон-стрелок": drone,
+    "Бумеранг": boomerang,
     "Рывок и мина": dash_and_mine,
 }
 

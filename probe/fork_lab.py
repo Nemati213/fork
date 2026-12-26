@@ -1,4 +1,4 @@
-"""Сборщик программ FORK Lab на Python. Выдаёт тот же IR версии 4, что и редактор.
+"""Сборщик программ FORK Lab на Python. Выдаёт тот же IR версии 5, что и редактор.
 
 Запускать только свои файлы. Код выполняется при сборке, в игру попадает JSON.
 """
@@ -8,6 +8,10 @@ import sys
 
 class Cursor:
     """Прицел игрока в момент выполнения команды."""
+
+
+class Hero:
+    """Свой герой как цель поворота."""
 
 
 class Target:
@@ -32,8 +36,10 @@ class Shot:
             self._emit("turn", rate=rate, nearest=target.radius, incoming=target.incoming)
         elif isinstance(target, Cursor):
             self._emit("turn", rate=rate)
+        elif isinstance(target, Hero):
+            self._emit("turn", rate=rate, home=True)
         else:
-            raise TypeError("Цель это cursor, nearest(радиус) или incoming(радиус)")
+            raise TypeError("Цель это cursor, hero, nearest(радиус) или incoming(радиус)")
 
     def nearest(self, radius):
         return Target(self, radius, False)
@@ -78,6 +84,7 @@ class _Block:
 
 class Program:
     cursor = Cursor()
+    hero = Hero()
 
     def __init__(self):
         self._ops, self._context, self._names = [], {}, 0
@@ -123,4 +130,4 @@ class Program:
         self._emit("dash", "self", direction=direction, range=distance)
 
     def json(self):
-        return json.dumps({"version": 4, "ops": self._ops}, separators=(",", ":"))
+        return json.dumps({"version": 5, "ops": self._ops}, separators=(",", ":"))
