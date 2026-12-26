@@ -85,7 +85,7 @@ window.onkeydown=e=>{
     e.preventDefault()
     if(e.repeat)return
     if(panel.open)closePanel()
-    else if(e.code==='Tab'&&match.code)location.hash='lab'
+    else if(e.code==='Tab'&&match.codes)location.hash='lab'
     else show(e.code==='Tab'?'builder':'pause')
     return
   }
@@ -114,7 +114,7 @@ window.onresize=()=>{resize();redraw=true}
 panel.oncancel=e=>{e.preventDefault();closePanel()}
 el('pause').onclick=()=>show('pause')
 el('edit').onclick=el('configure').onclick=()=>{
-  if(match.code)location.hash='lab'
+  if(match.codes)location.hash='lab'
   else show('builder')
 }
 el('close').onclick=el('resume').onclick=closePanel
@@ -151,14 +151,14 @@ function show(next:string){
     el('modes').hidden=world.range
     el('freeMode').classList.toggle('active',match===sessions.free)
     el('codeMode').classList.toggle('active',match===sessions.code)
-    text('configure',match.code?'Изменить код':'Мастерская')
-    el('menuLab').hidden=!!match.code
+    text('configure',match.codes?'Изменить код':'Мастерская')
+    el('menuLab').hidden=!!match.codes
     el('roundMode').classList.toggle('active',world.mode==='round')
     el<HTMLDetailsElement>('keyPanel').open=false
     text('summary',over?(first.id===0?'Вы победили!':'Победитель — '+names[first.id])+
       '\nВаше время в зоне — '+(me.score/HZ).toFixed(1)+' с. Уничтожено — '+me.kills+'.':
       world.range?'Полигон. Мишень восстанавливается после уничтожения. Матч на паузе.':
-      match.code?
+      match.codes?
       'Герой действует по программе «'+programName+'». Бой ждёт, пока вы меняете код. После кнопки «В бой» противники и очки остаются прежними.\n\nЭнергия восстанавливается так же, как у ботов. Очки как в свободном бою.':
       world.mode==='free'?
       'Свободный бой без таймера. Очки сохраняются после возрождения.\n\n+100 за соперника, +25 за контейнер, +10 в секунду за удержание круга в одиночку.\n\nСтреляйте по ящикам и подбирайте аптечки. На площадках с крестом ремонт начинается через 2 секунды без урона. Кристаллы дают 25 энергии.':
@@ -172,7 +172,7 @@ function switchTo(range:boolean){
   if(!range&&match.mode==='round'&&match.tick>=ROUND){
     sessions.round=match=create(current,'round')
   }
-  if(!match.code)match.heroes[0].kit=current
+  if(!match.codes)match.heroes[0].kit=current
   world=range?create(current,'range'):match
   started=world.tick>0
   notice='';expires=0;rewardUntil=0;rankingKey='';acc=0
@@ -184,8 +184,8 @@ function fight(program:Program,name:string){
   programName=name
   const battle=sessions.code
   if(battle){
-    battle.code!.program=program
-    battle.code!.error=battle.code!.notice=''
+    battle.codes![0].program=program
+    battle.codes![0].error=battle.codes![0].notice=''
     battle.shots=battle.shots.filter(s=>s.owner)
   }else sessions.code=createBattle(program)
   match=sessions.code!
@@ -217,7 +217,7 @@ el('try').onclick=()=>{switchTo(true);closePanel()}
 el('back').onclick=()=>{switchTo(false);closePanel()}
 
 function hud(now:number){
-  const me=world.heroes[0],code=world.code
+  const me=world.heroes[0],code=world.codes?.[0]
   const free=world.mode==='free'
   const sec=Math.ceil((ROUND-world.tick)/HZ)
   if(world.mode==='round')text('timer',Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'))
@@ -330,7 +330,7 @@ function frame(now:number){
     if(started||world.range){
       acc+=dt*HZ
       while(acc>=1){
-        const input=controls.sample(aim(),me.cool,!!me.dead),code=world.code,before=code?.error
+        const input=controls.sample(aim(),me.cool,!!me.dead),code=world.codes?.[0],before=code?.error
         if(code){
           input.cursor=controls.keyboardAim===null?labCursor():along(me.p,input.aim,320)
           input.cancelHeld=cancelHeld
@@ -354,7 +354,7 @@ function frame(now:number){
     }else me.aim=aim()
   }
   field.classList.toggle('keyboard',controls.keyboardAim!==null)
-  const preview=world.code&&dashPreview(world.code.program,world.heroes[0].p,{...idle,aim:aim()})
+  const preview=world.codes&&dashPreview(world.codes[0].program,world.heroes[0].p,{...idle,aim:aim()})
   draw(world,panel.open?0:dt,clock,!panel.open,controls.keyboardAim,acc,preview)
   hud(now)
 }

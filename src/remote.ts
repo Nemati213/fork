@@ -1,0 +1,120 @@
+import {HZ,type Input} from './abilities.ts'
+import {along,distance,type Point} from './map.ts'
+import type {Shot} from './flight.ts'
+import {create,labState,step,type Effect,type Hero,type World} from './world.ts'
+import type {Loadout,Player,Sent,Snapshot} from './room.ts'
+
+// The player's side of a network match. Own hero and own rounds run ahead on
+// unconfirmed input, everyone else is shown a little in the past.
+export const DELAY=6
+const MS=1000/HZ
+const predicted=['shot','dash','split']
+type Stamped={snap:Snapshot,others:Map<number,number[]>}
+
+export class Remote{
+  me:number
+  players:Player[]=[]
+  seq=0
+  pending:Sent[]=[]
+  mini:World
+  history:Stamped[]=[]
+  clock=-Infinity
+  offset:Point={x:0,y:0}
+  local:Effect[]=[]
+  due:{t:number,effect:Effect}[]=[]
+  corrections=0
+  supplies:Pick<World,'crates'|'gems'>={crates:[],gems:[]}
+  constructor(me:number,loadout:Loadout){
+    this.me=me
+    // A world with one hero runs the very same rules as the server.
+    this.mini={...create(),crates:[],gems:[]}
+    this.mini.heroes=[this.mini.heroes[0]]
+    this.equip(loadout)
+  }
+  equip(loadout:Loadout){
+    this.mini.shots=[];this.mini.queue=[]
+    if('program' in loadout)this.mini.codes={0:labState(loadout.program)}
+    else{
+      delete this.mini.codes
+      this.mini.heroes[0].kit=loadout.kit
+    }
+  }
+  // On screen the player is always hero 0. The bot from seat 0 takes the freed number.
+  swap=(id:number)=>id===this.me?0:id===0?this.me:id
+
+  advance(input:Input){
+    const {mini}=this
+    // Only the server decides where a hero returns.
+    if(mini.heroes[0].dead){mini.effects=[];return}
+    step(mini,{0:input})
+  }
+  tick(input:Input):Sent{
+    const sent={...input,seq:++this.seq}
+    this.pending.push(sent)
+    // Without answers for five seconds there is nothing left to replay.
+    if(this.pending.length>HZ*5)this.pending.shift()
+    this.advance(input)
+    this.local.push(...this.mini.effects.filter(e=>predicted.includes(e.kind)))
+    return sent
+  }
+  receive(snap:Snapshot,now:number){
+    if(this.history.length&&snap.t<=this.history[this.history.length-1].snap.t)return
+    const {mini,swap}=this,me=mini.heroes[0],before=me.p,alive=!me.dead
+    this.pending=this.pending.filter(p=>p.seq>snap.ack)
+    mini.heroes=[{...snap.me,id:0,kit:me.kit,killer:swap(snap.me.killer)}]
+    mini.tick=snap.t
+    mini.shots=structuredClone(snap.own).map(s=>({...s,owner:0}))
+    mini.queue=snap.queue.map(e=>({...e,owner:0}))
+    if(snap.supplies)this.supplies=snap.supplies
+    if(mini.codes&&snap.code)Object.assign(mini.codes[0],snap.code)
+    for(const input of this.pending)this.advance(input)
+    const after=mini.heroes[0].p,gap=distance(before,after)
+    if(gap>.01)this.corrections++
+    // Hide a small correction over a few frames, show a respawn at once.
+    if(alive&&!mini.heroes[0].dead&&gap<130)this.offset={x:this.offset.x+before.x-after.x,y:this.offset.y+before.y-after.y}
+    else this.offset={x:0,y:0}
+    this.history.push({snap,others:new Map(snap.others.map(row=>[row[0],row]))})
+    if(this.history.length>60)this.history.shift()
+    // The fastest packet shows the server clock best. Forget it slowly.
+    this.clock=Math.max(this.clock-.05,snap.t*MS-now)
+    for(const effect of snap.effects)if(effect.id!==this.me||!predicted.includes(effect.kind))
+      this.due.push({t:snap.t,effect:{...effect,id:swap(effect.id),...(effect.source===undefined?{}:{source:swap(effect.source)})}})
+  }
+  effects(now:number){
+    const time=(now+this.clock)/MS-DELAY
+    const ready=[...this.local,...this.due.filter(d=>d.t<=time).map(d=>d.effect)]
+    this.local=[]
+    this.due=this.due.filter(d=>d.t>time)
+    return ready
+  }
+  settle(dt:number){
+    const keep=Math.exp(-dt*14)
+    this.offset={x:this.offset.x*keep,y:this.offset.y*keep}
+  }
+  view(now:number):World|undefined{
+    const {history,mini,swap}=this,last=history[history.length-1]
+    if(!last)return
+    const time=Math.min((now+this.clock)/MS-DELAY,last.snap.t)
+    const a=[...history].reverse().find(h=>h.snap.t<=time)??history[0],b=history[history.indexOf(a)+1]??a
+    const f=b===a?0:Math.max(0,Math.min(1,(time-a.snap.t)/(b.snap.t-a.snap.t)))
+    const me=mini.heroes[0],move=(p:Point)=>({x:p.x+this.offset.x,y:p.y+this.offset.y})
+    const heroes:Hero[]=[{...me,p:move(me.p),prev:move(me.prev)}]
+    for(const [id,from] of a.others){
+      const to=b.others.get(id)??from,player=this.players.find(p=>p.id===id)
+      // A respawn is a jump, not a run across the map.
+      const jump=Math.hypot(to[1]-from[1],to[2]-from[2])>120||from[7]&&!to[7]
+      const g=jump?Number(f>=1):f,turn=Math.atan2(Math.sin(to[3]-from[3]),Math.cos(to[3]-from[3]))
+      const p={x:from[1]+(to[1]-from[1])*g,y:from[2]+(to[2]-from[2])*g}
+      const [,,,,hp,score,kills,dead,shield,flash]=f<1?from:to
+      heroes.push({...me,id:swap(id),kit:player?.kit??me.kit,p,prev:p,aim:from[3]+turn*g,hp,score,kills,dead,shield,flash,error:'',killer:-1})
+    }
+    const ahead=Math.max(0,Math.min(DELAY,time-a.snap.t))
+    const shots=a.snap.shots.map(s=>{
+      const speed=s.speed??0,p=along(s.p!,s.aim!,speed*ahead)
+      return {...s,owner:swap(s.owner!),p,prev:along(p,s.aim!+Math.PI,speed)} as Shot
+    })
+    const {zone,control}=last.snap,{crates,gems}=this.supplies
+    return {mode:'free',range:false,tick:Math.floor(time),heroes:heroes.sort((x,y)=>x.id-y.id),shots:[...shots,...mini.shots],
+      queue:mini.queue,zone,crates,gems,effects:[],control:control<0?control:swap(control),...(mini.codes?{codes:mini.codes}:{})}
+  }
+}

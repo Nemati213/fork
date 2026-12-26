@@ -1,0 +1,191 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {idle,kits,examples,HZ,MAX_SHOTS} from '../src/abilities.ts'
+import {compile,samples} from '../src/lab-compiler.ts'
+import {distance} from '../src/map.ts'
+import {readInput,readLoadout,Room,SEATS,HOLD_SEAT,MAX_QUEUE} from '../src/room.ts'
+import {Remote} from '../src/remote.ts'
+
+const MS=1000/HZ,kit=examples[0]
+const program=name=>({program:compile(samples.find(([n])=>n===name)[1]),title:name})
+const wire=v=>JSON.parse(JSON.stringify(v))
+// A deterministic stand-in for random delay.
+const noise=n=>{const x=Math.sin(n*12.9898)*43758.5453;return x-Math.floor(x)}
+
+// One room and several players on a virtual clock. Messages keep their order, as in TCP.
+function network(players,{rtt=0,jitter=0}={}){
+  const room=new Room(),links=players.map((p,i)=>{
+    const seat=room.join('П'+i,p.loadout,'token'+i),remote=new Remote(seat.id,wire(p.loadout))
+    remote.players=wire(room.players())
+    return {seat,remote,play:p.play,up:[],down:[],lastUp:0,lastDown:0,count:0,cut:false,log:[]}
+  })
+  let n=0
+  const delay=l=>rtt/2+jitter*noise(++n+l.count++)
+  function frame(tick){
+    const now=tick*MS
+    for(const l of links){
+      if(l.cut)continue
+      l.remote.settle(MS/1000)
+      const input=l.remote.tick(l.play(tick,l))
+      l.lastUp=Math.max(l.lastUp,now+delay(l))
+      l.up.push({at:l.lastUp,data:wire([input])})
+      l.log.push({...l.remote.mini.heroes[0].p,seq:input.seq})
+    }
+    for(const l of links)while(l.up[0]?.at<=now)room.receive(l.seat,l.up.shift().data)
+    room.tick()
+    if(tick%2===0)for(const l of links){
+      if(l.cut)continue
+      l.lastDown=Math.max(l.lastDown,now+delay(l))
+      l.down.push({at:l.lastDown,data:wire(room.snapshot(l.seat))})
+    }
+    for(const l of links)while(l.down[0]?.at<=now&&!l.cut)l.remote.receive(l.down.shift().data,now)
+  }
+  return {room,links,frame,run(from,to){for(let t=from;t<to;t++)frame(t)}}
+}
+const quiet=room=>{for(const h of room.world.heroes)if(!room.seats.has(h.id))h.dead=1e7}
+const wander=(t)=>({...idle,x:Math.cos(t/50),y:Math.sin(t/37),aim:t/30})
+
+test('own movement is predicted exactly at 0, 60 and 120 ms, corrections stay rare with jitter',()=>{
+  for(const [rtt,jitter,limit] of [[0,0,2],[60,0,4],[120,0,6],[60,15,40],[120,30,60]]){
+    const net=network([{loadout:{kit},play:wander}],{rtt,jitter})
+    quiet(net.room)
+    let worst=0
+    for(let t=1;t<HZ*20;t++){
+      net.frame(t)
+      if(t>HZ)worst=Math.max(worst,Math.hypot(net.links[0].remote.offset.x,net.links[0].remote.offset.y))
+    }
+    const {remote,seat}=net.links[0]
+    assert.ok(remote.corrections<=limit,`rtt ${rtt} jitter ${jitter}: ${remote.corrections}`)
+    assert.ok(worst<30,`rtt ${rtt} jitter ${jitter}: jump ${worst}`)
+    // Lag may shift time, but both sides stand on one path.
+    const real=net.room.hero(seat.id).p
+    assert.ok(net.links[0].log.some(p=>distance(p,real)<6),'path')
+  }
+})
+
+test('a shot the server cannot pay for disappears, energy is spent once',()=>{
+  for(const loadout of [{kit},program('Управляемая ракета')])for(const rtt of [0,60,120]){
+    let fire=false
+    const net=network([{loadout,play:()=>({...idle,fire,cursor:{x:500,y:0}})}],{rtt})
+    quiet(net.room)
+    net.run(1,60)
+    const {remote,seat}=net.links[0],me=net.room.hero(seat.id)
+    // The server knows about a loss of energy before the player does.
+    me.energy=10
+    fire=true
+    net.frame(60)
+    assert.ok(remote.mini.shots.length>0||rtt===0)
+    fire=false
+    net.run(61,64)
+    assert.equal(net.room.world.shots.filter(s=>s.owner===seat.id).length,0)
+    net.run(64,64+Math.ceil(rtt/MS)+4)
+    assert.equal(remote.mini.shots.length,0)
+    // The player's view runs ahead of the server by the unconfirmed steps, never by a second payment.
+    const ahead=remote.mini.heroes[0].energy-me.energy
+    assert.ok(ahead>-1&&ahead<=remote.pending.length*.95+1,'energy '+ahead)
+  }
+})
+
+test('dash and shot on the last energy resolve the same on both sides, repeated packets act once',()=>{
+  const net=network([{loadout:{kit},play:t=>({...idle,x:1,aim:0,fire:t===70,dash:t===70})}],{rtt:120})
+  quiet(net.room)
+  net.run(1,60)
+  const {seat,remote}=net.links[0],me=net.room.hero(seat.id)
+  me.energy=40
+  const seen=[]
+  const receive=net.room.receive.bind(net.room)
+  // Every packet arrives three times.
+  net.room.receive=(s,data)=>{for(let i=0;i<3;i++)receive(s,data)}
+  for(let t=60;t<110;t++){net.frame(t);seen.push(me.energy)}
+  const drops=seen.filter((e,i)=>i&&e<seen[i-1])
+  assert.equal(drops.length,1)
+  assert.ok(seat.queue.length<=MAX_QUEUE)
+  net.run(110,140)
+  assert.equal(remote.offset.x<1,true)
+  assert.equal(remote.mini.shots.length,net.room.world.shots.filter(s=>s.owner===seat.id).length)
+})
+
+test('flooding inputs buys no speed and bad data changes nothing',()=>{
+  const room=new Room(),seat=room.join('А',{kit},'t')
+  quiet(room)
+  const me=room.hero(seat.id),start=me.p
+  for(let t=0;t<60;t++){
+    room.receive(seat,Array.from({length:30},(_,i)=>({...idle,x:1,seq:t*30+i+1})))
+    room.tick()
+  }
+  assert.ok(distance(start,me.p)<=4.7*60+1e-6)
+  const newest=seat.newest
+  for(const bad of [null,'x',[null],[{}],[{...idle,seq:1e9,x:5}],[{...idle,seq:1e9,aim:NaN}],[{...idle,seq:1e9,cursor:{x:Infinity,y:0}}],
+    [{...idle,seq:1.5}],[{...idle,seq:1e9,fire:1}]])room.receive(seat,bad)
+  assert.equal(seat.newest,newest)
+  assert.equal(readInput({...idle,seq:1,evil:1}).evil,undefined)
+  for(const bad of [null,{},{kit:{}},{kit:{...kit,power:999}},{program:{version:4,ops:[]}},{program:'let a'}])
+    assert.equal(typeof readLoadout(bad),'string')
+  assert.deepEqual(Object.keys(readLoadout({kit:{...kit,evil:1}}).kit),Object.keys(kits[0]))
+  assert.equal(readLoadout({...program('Мина'),title:'  \u202eОчень длинное название программы '}).title.length<=16,true)
+})
+
+test('two players see each other, score kills and return to their seat after a break',()=>{
+  let shoot=false
+  const net=network([
+    {loadout:program('Управляемая ракета'),play:(t,l)=>({...idle,fire:shoot&&t%120<90,aim:0,cursor:{x:120,y:40}})},
+    {loadout:{kit:examples[3]},play:()=>idle}],{rtt:60,jitter:10})
+  quiet(net.room)
+  const [a,b]=net.links,ha=net.room.hero(a.seat.id),hb=net.room.hero(b.seat.id)
+  net.room.world.crates=[]
+  ha.p=ha.prev={x:-145,y:40};hb.p=hb.prev={x:120,y:40}
+  net.run(1,40)
+  const seen=a.remote.view(40*MS)
+  assert.equal(seen.heroes[0].id,0)
+  const enemy=seen.heroes.find(h=>h.id===a.remote.swap(b.seat.id))
+  assert.ok(distance(enemy.p,hb.p)<1)
+  shoot=true
+  let bursts=0
+  for(let t=40;t<440;t++){
+    net.frame(t)
+    bursts+=a.remote.effects(t*MS).filter(e=>e.kind==='burst'&&e.source===0).length
+  }
+  assert.equal(ha.kills,1)
+  assert.equal(ha.score,100)
+  assert.equal(bursts,1)
+  b.cut=true
+  net.room.leave(b.seat)
+  net.run(440,460)
+  hb.score=77
+  const back=net.room.join('П1',{kit},'new',b.seat.token)
+  assert.equal(back.id,b.seat.id)
+  assert.equal(net.room.hero(back.id).score,77)
+  net.room.leave(back)
+  for(let i=0;i<=HOLD_SEAT+1;i++){
+    net.room.world.crates=[]
+    if(i%600===0)net.run(1e6+i,1e6+i+1);else{net.room.world.tick++}
+  }
+  net.room.tick()
+  assert.equal(net.room.seats.has(back.id),false)
+})
+
+test('a full room of programs keeps quotas, snapshots stay small and views stay valid',()=>{
+  const names=samples.map(([n])=>n)
+  const net=network(Array.from({length:SEATS},(_,i)=>({loadout:i%3?program(names[(i*5)%names.length]):{kit:examples[i%examples.length]},
+    play:t=>({...idle,x:Math.cos(t/60+i),y:Math.sin(t/43+i),aim:t/25+i,fire:(t+i*7)%50<25,dash:(t+i*11)%120<3,
+      cursor:{x:300*Math.cos(t/40+i),y:300*Math.sin(t/40+i)}})})),{rtt:80,jitter:20})
+  assert.equal(net.room.join('Лишний',{kit},'x'),undefined)
+  let bytes=0,count=0,ms=0
+  for(let t=1;t<HZ*20;t++){
+    const start=performance.now()
+    net.frame(t)
+    ms+=performance.now()-start
+    for(const id of net.room.seats.keys())
+      assert.ok(net.room.world.shots.filter(s=>s.owner===id).length<=MAX_SHOTS)
+    if(t%60===0)for(const l of net.links){
+      bytes+=JSON.stringify(net.room.snapshot(l.seat)).length;count++
+      const w=l.remote.view(t*MS)
+      assert.deepEqual(w.gems.length,net.room.world.gems.length)
+      assert.equal(new Set(w.heroes.map(h=>h.id)).size,13)
+      assert.ok(w.heroes.every(h=>Number.isFinite(h.p.x)&&Number.isFinite(h.aim)&&h.kit.count))
+      assert.ok(w.shots.every(s=>Number.isFinite(s.p.x)&&s.owner>=0&&s.owner<13))
+    }
+  }
+  assert.ok(bytes/count<12000,'bytes '+bytes/count)
+  console.log('снимок',Math.round(bytes/count),'байт, кадр комнаты с 8 клиентами',(ms/(HZ*20)).toFixed(2),'мс')
+})

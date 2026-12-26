@@ -21,8 +21,9 @@ export type Hero={
 export type World={
   tick:number,mode:Mode,range:boolean,zone:Point,heroes:Hero[],shots:Shot[],queue:Event[],crates:Supply[],
   effects:Effect[],gems:(Point & {wait:number})[],control:number,
-  // code drives hero 0 with a Lab program, lab also marks the practice range.
-  code?:LabState,lab?:LabState
+  // A hero listed in codes acts through a Lab program instead of a kit.
+  // lab marks the practice range and is the same object as codes[0].
+  codes?:Record<number,LabState>,lab?:LabState
 }
 function hero(id:number,p:Point,kit:Kit,aim:number):Hero{
   return {id,p,prev:p,kit,aim,hp:100,energy:100,cool:0,dashCool:0,held:false,
@@ -41,16 +42,17 @@ export function createLab(program:Program,armed=false){
   const w=create(kits[0],'range')
   w.heroes=labStarts.map((p,id)=>hero(id,{...p},{...kits[0],count:1},id?Math.PI:0))
   w.heroes[2].kit={...kits[0],count:1,speed:10,power:14,radius:7}
-  w.code=w.lab=labState(program,armed)
+  w.lab=labState(program,armed)
+  w.codes={0:w.lab}
   return w
 }
-function labState(program:Program,armed=false):LabState{
+export function labState(program:Program,armed=false):LabState{
   return {program,down:false,spaceDown:false,spent:0,notice:'',error:'',armed,blocked:0}
 }
 // The usual arena and bots. Hero 0 acts through a program instead of a kit and
 // pays the same energy for the same effect.
 export function createBattle(program:Program):World{
-  return {...create(),code:labState(program)}
+  return {...create(),codes:{0:labState(program)}}
 }
 export const ranking=(w:World)=>[...w.heroes].sort((a,b)=>b.score-a.score||b.kills-a.kills||a.id-b.id)
 
@@ -86,7 +88,7 @@ function pointAt(h:Hero,t:number){
   return {x:h.prev.x+t*(h.p.x-h.prev.x),y:h.prev.y+t*(h.p.y-h.prev.y)}
 }
 function impacts(w:World,oldCount:number){
-  const reflected=w.code&&resolveFields(w,w.code,oldCount)
+  const reflected=w.codes&&resolveFields(w,w.codes,oldCount)
   const keep:Shot[]=[]
   const damage=new Map<Hero,Map<number,number>>()
   const impactsOnCrates=new Map<Supply,Map<number,number>>()
@@ -194,7 +196,7 @@ export function step(w:World,inputs:Record<number,Input>){
       if(h.id===2)i={...idle,x:.48*Math.cos(w.tick*.016),aim:angle(h.p,w.heroes[0].p),
         fire:w.lab.armed&&!w.heroes[0].dead&&w.tick%90===30}
       else i={...i,fire:false,dash:false}
-    }else if(w.code&&!h.id)i={...i,fire:false,dash:false}
+    }else if(w.codes?.[h.id])i={...i,fire:false,dash:false}
     h.prev=h.p
     h.error=''
     if(h.dead){
@@ -226,9 +228,12 @@ export function step(w:World,inputs:Record<number,Input>){
       else launch(w,h,wave)
     }
   }
-  const player=inputs[0]??idle
-  const remaining=w.code&&validInput(player)?runLab(w,w.code,player,oldCount):undefined
-  impacts(w,remaining??oldCount)
+  let remaining=oldCount
+  if(w.codes)for(const h of w.heroes){
+    const code=w.codes[h.id],player=inputs[h.id]??idle
+    if(code&&validInput(player))remaining=runLab(w,code,h,player,remaining)??remaining
+  }
+  impacts(w,remaining)
   if(w.range)return
   for(const g of w.gems){
     if(g.wait){g.wait--;continue}

@@ -71,10 +71,11 @@ function intent(w:World,h:Hero):Input{
     fire:!!target&&(w.tick+id*13)%(40+(id%5)*4)===0}
 }
 
-export function bots(w:World):Record<number,Input>{
+// A network room also drives hero 0 while no player holds that seat.
+export function bots(w:World,all=false):Record<number,Input>{
   const result:Record<number,Input>={}
   for(const h of w.heroes){
-    if(!h.id||h.dead)continue
+    if(!h.id&&!all||h.dead)continue
     if(w.range){
       const offset=40+Math.sin(w.tick*.018)*118-h.p.y
       result[h.id]={...idle,y:Math.sign(offset)*Math.min(1,Math.abs(offset)/4.7),aim:Math.PI}

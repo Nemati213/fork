@@ -1,7 +1,7 @@
 import {HZ,MAX_SHOTS,SKILL_COOLDOWN,dashDirections,dashPath,divide,price,slots,type DashDirection,type Input} from './abilities.ts'
 import {angle,clamp,distance,obstruction,type Point} from './map.ts'
 import {spawn,type Shot} from './flight.ts'
-import type {World,Effect} from './world.ts'
+import type {World,Hero,Effect} from './world.ts'
 
 export type Trigger='press'|'hold'|'release'|'tick'
 export type LabKey='LMB'|'Space'
@@ -129,8 +129,8 @@ export function dashPreview(program:Program,start:Point,input:Input){
   return {...path,total}
 }
 
-export function runLab(w:World,lab:LabState,input:Input,oldCount:number){
-  const me=w.heroes[0],{program}=lab
+export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number){
+  const {program}=lab
   const actions={Space:trigger(input.dash,!input.cancelHeld&&lab.spaceDown),LMB:trigger(input.fire,!input.cancelHeld&&lab.down)}
   lab.down=input.fire
   lab.spaceDown=input.dash
@@ -139,12 +139,12 @@ export function runLab(w:World,lab:LabState,input:Input,oldCount:number){
   if(program.ops.some(op=>op.event!=='tick'&&op.key&&actions[op.key]==='press')){
     lab.spent=0;lab.error='';lab.notice=''
   }
-  for(const shot of w.shots)if(shot.born!==undefined)delete shot.sensor
+  for(const shot of w.shots)if(shot.owner===me.id&&shot.born!==undefined)delete shot.sensor
   // Like the arena, let the skill act first. Each control has its own transaction.
   for(const key of ['Space','LMB'] as const){
     if(!actions[key])continue
     const active=program.ops.filter(op=>op.event===actions[key]&&op.key===key)
-    if(active.length)oldCount=commit(w,lab,input,active,oldCount)??oldCount
+    if(active.length)oldCount=commit(w,lab,me,input,active,oldCount)??oldCount
   }
   const tick=program.ops.filter(op=>op.event==='tick')
   if(tick.length){
@@ -153,7 +153,7 @@ export function runLab(w:World,lab:LabState,input:Input,oldCount:number){
     for(const shot of w.shots){
       if(shot.owner!==me.id||shot.born===undefined)continue
       const active=tick.filter(op=>op.key===undefined||op.key===shot.originKey)
-      if(active.length)oldCount=commit(w,lab,input,active,oldCount,shot)??oldCount
+      if(active.length)oldCount=commit(w,lab,me,input,active,oldCount,shot)??oldCount
     }
   }
   return oldCount
@@ -161,8 +161,7 @@ export function runLab(w:World,lab:LabState,input:Input,oldCount:number){
 
 // Each input event or per-projectile tick is atomic. Existing shots stay before
 // newly spawned ones for swept collision tests.
-function commit(w:World,lab:LabState,input:Input,active:Instruction[],oldCount:number,target?:Shot){
-  const me=w.heroes[0]
+function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],oldCount:number,target?:Shot){
   const fail=(line:number,reason:string)=>{lab.error='Строка '+line+' · '+reason}
   let energy=me.energy,notice=lab.notice
   // A successful dash replaces the walking step. On failure keep normal movement.

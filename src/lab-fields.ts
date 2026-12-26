@@ -47,26 +47,24 @@ function meeting(round:Motion,field:Motion){
 // Resolve contacts in time order. Absorbed rounds and depleted fields have
 // zero power until the shared impacts pass removes them. Reflected rounds use
 // only the remaining fraction of this step, with their new owner.
-export function resolveFields(w:World,lab:LabState,oldCount:number){
+export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:number){
   if(!w.shots.some(s=>s.field))return
-  const fields:Motion[]=[],incoming:Motion[]=[]
-  let used=0
-  for(const [i,s] of w.shots.entries()){
-    if(s.owner===0){
-      used+=slots(s)
-      if(s.field)fields.push(motion(w,s,i<oldCount))
-    }else incoming.push(motion(w,s,i<oldCount))
-  }
-  for(const e of w.queue)if(e.owner===0)for(const p of e.packets)used+=slots(p)
+  const rounds=w.shots.map((s,i)=>motion(w,s,i<oldCount)),fields=rounds.filter(m=>m.s.field)
+  const used:Record<number,number>={}
+  const take=(id:number,n:number)=>{used[id]=(used[id]??0)+n}
+  for(const s of w.shots)take(s.owner,slots(s))
+  for(const e of w.queue)for(const p of e.packets)take(e.owner,slots(p))
   const contacts:{field:Motion,round:Motion,t:number}[]=[]
-  for(const field of fields)for(const round of incoming){
+  for(const field of fields)for(const round of rounds){
+    if(round.s.owner===field.s.owner)continue
     const t=meeting(round,field)
     if(t<round.until&&t<field.until)contacts.push({field,round,t})
   }
   const reflected=new Map<Shot,number>()
   for(const {field,round,t} of contacts.sort((a,b)=>a.t-b.t)){
-    const emitter=field.s,bullet=round.s
-    if(!bullet.power||!emitter.power||bullet.owner===emitter.owner)continue
+    const emitter=field.s,bullet=round.s,lab=codes[emitter.owner]
+    // An emitter can itself be caught by a hostile field earlier in this step.
+    if(!lab||!emitter.field||!bullet.power||!emitter.power||bullet.owner===emitter.owner)continue
     const center=at(field,t),point=at(round,t)
     if(obstruction(center,point,0)!==Infinity)continue
     const {mode,line}=emitter.field!
@@ -76,12 +74,12 @@ export function resolveFields(w:World,lab:LabState,oldCount:number){
       continue
     }
     const releasesSlot=emitter.power===price
-    if(mode==='reflect'&&used+slots(bullet)-Number(releasesSlot)>MAX_SHOTS){
+    if(mode==='reflect'&&used[emitter.owner]+slots(bullet)-Number(releasesSlot)>MAX_SHOTS){
       lab.error='Строка '+line+' · нет места для отражённого снаряда'
       continue
     }
     emitter.power-=price
-    if(releasesSlot)used--
+    if(releasesSlot)take(emitter.owner,-1)
     lab.blocked+=bullet.power
     if(mode==='reflect'){
       const normal=angle(center,point),leg=legAt(round,t)
@@ -90,9 +88,12 @@ export function resolveFields(w:World,lab:LabState,oldCount:number){
       bullet.aim=2*normal+Math.PI-course-(bullet.turn||0)
       bullet.bounces=Math.max(0,leg.bounces)
       bullet.p=point
+      take(bullet.owner,-slots(bullet))
       bullet.owner=emitter.owner
+      // A returned object is a plain round. Its author's program stays with the author.
+      for(const key of ['handle','born','originKey','nextShot','sensor','scans','turned','field'] as const)delete bullet[key]
       reflected.set(bullet,t)
-      used+=slots(bullet)
+      take(bullet.owner,slots(bullet))
       lab.notice='Отражено · −'+price+' энергии щита'
     }else{
       bullet.power=0

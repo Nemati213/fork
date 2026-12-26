@@ -1,0 +1,163 @@
+import {HZ,idle,kits,validInput,validKit,type Input,type Kit} from './abilities.ts'
+import {along,type Point} from './map.ts'
+import {readProgram,type LabState,type Program} from './lab.ts'
+import type {Shot} from './flight.ts'
+import {bots,create,labState,step,type Effect,type Hero,type World} from './world.ts'
+
+// The authoritative match. It knows nothing about sockets or real time, so tests
+// can drive it with a virtual clock.
+export const SEATS=8,SNAPSHOT_TICKS=2,HOLD_SEAT=HZ*60,MAX_QUEUE=6
+export type Sent=Input & {seq:number}
+export type Loadout={kit:Kit}|{program:Program,title:string}
+export type Player={id:number,name:string,kit:Kit,title:string,human:boolean}
+export type Snapshot={
+  t:number,ack:number,me:Omit<Hero,'kit'>,code?:Pick<LabState,'down'|'spaceDown'|'error'|'notice'|'blocked'|'spent'>,
+  own:Shot[],queue:World['queue'],others:number[][],shots:Partial<Shot>[],zone:Point,control:number,
+  // Supplies change rarely. They are sent when they do and with the first snapshot.
+  supplies?:Pick<World,'crates'|'gems'>,effects:Effect[]
+}
+type Seat={
+  id:number,name:string,token:string,queue:Sent[],newest:number,ack:number,last:Input,
+  online:boolean,left:number,loadout:Loadout,crowded:number,effects:Effect[],stocked:string
+}
+const plain=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)
+
+export function readInput(raw:unknown):Sent|undefined{
+  if(!plain(raw)||!Number.isSafeInteger(raw.seq)||(raw.seq as number)<1)return
+  const {seq,x,y,aim,fire,dash,cursor,cancelHeld}=raw as Sent
+  const input:Sent={seq,x,y,aim,fire,dash}
+  if(!validInput(input))return
+  if(cursor!==undefined){
+    if(!plain(cursor)||![cursor.x,cursor.y].every(v=>Number.isFinite(v)&&Math.abs(v)<1e5))return
+    input.cursor={x:cursor.x,y:cursor.y}
+  }
+  if(cancelHeld===true)input.cancelHeld=true
+  return input
+}
+export function readLoadout(raw:unknown):Loadout|string{
+  if(plain(raw)&&raw.program!==undefined){
+    const program=readProgram(raw.program)
+    return typeof program==='string'?program:{program,title:cleanName(raw.title,'Свой код')}
+  }
+  // Rebuild the kit, so unknown fields never travel to other players.
+  if(plain(raw)&&validKit(raw.kit as Kit)){
+    const kit=Object.fromEntries(Object.keys(kits[0]).map(key=>[key,(raw.kit as Record<string,unknown>)[key]]))
+    return {kit:structuredClone(kit) as Kit}
+  }
+  return 'Недопустимая сборка'
+}
+export function cleanName(raw:unknown,fallback:string){
+  const name=typeof raw==='string'?raw.normalize().replace(/[\p{C}\s]+/gu,' ').trim().slice(0,16).trim():''
+  return name||fallback
+}
+
+export class Room{
+  world:World={...create(),codes:{}}
+  seats=new Map<number,Seat>()
+  changed=true
+
+  join(name:unknown,loadout:Loadout,token:string,returning?:unknown):Seat|undefined{
+    let seat=typeof returning==='string'?[...this.seats.values()].find(s=>s.token===returning):undefined
+    if(!seat){
+      const id=this.world.heroes.map(h=>h.id).sort((a,b)=>a-b).find(id=>!this.seats.has(id))
+      if(id===undefined||this.seats.size>=SEATS)return
+      seat={id,name:'',token,queue:[],newest:0,ack:0,last:idle,online:true,left:0,loadout,crowded:0,effects:[],stocked:''}
+      this.seats.set(id,seat)
+      const h=this.hero(id)
+      // A player starts from zero, the bot's score does not carry over.
+      h.score=h.kills=0
+    }
+    // A new connection counts its inputs from one again.
+    Object.assign(seat,{online:true,queue:[],newest:0,ack:0,last:idle,effects:[],stocked:''})
+    seat.name=cleanName(name,'Игрок '+(seat.id+1))
+    this.equip(seat,loadout)
+    return seat
+  }
+  equip(seat:Seat,loadout:Loadout){
+    const {id}=seat,w=this.world
+    seat.loadout=loadout
+    // The old weapon leaves nothing behind that the new one would control.
+    w.shots=w.shots.filter(s=>s.owner!==id)
+    w.queue=w.queue.filter(e=>e.owner!==id)
+    if('program' in loadout)w.codes![id]=labState(loadout.program)
+    else{
+      delete w.codes![id]
+      this.hero(id).kit=loadout.kit
+    }
+    this.changed=true
+  }
+  leave(seat:Seat){
+    seat.online=false
+    seat.left=this.world.tick
+    seat.queue=[]
+    this.changed=true
+  }
+  hero(id:number){return this.world.heroes.find(h=>h.id===id)!}
+
+  // Old and repeated numbers are ignored, so a resent packet cannot act twice.
+  receive(seat:Seat,raws:unknown){
+    if(!Array.isArray(raws))return
+    for(const raw of raws.slice(0,30)){
+      const input=readInput(raw)
+      if(!input||input.seq<=seat.newest)continue
+      seat.newest=input.seq
+      seat.queue.push(input)
+      if(seat.queue.length>MAX_QUEUE)this.fold(seat)
+    }
+  }
+  // Merge two inputs into one step. Extra packets never buy extra movement.
+  fold(seat:Seat){
+    const [a,b]=seat.queue
+    seat.queue.splice(0,2,{...b,fire:a.fire||b.fire,dash:a.dash||b.dash,...(a.cancelHeld||b.cancelHeld?{cancelHeld:true}:{})})
+  }
+  next(seat:Seat):Input{
+    // A queue that never empties is only added delay. Shorten it slowly.
+    seat.crowded=seat.queue.length>2?seat.crowded+1:0
+    if(seat.crowded>HZ){this.fold(seat);seat.crowded=0}
+    const input=seat.queue.shift()
+    if(!input)return seat.last
+    const {seq,...rest}=input
+    seat.ack=seq
+    seat.last={...rest,cancelHeld:undefined}
+    return rest
+  }
+  tick(){
+    const w=this.world,inputs=bots(w,true)
+    for(const [id,code] of Object.entries(w.codes!)){
+      const i=inputs[+id]
+      if(code&&i)i.cursor=along(this.hero(+id).p,i.aim,300)
+    }
+    for(const seat of [...this.seats.values()]){
+      if(seat.online)inputs[seat.id]=this.next(seat)
+      else if(w.tick-seat.left>HOLD_SEAT){
+        this.seats.delete(seat.id)
+        this.equip(seat,{kit:kits[seat.id%kits.length]})
+      }
+    }
+    step(w,inputs)
+    for(const seat of this.seats.values())if(seat.online)seat.effects.push(...w.effects)
+  }
+  players():Player[]{
+    return this.world.heroes.map(h=>{
+      const seat=this.seats.get(h.id),load=seat?.loadout
+      return {id:h.id,name:seat?.name??'',kit:h.kit,title:load&&'title' in load?load.title:h.kit.name,human:!!seat}
+    }).sort((a,b)=>a.id-b.id)
+  }
+  snapshot(seat:Seat):Snapshot{
+    const w=this.world,{id}=seat,{kit:_,...me}=this.hero(id),code=w.codes![id]
+    const tenth=(n:number)=>Math.round(n*10)/10
+    const effects=seat.effects
+    seat.effects=[]
+    // Countdowns of hidden supplies are not news, only their state is.
+    const stock=w.crates.map(c=>[c.hp,!!c.wait,c.loot]).concat(w.gems.map(g=>[!!g.wait])).join(),fresh=stock!==seat.stocked
+    seat.stocked=stock
+    return {
+      t:w.tick,ack:seat.ack,me,queue:w.queue.filter(e=>e.owner===id),own:w.shots.filter(s=>s.owner===id),effects,
+      ...(code?{code:{down:code.down,spaceDown:code.spaceDown,error:code.error,notice:code.notice,blocked:code.blocked,spent:code.spent}}:{}),
+      others:w.heroes.filter(h=>h.id!==id).map(h=>[h.id,tenth(h.p.x),tenth(h.p.y),Math.round(h.aim*1000)/1000,h.hp,h.score,h.kills,h.dead,h.shield,h.flash]),
+      shots:w.shots.filter(s=>s.owner!==id).map(({owner,p,aim,speed,radius,power,life,bounces,blast,field,born,nextShot})=>({
+        owner,p:{x:tenth(p.x),y:tenth(p.y)},aim,speed,radius,power,life,bounces,blast,field,born,nextShot})),
+      zone:w.zone,control:w.control,...(fresh?{supplies:{crates:w.crates,gems:w.gems}}:{})
+    }
+  }
+}

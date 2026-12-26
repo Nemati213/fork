@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {compile,samples} from '../src/lab-compiler.ts'
 import {idle,examples,MAX_SHOTS,HZ} from '../src/abilities.ts'
-import {bots,create,createBattle,createLab,step} from '../src/world.ts'
+import {bots,create,createBattle,createLab,labState,step} from '../src/world.ts'
 import {SHOT_LIFE} from '../src/flight.ts'
 
 const source=name=>samples.find(([label])=>label===name)[1]
@@ -110,7 +110,7 @@ test('a crate stops a round before the field behind it',()=>{
   w.crates=[{x:125,y:40,hp:30,wait:0}]
   w.shots.push({...round(170,40,{speed:60}),owner:1})
   step(w,{})
-  assert.equal(w.code.blocked,0)
+  assert.equal(w.codes[0].blocked,0)
   assert.ok(w.crates[0].hp<30)
 })
 
@@ -132,7 +132,7 @@ test('battles with every program replay exactly, respect quotas and the usual ar
   }
   const plain=create(examples[3])
   for(let i=0;i<60;i++)step(plain,bots(plain))
-  assert.equal('code' in plain,false)
+  assert.equal('codes' in plain,false)
 })
 
 test('fast rounds turn wide, slow samples keep their requested rate',()=>{
@@ -146,4 +146,44 @@ test('fast rounds turn wide, slow samples keep their requested rate',()=>{
   assert.ok(Math.abs(turned(180,540)-540)<1e-6)
   assert.ok(Math.abs(turned(900,720)-100000/900)<1e-6)
   assert.ok(Math.abs(turned(900,60)-60)<1e-6)
+})
+
+test('two programs fight each other, a returned object leaves its author without control',()=>{
+  const w=duel(battle('Зеркальный щит'))
+  w.codes[1]=labState(compile(source('Управляемая ракета')))
+  const shield={...idle,fire:true,cursor:{x:205,y:40}},rocket={...idle,fire:true,aim:Math.PI,cursor:{x:-145,y:40}}
+  step(w,{0:shield,1:rocket})
+  assert.deepEqual(w.shots.map(s=>[s.owner,s.handle]),[[0,'shield'],[1,'rocket']])
+  assert.equal(w.heroes[1].energy,60)
+  let turned
+  for(let i=0;i<120&&!turned;i++){
+    step(w,{0:shield,1:rocket})
+    turned=w.shots.find(s=>s.owner===0&&!s.field)
+  }
+  assert.equal(turned.power,40)
+  assert.deepEqual(['handle','born','originKey'].filter(k=>k in turned),[])
+  assert.equal(w.codes[0].blocked,40)
+  // The author releases the button, but the rocket is no longer theirs to split.
+  step(w,{0:shield,1:{...rocket,fire:false}})
+  assert.equal(w.shots.length,2)
+  for(let i=0;i<120;i++)step(w,{0:shield})
+  assert.equal(w.heroes[1].hp,60)
+  assert.equal(w.heroes[0].hp,100)
+})
+
+test('every seat plays the same: one program gives one result for any hero id',()=>{
+  const runs=[0,5].map(id=>{
+    const w=createBattle(compile(source('Рывок и мина')))
+    if(id){w.codes[id]=w.codes[0];delete w.codes[0]}
+    for(const h of w.heroes)if(h.id!==id)h.dead=1e6
+    const me=w.heroes[id]
+    me.p=me.prev={x:-145,y:40};w.crates=[];w.gems=[]
+    const log=[]
+    for(let i=0;i<240;i++){
+      step(w,{[id]:{...idle,x:Math.cos(i/30),y:Math.sin(i/30),aim:i/20,fire:i%40<3,dash:i%100<3}})
+      log.push([me.p.x,me.p.y,me.energy,w.shots.map(s=>[s.p.x,s.p.y,s.power])])
+    }
+    return log
+  })
+  assert.deepEqual(runs[0],runs[1])
 })
