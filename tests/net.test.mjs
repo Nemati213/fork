@@ -31,7 +31,10 @@ function network(players,{rtt=0,jitter=0}={}){
       l.up.push({at:l.lastUp,data:wire([input])})
       l.log.push({...l.remote.mini.heroes[0].p,seq:input.seq})
     }
-    for(const l of links)while(l.up[0]?.at<=now)room.receive(l.seat,l.up.shift().data)
+    for(const l of links)while(l.up[0]?.at<=now){
+      const {data,equip}=l.up.shift()
+      if(equip)room.equip(l.seat,equip);else room.receive(l.seat,data)
+    }
     room.tick()
     if(tick%2===0)for(const l of links){
       if(l.cut)continue
@@ -108,6 +111,7 @@ test('dash and shot on the last energy resolve the same on both sides, repeated 
 test('flooding inputs buys no speed and bad data changes nothing',()=>{
   const room=new Room(),seat=room.join('А',{kit},'t')
   quiet(room)
+  room.tick()
   const me=room.hero(seat.id),start=me.p
   for(let t=0;t<60;t++){
     room.receive(seat,Array.from({length:30},(_,i)=>({...idle,x:1,seq:t*30+i+1})))
@@ -132,9 +136,10 @@ test('two players see each other, score kills and return to their seat after a b
     {loadout:{kit:examples[3]},play:()=>idle}],{rtt:60,jitter:10})
   quiet(net.room)
   const [a,b]=net.links,ha=net.room.hero(a.seat.id),hb=net.room.hero(b.seat.id)
+  net.frame(1)
   net.room.world.crates=[]
   ha.p=ha.prev={x:-145,y:40};hb.p=hb.prev={x:120,y:40}
-  net.run(1,40)
+  net.run(2,40)
   const seen=a.remote.view(40*MS)
   assert.equal(seen.heroes[0].id,0)
   const enemy=seen.heroes.find(h=>h.id===a.remote.swap(b.seat.id))
@@ -188,4 +193,65 @@ test('a full room of programs keeps quotas, snapshots stay small and views stay 
   }
   assert.ok(bytes/count<12000,'bytes '+bytes/count)
   console.log('снимок',Math.round(bytes/count),'байт, кадр комнаты с 8 клиентами',(ms/(HZ*20)).toFixed(2),'мс')
+})
+
+test('one tap never becomes a second paid volley while packets are late',()=>{
+  const room=new Room(),seat=room.join('А',{kit},'t')
+  quiet(room);room.tick()
+  room.receive(seat,[{...idle,fire:true,seq:1}])
+  let volleys=0
+  for(let i=0;i<29;i++){room.tick();volleys+=room.world.effects.filter(e=>e.kind==='shot'&&e.id===seat.id).length}
+  assert.equal(volleys,1)
+  // A held rocket keeps flying whole through the same gap and is dropped after it.
+  const lab=new Room(),pilot=lab.join('Б',program('Управляемая ракета'),'t')
+  quiet(lab);lab.tick()
+  lab.world.crates=[]
+  lab.hero(pilot.id).p={x:-145,y:40}
+  lab.receive(pilot,[{...idle,fire:true,cursor:{x:900,y:40},seq:1}])
+  for(let i=0;i<60;i++)lab.tick()
+  assert.equal(lab.world.shots.filter(s=>s.owner===pilot.id).length,1)
+})
+
+test('a crowded queue keeps a release and the next press',()=>{
+  const room=new Room(),seat=room.join('А',program('Управляемая ракета'),'t')
+  quiet(room);room.tick()
+  const list=[1,1,1,0,1,1,1,1].map((fire,i)=>({...idle,fire:!!fire,cursor:{x:900,y:0},seq:i+1}))
+  room.receive(seat,list)
+  assert.ok(seat.queue.length<=MAX_QUEUE)
+  assert.deepEqual(seat.queue.map(q=>q.fire).filter((f,i,a)=>f!==a[i-1]),[true,false,true])
+  const energy=room.hero(seat.id).energy
+  for(let i=0;i<MAX_QUEUE;i++)room.tick()
+  // Two launches and one split happened, both launches were paid.
+  assert.ok(room.hero(seat.id).energy<energy-60)
+  assert.equal(room.world.shots.filter(s=>s.owner===seat.id).length,9)
+})
+
+test('changing the weapon in flight never replays old steps with the new one',()=>{
+  let fire=true
+  const net=network([{loadout:{kit},play:t=>({...idle,x:1,fire,cursor:{x:900,y:0}})}],{rtt:120})
+  quiet(net.room)
+  net.run(1,60)
+  const [link]=net.links,next=program('Мина')
+  link.up.push({at:60*MS+60,equip:wire(next)})
+  link.lastUp=60*MS+60
+  link.remote.equip(wire(next))
+  fire=false
+  for(let t=60;t<90;t++){
+    net.frame(t)
+    assert.equal(link.remote.mini.shots.length,0,'step '+t)
+    assert.ok(Math.hypot(link.remote.offset.x,link.remote.offset.y)<30)
+  }
+  assert.equal(link.remote.mini.codes[0].program.ops.length,3)
+})
+
+test('a stalled player keeps a bounded backlog and a newcomer starts healthy',()=>{
+  const room=new Room()
+  room.hero(0).hp=3
+  const seat=room.join('А',{kit},'t')
+  room.tick()
+  const me=room.hero(seat.id)
+  assert.deepEqual([me.hp,me.energy,me.dead,me.shield>0],[100,100,0,true])
+  for(let i=0;i<HZ*60;i++)room.tick()
+  assert.ok(seat.effects.length<=200)
+  assert.equal(readInput({...idle,seq:1,aim:1e308}),undefined)
 })

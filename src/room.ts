@@ -9,6 +9,7 @@ import {bots,create,labState,step,type Effect,type Hero,type World} from './worl
 export const SEATS=8,SNAPSHOT_TICKS=2,HOLD_SEAT=HZ*60,MAX_QUEUE=6
 export type Sent=Input & {seq:number}
 export type Loadout={kit:Kit}|{program:Program,title:string}
+// A held seat of a disconnected player is driven by a bot and shown as one.
 export type Player={id:number,name:string,kit:Kit,title:string,human:boolean}
 export type Snapshot={
   t:number,ack:number,me:Omit<Hero,'kit'>,code?:Pick<LabState,'down'|'spaceDown'|'error'|'notice'|'blocked'|'spent'>,
@@ -18,7 +19,7 @@ export type Snapshot={
 }
 type Seat={
   id:number,name:string,token:string,queue:Sent[],newest:number,ack:number,last:Input,
-  online:boolean,left:number,loadout:Loadout,crowded:number,effects:Effect[],stocked:string
+  online:boolean,left:number,loadout:Loadout,crowded:number,effects:Effect[],stocked:string,starved:number
 }
 const plain=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)
 
@@ -26,7 +27,8 @@ export function readInput(raw:unknown):Sent|undefined{
   if(!plain(raw)||!Number.isSafeInteger(raw.seq)||(raw.seq as number)<1)return
   const {seq,x,y,aim,fire,dash,cursor,cancelHeld}=raw as Sent
   const input:Sent={seq,x,y,aim,fire,dash}
-  if(!validInput(input))return
+  // A huge angle is valid for the simulation but not for rounding and JSON.
+  if(!validInput(input)||Math.abs(aim)>1000)return
   if(cursor!==undefined){
     if(!plain(cursor)||![cursor.x,cursor.y].every(v=>Number.isFinite(v)&&Math.abs(v)<1e5))return
     input.cursor={x:cursor.x,y:cursor.y}
@@ -61,14 +63,16 @@ export class Room{
     if(!seat){
       const id=this.world.heroes.map(h=>h.id).sort((a,b)=>a-b).find(id=>!this.seats.has(id))
       if(id===undefined||this.seats.size>=SEATS)return
-      seat={id,name:'',token,queue:[],newest:0,ack:0,last:idle,online:true,left:0,loadout,crowded:0,effects:[],stocked:''}
+      seat={id,name:'',token,queue:[],newest:0,ack:0,last:idle,online:true,left:0,loadout,crowded:0,effects:[],stocked:'',starved:0}
       this.seats.set(id,seat)
       const h=this.hero(id)
       // A player starts from zero, the bot's score does not carry over.
       h.score=h.kills=0
+      // The next step respawns the hero with full health and protection, not in the bot's last fight.
+      h.dead=1
     }
     // A new connection counts its inputs from one again.
-    Object.assign(seat,{online:true,queue:[],newest:0,ack:0,last:idle,effects:[],stocked:''})
+    Object.assign(seat,{online:true,queue:[],newest:0,ack:0,last:idle,effects:[],stocked:'',starved:0})
     seat.name=cleanName(name,'Игрок '+(seat.id+1))
     this.equip(seat,loadout)
     return seat
@@ -76,6 +80,9 @@ export class Room{
   equip(seat:Seat,loadout:Loadout){
     const {id}=seat,w=this.world
     seat.loadout=loadout
+    // Waiting steps were made for the old weapon.
+    seat.queue=[]
+    seat.last={...idle,aim:seat.last.aim}
     // The old weapon leaves nothing behind that the new one would control.
     w.shots=w.shots.filter(s=>s.owner!==id)
     w.queue=w.queue.filter(e=>e.owner!==id)
@@ -106,16 +113,23 @@ export class Room{
     }
   }
   // Merge two inputs into one step. Extra packets never buy extra movement.
+  // Prefer a pair with equal buttons, so a release and a new press both survive.
   fold(seat:Seat){
-    const [a,b]=seat.queue
-    seat.queue.splice(0,2,{...b,fire:a.fire||b.fire,dash:a.dash||b.dash,...(a.cancelHeld||b.cancelHeld?{cancelHeld:true}:{})})
+    const q=seat.queue,i=Math.max(0,q.findIndex((a,i)=>i+1<q.length&&a.fire===q[i+1].fire&&a.dash===q[i+1].dash))
+    const [a,b]=[q[i],q[i+1]]
+    q.splice(i,2,{...b,fire:a.fire||b.fire,dash:a.dash||b.dash,...(a.cancelHeld||b.cancelHeld?{cancelHeld:true}:{})})
   }
   next(seat:Seat):Input{
     // A queue that never empties is only added delay. Shorten it slowly.
     seat.crowded=seat.queue.length>2?seat.crowded+1:0
     if(seat.crowded>HZ){this.fold(seat);seat.crowded=0}
     const input=seat.queue.shift()
-    if(!input)return seat.last
+    // Bridge a short gap with the last movement. A kit must not start a new paid volley
+    // by itself, a program keeps its button so that no false release happens. A silent
+    // player stops and lets go.
+    if(!input)return ++seat.starved>HZ/2?{...idle,aim:seat.last.aim,cancelHeld:true}:
+      {...seat.last,fire:'program' in seat.loadout&&seat.last.fire}
+    seat.starved=0
     const {seq,...rest}=input
     seat.ack=seq
     seat.last={...rest,cancelHeld:undefined}
@@ -135,12 +149,16 @@ export class Room{
       }
     }
     step(w,inputs)
-    for(const seat of this.seats.values())if(seat.online)seat.effects.push(...w.effects)
+    for(const seat of this.seats.values())if(seat.online){
+      seat.effects.push(...w.effects)
+      // A stalled connection takes no snapshots. Old sparks are not worth keeping.
+      if(seat.effects.length>200)seat.effects.splice(0,seat.effects.length-200)
+    }
   }
   players():Player[]{
     return this.world.heroes.map(h=>{
       const seat=this.seats.get(h.id),load=seat?.loadout
-      return {id:h.id,name:seat?.name??'',kit:h.kit,title:load&&'title' in load?load.title:h.kit.name,human:!!seat}
+      return {id:h.id,name:seat?.name??'',kit:h.kit,title:load&&'title' in load?load.title:h.kit.name,human:!!seat?.online}
     }).sort((a,b)=>a.id-b.id)
   }
   snapshot(seat:Seat):Snapshot{

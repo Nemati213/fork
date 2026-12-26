@@ -23,6 +23,7 @@ export class Remote{
   local:Effect[]=[]
   due:{t:number,effect:Effect}[]=[]
   corrections=0
+  since=0
   supplies:Pick<World,'crates'|'gems'>={crates:[],gems:[]}
   constructor(me:number,loadout:Loadout){
     this.me=me
@@ -33,6 +34,9 @@ export class Remote{
   }
   equip(loadout:Loadout){
     this.mini.shots=[];this.mini.queue=[]
+    // Steps made with the old weapon must not be replayed with the new one.
+    this.pending=[]
+    this.since=this.seq
     if('program' in loadout)this.mini.codes={0:labState(loadout.program)}
     else{
       delete this.mini.codes
@@ -59,13 +63,20 @@ export class Remote{
   }
   receive(snap:Snapshot,now:number){
     if(this.history.length&&snap.t<=this.history[this.history.length-1].snap.t)return
+    if(snap.supplies)this.supplies=snap.supplies
+    if(snap.ack>=this.since)this.reconcile(snap)
+    this.remember(snap,now)
+  }
+  reconcile(snap:Snapshot){
     const {mini,swap}=this,me=mini.heroes[0],before=me.p,alive=!me.dead
     this.pending=this.pending.filter(p=>p.seq>snap.ack)
     mini.heroes=[{...snap.me,id:0,kit:me.kit,killer:swap(snap.me.killer)}]
     mini.tick=snap.t
     mini.shots=structuredClone(snap.own).map(s=>({...s,owner:0}))
     mini.queue=snap.queue.map(e=>({...e,owner:0}))
-    if(snap.supplies)this.supplies=snap.supplies
+    // Own rounds break crates and crystals refill energy without waiting for the server.
+    mini.crates=structuredClone(this.supplies.crates)
+    mini.gems=structuredClone(this.supplies.gems)
     if(mini.codes&&snap.code)Object.assign(mini.codes[0],snap.code)
     for(const input of this.pending)this.advance(input)
     const after=mini.heroes[0].p,gap=distance(before,after)
@@ -73,6 +84,9 @@ export class Remote{
     // Hide a small correction over a few frames, show a respawn at once.
     if(alive&&!mini.heroes[0].dead&&gap<130)this.offset={x:this.offset.x+before.x-after.x,y:this.offset.y+before.y-after.y}
     else this.offset={x:0,y:0}
+  }
+  remember(snap:Snapshot,now:number){
+    const {swap}=this
     this.history.push({snap,others:new Map(snap.others.map(row=>[row[0],row]))})
     if(this.history.length>60)this.history.shift()
     // The fastest packet shows the server clock best. Forget it slowly.
