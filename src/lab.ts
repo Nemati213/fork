@@ -1,4 +1,4 @@
-import {HZ,MAX_SHOTS,SKILL_COOLDOWN,dashDirections,dashPath,divide,slots,type DashDirection,type Input} from './abilities.ts'
+import {HZ,MAX_SHOTS,SKILL_COOLDOWN,dashDirections,dashPath,divide,price,slots,type DashDirection,type Input} from './abilities.ts'
 import {angle,clamp,distance,obstruction,type Point} from './map.ts'
 import {spawn,type Shot} from './flight.ts'
 import type {World,Effect} from './world.ts'
@@ -79,6 +79,13 @@ function scan(w:World,s:Shot,radius:number,incoming=false){
   }
   s.sensor={radius,target}
   return true
+}
+
+// Energy of the hero that one press, hold step or release can ask for at most.
+export function actionCost(program:Program,key:LabKey){
+  const costs=(['press','hold','release'] as const).map(event=>program.ops.reduce((n,op)=>
+    n+(op.key!==key||op.event!==event?0:op.op==='create'?op.energy:op.op==='dash'?price(op.range):0),0))
+  return Math.max(...costs)
 }
 
 function trigger(down:boolean,wasDown:boolean){

@@ -25,7 +25,7 @@ export const samples=[
   ['Управляемая ракета',starter],
   ['Узкий веер',starter.replace('220','310').replace('8, 360','5, 48')],
   ['Дробовик',`let shot
-const pellets = 7
+const pellets = param(7, 3, 12)
 
 on.press("LMB", () => {
   shot = projectile.create({
@@ -60,7 +60,7 @@ on.tick(p => {
   p.turnToward(p.nearest(185), 240)
 })`],
   ['Залп по таймеру',`let shell
-const delay = 700
+const delay = param(700, 300, 1200)
 
 on.press("LMB", () => {
   shell = projectile.create({
@@ -172,8 +172,31 @@ function call(expr:Expression){
   return {object,method,args}
 }
 
-// Parse a small allowlist of JS syntax. No source or AST is evaluated by the game.
+// A number the author lets others tune. from and to locate its value in the text.
+export type Param={name:string,value:number,min:number,max:number,line:number,from:number,to:number}
+export const MAX_PARAMS=6
+
 export function compile(source:string):Program{
+  const params:Param[]=[],program=build(source,params)
+  // Each command checks its own number against a plain interval. If both ends
+  // of a range are valid, so is every whole number between them.
+  for(const p of params)for(const value of [p.min,p.max]){
+    try{build(source,[],{[p.name]:value})}
+    catch(e){
+      if(!(e instanceof LabError))throw e
+      throw new LabError(p.line,'При '+p.name+' = '+value+' строка '+e.line+' не работает. '+e.message)
+    }
+  }
+  return program
+}
+export function paramsOf(source:string){
+  const params:Param[]=[]
+  build(source,params)
+  return params
+}
+
+// Parse a small allowlist of JS syntax. No source or AST is evaluated by the game.
+function build(source:string,params:Param[],values:Record<string,number>={}):Program{
   if(source.length>8192)throw new LabError(1,'Программа длиннее 8192 символов')
   let tree
   try{tree=parse(source,{ecmaVersion:2022,locations:true,sourceType:'module'})}
@@ -186,6 +209,17 @@ export function compile(source:string):Program{
     if(e.type==='Literal'&&typeof e.value==='number')return e.value
     if(e.type==='Identifier'&&constants.has(e.name))return constants.get(e.name)!
     return fail(e,'Укажите число или числовую константу')
+  }
+  function tunable(name:string,e:Expression){
+    if(e.type!=='CallExpression')return number(e)
+    const nums=e.arguments.map(a=>a.type==='Literal'&&typeof a.value==='number'?a.value:NaN)
+    if(e.callee.type!=='Identifier'||e.callee.name!=='param'||nums.length!==3||!nums.every(Number.isInteger))
+      return fail(e,'Ожидается param(значение, минимум, максимум) из целых чисел')
+    const [value,min,max]=nums
+    if(min>=max||value<min||value>max)return fail(e,'Значение должно лежать между минимумом и максимумом')
+    if(params.length>=MAX_PARAMS)return fail(e,'Максимум '+MAX_PARAMS+' настроек')
+    params.push({name,value,min,max,line:line(e),from:e.arguments[0].start,to:e.arguments[0].end})
+    return values[name]??value
   }
   function action(event:Trigger,e:Expression,param?:string):Program['ops'][number]{
     if(e.type==='AssignmentExpression'&&e.operator==='='&&e.left.type==='Identifier'){
@@ -272,7 +306,7 @@ export function compile(source:string):Program{
       for(const d of node.declarations){
         if(d.id.type!=='Identifier'||d.id.name.length>32||['self','input','on','projectile'].includes(d.id.name))
           return fail(d,'Выберите свободное имя до 32 символов')
-        if(node.kind==='const'&&d.init)constants.set(d.id.name,number(d.init))
+        if(node.kind==='const'&&d.init)constants.set(d.id.name,tunable(d.id.name,d.init))
         else if(node.kind==='let'&&!d.init)handles.add(d.id.name)
         else return fail(d,'Используйте let для снаряда или const для числа')
       }
