@@ -128,3 +128,16 @@ test('admin builds a demo school, exports without secrets and deletes only by ex
     assert.equal(db.prepare('SELECT count(*) AS n FROM '+table).get().n,0,table)
   db.close()
 })
+
+test('the local address works by both names, a public one only by its own',async t=>{
+  for(const [own,status] of [['http://127.0.0.1:8787',401],['https://class.example',403]]){
+    const app=createApp({db:':memory:',dist:'dist',origin:own,proxy:false})
+    await once(app.listen(0,'127.0.0.1'),'listening')
+    t.after(()=>app.close())
+    const send=from=>fetch('http://127.0.0.1:'+app.address().port+'/api/login',{method:'POST',
+      headers:{origin:from,'content-type':'application/json'},body:JSON.stringify({email:'a@b.co',password:'local-test-0'})})
+    assert.equal((await send('http://localhost:8787')).status,status)
+    assert.equal((await send(own)).status,401)
+    assert.equal((await send('http://evil.example')).status,403)
+  }
+})

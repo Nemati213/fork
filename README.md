@@ -18,7 +18,7 @@ npm run build
 npm run serve
 ```
 
-Откройте http://127.0.0.1:8787 именно по этому адресу: сервер принимает изменения только со своего адреса. `/teacher` — кабинет, `/play` — вход ученика, `/arena` — игра. База лежит в `data/fork.sqlite`. Устройство и API описаны в [docs/CLASS.md](docs/CLASS.md), запуск в интернете — в [docs/DEPLOY.md](docs/DEPLOY.md).
+Откройте http://127.0.0.1:8787 или http://localhost:8787. Для показа с заполненной группой выполните `npm run admin -- demo demo@example.test`, команда напечатает пароль. `/teacher` — кабинет, `/play` — вход ученика, `/arena` — игра. База лежит в `data/fork.sqlite`. Устройство и API описаны в [docs/CLASS.md](docs/CLASS.md), запуск в интернете — в [docs/DEPLOY.md](docs/DEPLOY.md).
 
 Сервис проверен только локально. Настоящих учеников, приёма оплаты и юридических документов пока нет.
 

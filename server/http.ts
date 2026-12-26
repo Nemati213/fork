@@ -27,8 +27,8 @@ export function error(res:ServerResponse,e:unknown){
   json(res,{error:{code:'internal',message:'Внутренняя ошибка сервера'}},500)
 }
 
-export async function readBody(req:IncomingMessage,origin:string,limit=32*1024):Promise<Body>{
-  if(req.headers.origin!==origin)throw new Failure(403,'origin','Недопустимый источник запроса')
+export async function readBody(req:IncomingMessage,origins:string[],limit=32*1024):Promise<Body>{
+  if(!origins.includes(req.headers.origin??''))throw new Failure(403,'origin','Недопустимый источник запроса')
   const type=req.headers['content-type']?.split(';')[0].trim().toLowerCase()
   if(type!=='application/json')
     throw new Failure(415,'content_type','Ожидается application/json')
@@ -49,7 +49,7 @@ export async function readBody(req:IncomingMessage,origin:string,limit=32*1024):
   return data as Body
 }
 
-const pages=new Map([['/','class.html'],['/play','play.html'],['/teacher','teacher.html'],['/arena','index.html']])
+const pages=new Map([['/','class.html'],['/play','play.html'],['/teacher','teacher.html'],['/builder','builder.html'],['/arena','index.html']])
 const mime=new Map([
   ['.html','text/html; charset=utf-8'],['.js','text/javascript; charset=utf-8'],['.css','text/css; charset=utf-8'],
   ['.svg','image/svg+xml'],['.png','image/png'],['.jpg','image/jpeg'],['.webp','image/webp'],['.ico','image/x-icon'],

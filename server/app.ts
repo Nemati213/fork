@@ -29,6 +29,8 @@ async function solution(id:string){
 export function createApp({db:file,dist,origin,proxy,now=Date.now}:Options){
   const site=new URL(origin)
   if(!['http:','https:'].includes(site.protocol))throw new Error('Проверьте FORK_ORIGIN')
+  // Both names mean this computer, people type either of them.
+  const origins=[site.origin,...(site.hostname==='127.0.0.1'?[site.origin.replace('127.0.0.1','localhost')]:[])]
   const db=database(file),checks=grader(),limit=rateLimiter(now)
   const server=createServer((req,res)=>{
     headers(res)
@@ -50,7 +52,7 @@ export function createApp({db:file,dist,origin,proxy,now=Date.now}:Options){
       missing()
     }
     const route=method+' '+path.slice(5)
-    const body:Body=method==='GET'?{}:await readBody(req,site.origin,path.startsWith('/api/tasks')?128*1024:undefined)
+    const body:Body=method==='GET'?{}:await readBody(req,origins,path.startsWith('/api/tasks')?128*1024:undefined)
     const session=sessions(db,req,res,site.protocol==='https:',now)
     const forwarded=proxy&&req.headers['x-forwarded-for']
     const ip=(typeof forwarded==='string'&&forwarded.split(',').at(-1)?.trim())||req.socket.remoteAddress
