@@ -25,6 +25,11 @@ export class Controls {
     this.taps.add(code)
   }
   release(code:string){this.held.delete(code)}
+  // Held movement for previews. Taps stay for the next step.
+  direction(){
+    const down=(i:number)=>Number(this.held.has(this.bindings[i]))
+    return {x:down(3)-down(1),y:down(2)-down(0)}
+  }
 
   sample(pointer:number,cool:number,dead:boolean):Input {
     const active=(code:string)=>this.held.has(code)||this.taps.has(code)

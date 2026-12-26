@@ -87,8 +87,11 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     // After an edit a reload should bring this work back, not the linked example.
     if(location.search)window.history.replaceState(null,'',location.pathname+location.hash)
     writing=window.setTimeout(()=>{
+      const before=JSON.stringify(shelf.saved)
       shelf={...loadShelf(),working,draft:current()}
       storeShelf(shelf)
+      // Another tab changed the list, so the positions in the menu are old.
+      if(JSON.stringify(shelf.saved)!==before)menu()
     },250)
   }
   const editor=new EditorView({

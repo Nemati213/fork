@@ -126,9 +126,12 @@ export class Room{
     const input=seat.queue.shift()
     // Bridge a short gap with the last movement. A kit must not start a new paid volley
     // by itself, a program keeps its button so that no false release happens. A silent
-    // player stops and lets go.
-    if(!input)return ++seat.starved>HZ/2?{...idle,aim:seat.last.aim,cancelHeld:true}:
-      {...seat.last,fire:'program' in seat.loadout&&seat.last.fire}
+    // player stops walking. The buttons stay as they were, or the first packet after
+    // the gap would look like a new press and cost energy again.
+    if(!input){
+      const held={...seat.last,fire:'program' in seat.loadout&&seat.last.fire}
+      return ++seat.starved>HZ/2?{...held,x:0,y:0}:held
+    }
     seat.starved=0
     const {seq,...rest}=input
     seat.ack=seq

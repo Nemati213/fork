@@ -29,8 +29,12 @@ export function host({lag=0,jitter=0,dist=DIST}={}){
   })
   function decode(url){try{return decodeURIComponent(new URL(url,'http://x').pathname)}catch{return ''}}
   const sockets=new WebSocketServer({server:http,path:'/ws',maxPayload:64*1024,verifyClient:({origin,req})=>{
-    // A page from another site must not play from this browser. The dev server differs only by port.
-    try{return new URL(origin).hostname===new URL('http://'+req.headers.host).hostname}catch{return false}
+    // A page from another site must not play from this browser. The dev server differs only by port,
+    // and a player may type a neighbour's address into the game running on their own computer.
+    try{
+      const page=new URL(origin).hostname
+      return ['localhost','127.0.0.1','[::1]'].includes(page)||page===new URL('http://'+req.headers.host).hostname
+    }catch{return false}
   }})
   // Both directions keep their order, as a real connection does.
   function delayed(act){

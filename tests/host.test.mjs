@@ -66,6 +66,9 @@ test('foreign pages, garbage and floods cannot disturb the room',async t=>{
   const strange=new WebSocket('ws://127.0.0.1:'+port+'/ws',{origin:'https://evil.example'})
   const [error]=await once(strange,'error')
   assert.match(error.message,/401/)
+  // The game opened on the player's own computer may join a neighbour.
+  const own=await client('http://localhost:8790')
+  own.socket.close()
   const good=await client()
   good.send({type:'join',name:'',loadout})
   await good.until(m=>m.type==='welcome')

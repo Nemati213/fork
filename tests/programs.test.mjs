@@ -41,9 +41,12 @@ test('every value of a slider must be playable, errors name the param line',()=>
 })
 
 test('the shelf survives damage, keeps names unique and never drops other programs',()=>{
-  for(const raw of [null,'','{','[]','{"saved":5}',JSON.stringify({saved:[{name:'x'}]}),JSON.stringify({saved:[{name:samples[0][0],source:''}]}),
-    JSON.stringify({saved:[{name:'a',source:''},{name:'A',source:''}]}),JSON.stringify({saved:[{name:'a',source:'x'.repeat(8193)}]})])
+  for(const raw of [null,'','{','[]','{"saved":5}',JSON.stringify({saved:[{name:'x'}]}),JSON.stringify({saved:[{name:'a',source:'x'.repeat(8193)}]})])
     assert.deepEqual(readShelf(raw),{saved:[],working:'',draft:''})
+  // A clash with a new example or a broken neighbour costs nothing else.
+  const mixed=readShelf(JSON.stringify({working:'w',saved:[{name:samples[0][0],source:'1'},{name:5},{name:'a',source:'2'},{name:'A',source:'3'}]}))
+  assert.deepEqual(mixed,{working:'w',draft:'',saved:[{name:samples[0][0].slice(0,20).trim()+' 2',source:'1'},{name:'a',source:'2'},{name:'A 2',source:'3'}]})
+  assert.deepEqual(readShelf(JSON.stringify(mixed)),mixed)
   const shelf=readShelf(null)
   assert.equal(keep(shelf,' Вьюга ',tuned),'')
   assert.equal(keep(shelf,'вьюга',starter),'')

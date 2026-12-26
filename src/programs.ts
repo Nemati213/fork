@@ -12,10 +12,17 @@ export function readShelf(raw:string|null):Shelf{
   if(!raw||raw.length>250000)return empty
   try{
     const {saved,working,draft}=JSON.parse(raw)
-    if(!Array.isArray(saved)||saved.length>PROGRAM_LIMIT||!saved.every(p=>p&&named(p.name)&&short(p.source)))return empty
-    const names=[...samples.map(([n])=>n),...saved.map(p=>p.name)].map(n=>n.toLowerCase())
-    if(new Set(names).size!==names.length)return empty
-    return {saved:saved.map(({name,source})=>({name,source})),working:short(working)?working:'',draft:short(draft)?draft:''}
+    // One bad entry must not cost the player the others. A name taken by a new
+    // built-in example gets a number.
+    const taken=new Set(samples.map(([n])=>n.toLowerCase())),kept:Saved[]=[]
+    for(const p of Array.isArray(saved)?saved:[]){
+      if(!p||!named(p.name)||!short(p.source)||kept.length>=PROGRAM_LIMIT)continue
+      let name=p.name
+      for(let n=2;taken.has(name.toLowerCase());n++)name=p.name.slice(0,NAME_LIMIT-4).trim()+' '+n
+      taken.add(name.toLowerCase())
+      kept.push({name,source:p.source})
+    }
+    return {saved:kept,working:short(working)?working:'',draft:short(draft)?draft:''}
   }catch{return empty}
 }
 export function loadShelf(){

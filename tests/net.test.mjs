@@ -210,6 +210,12 @@ test('one tap never becomes a second paid volley while packets are late',()=>{
   lab.receive(pilot,[{...idle,fire:true,cursor:{x:900,y:40},seq:1}])
   for(let i=0;i<60;i++)lab.tick()
   assert.equal(lab.world.shots.filter(s=>s.owner===pilot.id).length,1)
+  // The button is still down when packets return. That is not a second press.
+  for(let i=2;i<10;i++){
+    lab.receive(pilot,[{...idle,fire:true,cursor:{x:900,y:40},seq:i}])
+    lab.tick()
+  }
+  assert.equal(lab.world.shots.filter(s=>s.owner===pilot.id).length,1)
 })
 
 test('a crowded queue keeps a release and the next press',()=>{

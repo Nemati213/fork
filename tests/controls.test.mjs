@@ -61,3 +61,12 @@ test('a centered first volley hits the moving practice target',()=>{
   }
   assert.ok(w.heroes[1].hp<100)
 })
+
+test('preview direction reads held keys and leaves taps for the next step',()=>{
+  const c=new Controls()
+  c.press('KeyA')
+  assert.deepEqual(c.direction(),{x:-1,y:0})
+  c.release('KeyA')
+  assert.deepEqual(c.direction(),{x:0,y:0})
+  assert.equal(c.sample(0,0,false).x,-1)
+})

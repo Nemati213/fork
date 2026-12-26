@@ -91,7 +91,7 @@ window.onpointerup=e=>{if(e.button===0)releaseMouse()}
 window.onpointercancel=releaseMouse
 window.onkeydown=e=>{
   if(inLab){if(!e.defaultPrevented)lab?.keydown(e);return}
-  if(el<HTMLDialogElement>('saveDialog').open)return
+  if(el<HTMLDialogElement>('saveDialog').open||el<HTMLDialogElement>('netDialog').open)return
   if(e.metaKey||e.altKey||e.ctrlKey)return
   if(e.code==='Escape'||e.code==='Tab'){
     e.preventDefault()
@@ -188,6 +188,7 @@ function show(next:string){
   el(editing?'applyKit':'resume').focus({preventScroll:true})
 }
 function switchTo(range:boolean){
+  recap.clear()
   if(online){
     // Practice runs locally while the hero waits in the network battle.
     world=range?create(current,'range'):match
@@ -226,9 +227,14 @@ function fight(program:Program,name:string){
   location.hash=''
 }
 const saved=(key:string)=>{try{return localStorage.getItem(key)??''}catch{return ''}}
-function leaveNet(){
-  online?.close()
+// Forget the game first, closing it reports back to the page.
+function hangUp(){
+  const game=online
   online=undefined
+  game?.close()
+}
+function leaveNet(){
+  hangUp()
   names.splice(0,names.length,...botNames)
   el('netStatus').hidden=true
   match=sessions.free
@@ -260,8 +266,14 @@ el('netCancel').onclick=()=>{
   el<HTMLDialogElement>('netDialog').close()
 }
 el('netDialog').addEventListener('cancel',()=>{if(online&&!online.remote){online.close();online=undefined}})
+let lostNet=''
+function explainLoss(){
+  show('pause')
+  text('summary',lostNet)
+  lostNet=''
+}
 function joinNet(host:string,name:string,loadout:Loadout){
-  online?.close()
+  hangUp()
   const game:Online=online=new Online(host,name,loadout,()=>{
     if(online!==game)return
     const dialog=el<HTMLDialogElement>('netDialog')
@@ -273,14 +285,15 @@ function joinNet(host:string,name:string,loadout:Loadout){
     if(game.status==='closed'){
       const reason=game.message
       leaveNet()
-      show('pause')
-      text('summary',reason+' Вы вернулись в бой с ботами.')
+      lostNet=reason+' Вы вернулись в бой с ботами.'
+      // The menu lives in the arena. In the Lab it would be an invisible modal.
+      if(!inLab)explainLoss()
       return
     }
     for(const p of game.remote.players)names[game.remote.swap(p.id)]=p.human?p.name:botNames[game.remote.swap(p.id)]
     names[0]='Вы'
     rankingKey=''
-    if(dialog.open){dialog.close();if(panel.open)panel.close();started=true;acc=0}
+    if(dialog.open){recap.clear();dialog.close();if(panel.open)panel.close();started=true;acc=0}
   })
 }
 el('codeMode').onclick=async()=>{
@@ -407,7 +420,8 @@ async function route(){
     document.body.prepend(field)
     field.removeAttribute('tabindex')
     resetCamera(world.heroes[0].p)
-    if(world.mode==='round'&&world.tick>=ROUND)show('end')
+    if(lostNet)explainLoss()
+    else if(world.mode==='round'&&world.tick>=ROUND)show('end')
   }
   field.classList.remove('keyboard')
   mouse.moved=false
@@ -486,7 +500,8 @@ function frame(now:number){
     }else me.aim=aim()
   }
   field.classList.toggle('keyboard',controls.keyboardAim!==null)
-  const preview=world.codes&&dashPreview(world.codes[0].program,world.heroes[0].p,{...idle,aim:aim()})
+  const preview=world.codes&&dashPreview(world.codes[0].program,world.heroes[0].p,
+    {...idle,...controls.direction(),aim:controls.keyboardAim??aim()})
   draw(world,panel.open?0:dt,clock,!panel.open,controls.keyboardAim,acc,preview)
   hud(now)
 }

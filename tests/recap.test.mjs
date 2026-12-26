@@ -25,6 +25,11 @@ test('a death names every recent attacker with the weapon of that moment',()=>{
   assert.equal(r.text,'')
   r.feed(world(480,108,hit([2,100]),burst),name,weapon)
   assert.equal(r.text,'Одним залпом: Pixel · Финт −100')
+  // Another match counts its steps from the beginning.
+  const fresh=new Recap()
+  fresh.feed(world(5000,0,hit([1,40])),name,weapon)
+  fresh.feed(world(300,108,hit([2,100]),burst),name,weapon)
+  assert.equal(fresh.text,'Одним залпом: Pixel · Финт −100')
 })
 
 test('damage shares in a real fight add up to the lost health',()=>{
