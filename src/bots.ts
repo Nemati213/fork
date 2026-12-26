@@ -1,0 +1,84 @@
+import {angle,along,contact,distance,docks,obstruction,R,valid,walls,type Point} from './map.ts'
+import {idle,type Input} from './abilities.ts'
+import type {World,Hero} from './world.ts'
+
+function nearest<T extends Point>(p:Point,points:T[],limit=Infinity){
+  let best:T|undefined
+  for(const candidate of points){
+    const d=distance(p,candidate)
+    if(d<limit){best=candidate;limit=d}
+  }
+  return best
+}
+
+// Route past the first intervening block. A two-corner detour avoids
+// flipping direction halfway along the long edge of a rectangular wall.
+const turns=walls.map(w=>{
+  const pad=R+9
+  return [w.x-pad,w.x+w.w+pad].flatMap(x=>
+    [w.y-pad,w.y+w.h+pad].map(y=>({x,y}))).filter(p=>valid(p))
+})
+function steer(from:Point,to:Point){
+  const t=obstruction(from,to,R)
+  if(t===Infinity)return angle(from,to)
+  const hit=along(from,angle(from,to),distance(from,to)*t)
+  const index=walls.findIndex(w=>hit.x>=w.x-R-.01&&hit.x<=w.x+w.w+R+.01&&
+    hit.y>=w.y-R-.01&&hit.y<=w.y+w.h+R+.01)
+  let next=to,cost=Infinity
+  const corners=turns[index]??[]
+  for(const a of corners){
+    if(distance(from,a)<4||obstruction(from,a,R)!==Infinity)continue
+    for(const b of corners){
+      if(a!==b&&obstruction(a,b,R)!==Infinity)continue
+      const length=distance(from,a)+distance(a,b)+distance(b,to)
+      const penalty=obstruction(b,to,R)*distance(b,to)<260?320:0
+      if(length+penalty<cost){next=a;cost=length+penalty}
+    }
+  }
+  return angle(from,next)
+}
+
+function intent(w:World,h:Hero):Input{
+  const {p,id}=h
+  const phase=w.tick*.014+id*2.094
+  const capture=w.mode==='round'||id<=3||id===12
+  const home=docks[Math.floor((id-4)/2)]??docks[0]
+  const targets=w.heroes.filter(o=>o!==h&&!o.dead&&!o.shield&&distance(o.p,p)<585&&
+    obstruction(p,o.p,8)===Infinity).sort((a,b)=>distance(a.p,p)-distance(b.p,p)||a.id-b.id)
+  const enemy=targets[0]
+  const gap=enemy?distance(p,enemy.p):Infinity
+  const supply=nearest(p,w.crates.filter(b=>!b.wait||(b.loot&&(h.hp<100||h.energy<99))),capture?240:640)
+  const heal=h.hp<46&&w.mode==='free'?nearest(p,docks,710):undefined
+  const gem=h.energy<29?nearest(p,w.gems.filter(g=>!g.wait),155):undefined
+  let goal=capture?along(w.zone,phase,90):along(home,phase*.55,425)
+  if(supply&&(!capture||supply.loot))goal=supply
+  if(enemy&&gap<420&&(!capture||distance(p,w.zone)<235)){
+    // Different preferred engagement ranges for aggressive and cautious bots.
+    const spacing=130+55*(id%3)
+    const side=(id%2?1:-1)*.52
+    goal=along(enemy.p,angle(enemy.p,p)+side,spacing)
+  }
+  if(gem)goal=gem
+  if(heal)goal=along(heal,phase*1.7,66)
+  const box=supply&&!supply.wait&&distance(supply,p)<320&&obstruction(p,supply,8)===Infinity?supply:null
+  const target=enemy?.p??box
+  const aim=target?angle(p,target)+(enemy ? .105*Math.sin(phase*3):0):angle(p,goal)
+  const threat=!h.dashCool&&h.energy>60&&w.tick%23===id&&w.shots.some(s=>
+    s.owner!==id&&contact(s.p,along(s.p,s.aim,127),p,p,R+6)<1)
+  const walk=threat?aim+Math.PI/2:steer(p,goal)
+  const pace=Math.min(.48+(id%4)*.045,distance(p,goal)/5)
+  return {aim,x:Math.cos(walk)*pace,y:Math.sin(walk)*pace,dash:threat,
+    fire:!!target&&(w.tick+id*13)%(40+(id%5)*4)===0}
+}
+
+export function bots(w:World):Record<number,Input>{
+  const result:Record<number,Input>={}
+  for(const h of w.heroes){
+    if(!h.id||h.dead)continue
+    if(w.range){
+      const offset=40+Math.sin(w.tick*.018)*118-h.p.y
+      result[h.id]={...idle,y:Math.sign(offset)*Math.min(1,Math.abs(offset)/4.7),aim:Math.PI}
+    }else result[h.id]=intent(w,h)
+  }
+  return result
+}

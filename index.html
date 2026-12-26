@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FORK · Арена</title>
+  <link rel="icon" href="/mark.svg">
+</head>
+<body>
+  <canvas id="field" aria-label="Арена FORK"></canvas>
+  <header>
+    <div class="brand"><img src="/mark.svg" alt="">FORK</div>
+    <button id="pause" class="tile" title="Пауза (Esc)" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="2"/><rect x="14" y="4" width="5" height="16" rx="2"/></svg></button>
+    <button id="sound" class="tile" title="Выключить звук" aria-label="Звук" aria-pressed="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor"/><path class="on" d="M16 8q3 4 0 8m3-11q6 7 0 14"/><path class="off" d="m16 10 5 5m0-5-5 5"/></svg>
+    </button>
+  </header>
+  <section class="mode tile">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></svg>
+    <span id="mode">Свободный бой</span><strong id="timer" hidden></strong>
+    <strong id="kills" title="Уничтожено соперников"><svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M5 18C-3 10 4 2 12 2s15 8 7 16v4H5zm2-6a2.1 2.1 0 1 0 4.2 0A2.1 2.1 0 0 0 7 12m6 0a2.1 2.1 0 1 0 4.2 0 2.1 2.1 0 0 0-4.2 0M9 19v3h2v-3zm4 0v3h2v-3z"/></svg><span id="fragCount">0</span></strong>
+  </section>
+  <button id="back" class="tile" hidden>Вернуться в бой</button>
+  <section class="board tile">
+    <h3><svg viewBox="0 0 24 24" fill="#ffc638" stroke="#d88a11" stroke-linejoin="round" stroke-width="1.7"><path d="M7 5H2q0 8 7 8m8-8h5q0 8-7 8" fill="none"/><path d="M6 3h12q0 12-6 12T6 3Z"/><path d="M12 15v4m-5 2h10" stroke-width="2.6" stroke-linecap="round"/></svg>Лидеры</h3>
+    <div id="rows"></div><div id="population">1 игрок · 12 ботов</div>
+  </section>
+  <section class="stats tile">
+    <button id="edit" title="Мастерская (Tab)">
+      <svg class="tune" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M3 7h18M3 17h18"/><circle cx="8" cy="7" r="3" fill="white"/><circle cx="16" cy="17" r="3" fill="white"/></svg>
+      <span id="kit">Стрелок</span><kbd>Tab</kbd>
+    </button>
+    <div class="bar"><svg viewBox="0 0 24 24" fill="#ff5366"><path d="M12 21C9 18 1 13 1 7.8 1 1 9 0 12 5 15 0 23 1 23 7.8 23 13 15 18 12 21"/></svg><div><i id="hp"></i></div><b id="health">100</b></div>
+    <div class="bar"><svg viewBox="0 0 24 24"><use href="#bolt"/></svg><div><i id="energy"></i></div><b id="charge">100</b></div>
+  </section>
+  <div id="skills">
+    <div id="hint"><kbd>WASD</kbd> Движение <span></span><kbd id="arrows">← ↑ ↓ →</kbd> Огонь <span></span><kbd>Tab</kbd> Мастерская</div>
+    <div class="skill"><button class="buttonIcon" id="shoot" aria-label="Залп"><svg viewBox="0 0 48 48" fill="white">
+      <path d="M21 27V10l3-6 3 6v17zm-6 4L6 17l-1-7 6 4 9 14zm18 0-5-3 9-14 6-4-1 7z"/>
+      <path d="M24 32v8m-8-4 3 5m13-5-3 5" stroke="white" stroke-width="3" stroke-linecap="round"/>
+    </svg><i></i><kbd>ЛКМ / F</kbd></button><b>Залп</b></div>
+    <div class="skill"><button class="buttonIcon" id="dash" aria-label="Рывок"><svg viewBox="0 0 48 48" fill="white">
+      <path d="M9 10h10l12 14-12 14H9l12-14zm15 0h9l12 14-12 14h-9l12-14zM3 22h12v4H3z"/>
+    </svg><i></i><kbd>Space</kbd></button><b id="dashName">Рывок</b></div>
+  </div>
+  <div id="feedback"></div>
+  <div id="reward" role="status"></div>
+  <div id="radar" class="tile"><canvas id="mini" width="384" height="288"></canvas><div id="district"></div></div>
+  <svg width="0" height="0" style="position:absolute"><defs><path id="bolt" d="M14 1 4 14h7l-1 9 10-14h-7z" fill="#ffbd18" stroke="#ec9e00" stroke-width="1.5" stroke-linejoin="round"/></defs></svg>
+  <dialog id="panel">
+    <button id="close" aria-label="Закрыть">×</button>
+    <h2 id="heading"></h2>
+    <section id="builder" hidden>
+      <div class="benchHead">
+        <img src="/mark.svg" alt="">
+        <b>Мастерская</b>
+        <select id="library" aria-label="Выбрать сборку"></select>
+        <button id="saveKit" class="withIcon" data-symbol="save">Сохранить</button>
+      </div>
+      <div class="workbody">
+        <section class="workleft">
+          <div class="screen">
+            <canvas id="preview" width="1080" height="690" aria-label="Пробный залп и настройка углов стволов"></canvas>
+            <div class="live"><i></i>Пример в бою</div>
+            <button id="repeat" data-symbol="reset" title="Повторить" aria-label="Повторить"></button>
+          </div>
+          <div id="benchStats"></div>
+          <div id="guide"></div>
+          <div class="energyScale"><div id="barText"></div><div><i id="gunCost"></i><i id="moveCost"></i></div></div>
+        </section>
+        <section class="workright">
+          <div class="benchTabs"><button id="weapon" data-symbol="fan">Оружие <kbd>ЛКМ</kbd></button><button id="ability" data-symbol="dash">Навык <kbd>Space</kbd></button></div>
+          <div id="gunTools">
+            <h4>Стволы</h4>
+            <div id="layouts" class="choices"></div>
+            <div id="barrels"></div>
+            <div id="gunSliders" class="knobs"></div>
+            <h4>Эффекты снаряда</h4>
+            <div id="effects" class="choices"></div>
+          </div>
+          <div id="moveTools" hidden>
+            <h4>Перемещение</h4>
+            <div id="directions" class="choices"></div>
+            <div class="knobs" id="moveSliders"></div>
+            <h4>После нажатия</h4>
+            <div id="payloads" class="choices"></div>
+            <div id="originRow">
+              <h4>Точка выпуска</h4>
+              <div id="origins" class="choices"></div>
+              <div class="knobs" id="abilitySliders"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div id="benchFoot">
+        <button id="reset" class="withIcon" data-symbol="reset">Сбросить</button>
+        <button id="removeKit" title="Удалить сборку" aria-label="Удалить сборку" data-symbol="trash" hidden></button>
+        <span id="benchMessage" role="status"></span>
+        <button id="try" class="withIcon" data-symbol="target">Полигон</button>
+        <button id="applyKit" class="primary withIcon" data-symbol="play">В бой</button>
+      </div>
+    </section>
+    <section id="info">
+      <div id="modes" class="actions">
+        <button id="freeMode">Свободный бой</button><button id="roundMode">Зона · 90 с</button>
+      </div>
+      <p id="summary"></p>
+      <details id="keyPanel"><summary>Управление</summary>
+      <p>Удерживайте стрелки для стрельбы или цельтесь мышью и зажмите залп. Чтобы сменить клавишу, выберите действие и нажмите новую клавишу.</p>
+      <div id="keys"></div>
+      <button id="defaults">Сбросить клавиши</button>
+      </details>
+      <button id="configure">Мастерская</button>
+    </section>
+    <button id="resume" class="primary">Продолжить</button>
+  </dialog>
+  <dialog id="saveDialog">
+    <form id="saveForm">
+      <h2 id="saveHeading">Моя сборка</h2>
+      <label id="nameLabel">Название<input id="kitName" maxlength="24" autocomplete="off" placeholder="Например, Гравитация" required></label>
+      <p id="saveHint" role="status"></p>
+      <div class="actions"><button type="button" id="cancelSave">Отмена</button><button id="confirmSave" class="primary">Сохранить</button></div>
+    </form>
+  </dialog>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

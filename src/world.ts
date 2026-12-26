@@ -1,0 +1,220 @@
+import {angle, along, distance, valid, obstruction, contact, R, type Point} from './map.ts'
+import {type Kit, type Input, type Wave, HZ, BLAST, slots, idle, kits, plan, validInput} from './abilities.ts'
+import {camps, supplies, crystals, collector, spawnNear, updateSupplies, type Supply,
+  CRATE_RADIUS, REFILL, KILL_VALUE, CRATE_VALUE} from './arena.ts'
+import {spawn, pathOf, finishStep, BULLET, type Shot} from './flight.ts'
+export {BULLET, SHOT_SPEED, SHOT_LIFE, type Shot} from './flight.ts'
+export { bots } from './bots.ts'
+
+export const ROUND=90*HZ, ZONE=154
+export const REGEN=.95
+export type Mode='free'|'round'|'range'
+type Event=Wave & {owner:number,due:number}
+export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'shot'|'pickup'|'wall'|'open'|'repair'|'chip',id:number,p:Point,end?:Point,amount?:number,source?:number,aim?:number}
+export type Hero={
+  id:number,p:Point,prev:Point,aim:number,kit:Kit,hp:number,energy:number,
+  cool:number,dashCool:number,held:boolean,score:number,kills:number,
+  dead:number,killer:number,shield:number,flash:number,error:string,hurt:number,zoneTicks:number
+}
+export type World={
+  tick:number,mode:Mode,range:boolean,zone:Point,heroes:Hero[],shots:Shot[],queue:Event[],crates:Supply[],
+  effects:Effect[],gems:(Point & {wait:number})[],control:number
+}
+function hero(id:number,p:Point,kit:Kit,aim:number):Hero{
+  return {id,p,prev:p,kit,aim,hp:100,energy:100,cool:0,dashCool:0,held:false,
+    score:0,kills:0,dead:0,killer:-1,shield:0,flash:0,error:'',hurt:0,zoneTicks:0}
+}
+
+export function create(kit=kits[0],mode:Mode='free'):World{
+  const range=mode==='range'
+  const heroes=range?[hero(0,{x:-148,y:40},kit,0),hero(1,{x:193,y:40},kits[0],Math.PI)]:
+    camps.slice(0,mode==='round'?4:camps.length).map((p,id)=>
+      hero(id,{...p},id?kits[id%kits.length]:kit,id?angle(p,camps[0]):-.45))
+  return {mode,range,heroes,tick:0,shots:[],queue:[],zone:{x:42,y:-12},effects:[],
+    gems:range?[]:crystals(),crates:mode==='free'?supplies():[],control:-1}
+}
+export const ranking=(w:World)=>[...w.heroes].sort((a,b)=>b.score-a.score||b.kills-a.kills||a.id-b.id)
+
+function respawn(w:World,h:Hero){
+  let p=w.range?{x:h.id?193:-148,y:40}:w.zone
+  if(w.mode==='free')p=spawnNear(w,h)
+  if(w.mode==='round'){
+    let best=-1
+    for(let i=0;i<16;i++){
+      const test=along(w.zone,(h.id*4+i)*Math.PI/8,395)
+      if(!valid(test,R+10))continue
+      const gap=Math.min(...w.heroes.filter(o=>o!==h&&!o.dead).map(o=>distance(test,o.p)))
+      if(gap>best){p=test;best=gap}
+    }
+  }
+  h.hp=h.energy=100
+  h.prev=h.p=p
+  h.cool=h.dashCool=h.flash=h.hurt=0
+  h.shield=w.range?0:90
+}
+
+function launch(w:World,h:Hero,wave:Wave){
+  const origin=wave.anchor??h.p
+  for(const packet of wave.packets)w.shots.push(spawn(packet,origin,h.id,w.tick))
+  w.effects.push({kind:'shot',id:h.id,p:origin,aim:wave.packets[0].aim})
+}
+
+type Target=Hero|Supply
+function pointAt(h:Hero,t:number){
+  if(t===0)return h.prev
+  if(t===1)return h.p
+  return {x:h.prev.x+t*(h.p.x-h.prev.x),y:h.prev.y+t*(h.p.y-h.prev.y)}
+}
+function impacts(w:World,oldCount:number){
+  const keep:Shot[]=[]
+  const damage=new Map<Hero,Map<number,number>>()
+  const impactsOnCrates=new Map<Supply,Map<number,number>>()
+  function hurt(v:Target,owner:number,power:number){
+    if(power<=0)return
+    const hits=('id' in v?damage.get(v):impactsOnCrates.get(v))??new Map<number,number>()
+    if('id' in v)damage.set(v,hits)
+    else impactsOnCrates.set(v,hits)
+    hits.set(owner,(hits.get(owner)??0)+power)
+  }
+  function impact(s:Shot,p:Point,direct?:Target){
+    if(!s.blast){if(direct)hurt(direct,s.owner,s.power);return}
+    w.effects.push({kind:'blast',id:s.owner,p})
+    const targets:Target[]=direct?[direct]:[]
+    for(const h of w.heroes){
+      if(h===direct||h.id===s.owner||h.dead||h.shield||distance(p,h.p)>BLAST+R)continue
+      if(obstruction(p,h.p,0)===Infinity)targets.push(h)
+    }
+    for(const box of w.crates){
+      if(box!==direct&&!box.wait&&distance(p,box)<=BLAST+CRATE_RADIUS&&obstruction(p,box,0)===Infinity)targets.push(box)
+    }
+    // A blast shares the original damage budget, even in a dense cluster.
+    const n=targets.length
+    targets.forEach((v,j)=>hurt(v,s.owner,Math.floor(s.power/n)+Number(j<s.power%n)))
+  }
+  flight: for(const [i,s] of w.shots.entries()){
+    const radius=s.radius??BULLET
+    const parts=pathOf(s)
+    for(const part of parts){
+      const {a,b,from,to}=part
+      let time=part.wall?1:Infinity,victim:Target|undefined
+      for(const h of w.heroes){
+        if(h.id===s.owner||h.dead||h.shield)continue
+        const t=contact(a,b,i<oldCount?pointAt(h,from):h.p,i<oldCount?pointAt(h,to):h.p,radius+R)
+        if(t<time){time=t;victim=h}
+      }
+      for(const crate of w.crates){
+        if(crate.wait||Math.abs(crate.x-a.x)>26+radius+CRATE_RADIUS||
+          Math.abs(crate.y-a.y)>26+radius+CRATE_RADIUS)continue
+        const t=contact(a,b,crate,crate,radius+CRATE_RADIUS)
+        if(t<time){time=t;victim=crate}
+      }
+      if(victim){
+        impact(s,{x:a.x+(b.x-a.x)*time,y:a.y+(b.y-a.y)*time},victim)
+        continue flight
+      }
+      if(part.wall)w.effects.push({kind:'wall',id:s.owner,p:b})
+    }
+    const last=parts[parts.length-1]
+    const next=finishStep(s,last)
+    if(!next.length)impact(s,last.b)
+    if(next.length===2)w.effects.push({kind:'split',id:s.owner,p:last.b})
+    keep.push(...next)
+  }
+  w.shots=keep
+  const credit=(hits:Map<number,number>)=>[...hits].sort(([a,x],[b,y])=>y-x||a-b)[0][0]
+  for(const [box,hits] of impactsOnCrates){
+    const id=credit(hits)
+    box.hp=Math.max(0,box.hp-[...hits.values()].reduce((a,b)=>a+b,0))
+    w.effects.push({kind:box.hp?'chip':'open',id,p:{x:box.x,y:box.y}})
+    if(!box.hp){
+      w.heroes[id].score+=CRATE_VALUE
+      box.wait=REFILL;box.loot=true
+    }
+  }
+  for(const [h,hits] of damage){
+    const amount=[...hits.values()].reduce((a,b)=>a+b,0)
+    h.hp=Math.max(0,h.hp-amount)
+    h.flash=6
+    h.hurt=HZ*2
+    w.effects.push({kind:'hit',id:h.id,p:h.p,amount,source:hits.has(0)?0:credit(hits)})
+    if(!h.hp){
+      h.dead=w.range?32:108
+      h.killer=credit(hits)
+      const killer=w.heroes[h.killer]
+      killer.kills++
+      if(w.mode==='free')killer.score+=KILL_VALUE
+      w.queue=w.queue.filter(e=>e.owner!==h.id)
+      w.effects.push({kind:'burst',id:h.id,p:h.p,source:killer.id})
+    }
+  }
+}
+
+export function step(w:World,inputs:Record<number,Input>){
+  if(w.mode==='round'&&w.tick>=ROUND)return
+  w.tick++
+  w.effects=[]
+  w.heroes.sort((a,b)=>a.id-b.id)
+  const oldCount=w.shots.length
+  if(w.mode==='round'){
+    const t=w.tick/HZ
+    w.zone={x:42+258*Math.sin(t*.165),y:-12+166*Math.sin(t*.29)}
+  }
+  if(w.mode==='free'){
+    const time=w.tick/(HZ*105)
+    w.zone={x:42+1150*Math.sin(time*2*Math.PI),y:-12+650*Math.sin(time*4*Math.PI)}
+  }
+  const ready=w.queue.filter(e=>e.due<=w.tick)
+  w.queue=w.queue.filter(e=>e.due>w.tick)
+  const plans=new Map<Hero,ReturnType<typeof plan>>()
+  for(const h of w.heroes){
+    const i=inputs[h.id]??idle
+    h.prev=h.p
+    h.error=''
+    if(h.dead){
+      if(!--h.dead)respawn(w,h)
+      h.held=!!i.dash
+      continue
+    }
+    h.shield=Math.max(0,h.shield-1)
+    h.hurt=Math.max(0,h.hurt-1)
+    h.flash=Math.max(0,h.flash-1)
+    h.energy=Math.min(100,Math.round((h.energy+(w.range?1:REGEN))*100)/100)
+    h.cool=Math.max(0,h.cool-1)
+    h.dashCool=Math.max(0,h.dashCool-1)
+    const reserved=[...w.queue,...ready].filter(e=>e.owner===h.id)
+    const active=w.shots.reduce((n,b)=>n+(b.owner===h.id?slots(b):0),0)+
+      reserved.reduce((n,e)=>n+e.packets.reduce((m,b)=>m+slots(b),0),0)
+    plans.set(h,plan({p:h.p,energy:h.energy,cool:h.cool,dashCool:h.dashCool,held:h.held,
+      active,pending:w.queue.filter(e=>e.owner===h.id).length},h.kit,i))
+    if(validInput(i)){h.held=i.dash;h.aim=i.aim}
+  }
+  for(const [h,out] of plans){
+    h.p=out.p;h.energy=out.energy;h.cool=out.cool;h.dashCool=out.dashCool;h.error=out.error
+    if(out.dashed)w.effects.push({kind:'dash',id:h.id,p:h.prev,end:h.p})
+    for(const e of ready)if(e.owner===h.id)launch(w,h,e)
+    for(const wave of out.waves){
+      h.shield=0
+      if(wave.delay)w.queue.push({...wave,owner:h.id,due:w.tick+wave.delay})
+      else launch(w,h,wave)
+    }
+  }
+  impacts(w,oldCount)
+  if(w.range)return
+  for(const g of w.gems){
+    if(g.wait){g.wait--;continue}
+    const h=collector(w,g,R+10,o=>o.energy<99)
+    if(h){
+      const amount=Math.ceil(Math.min(25,100-h.energy))
+      h.energy=Math.min(100,h.energy+25);g.wait=600
+      w.effects.push({kind:'pickup',id:h.id,p:g,amount})
+    }
+  }
+  if(w.mode==='free')updateSupplies(w)
+  const inside=w.heroes.filter(h=>!h.dead&&!h.shield&&distance(h.p,w.zone)<=ZONE)
+  w.control=inside.length===1?inside[0].id:inside.length?-2:-1
+  if(inside.length===1){
+    const h=inside[0]
+    h.zoneTicks++
+    if(w.mode==='round'||h.zoneTicks%6===0)h.score++
+  }
+}

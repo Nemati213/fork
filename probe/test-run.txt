@@ -1,0 +1,13 @@
+OK JS equals saved IR
+OK Python equals JS and saved IR
+OK default, editor, author give the same actions
+OK all 468 combinations keep exact requested power
+OK D, dash, diagonal and atomic rejection of excess
+OK 20 short writes charged as one displacement
+OK shot cannot mint energy, ignore limits or shoot without input
+OK forbidden effects rejected before execution
+OK quota failures leave input intact and next module still runs
+OK repeatable 300-step input stream, all emissions accounted for
+10 groups passed, v26.15.0
+D + fire {"dx":1,"dy":0,"moveAccepted":true,"energy":320,"active":3,"cool":6,"bullets":[{"offset":-16,"power":12},{"offset":0,"power":12},{"offset":16,"power":12}],"reason":"ok","ops":85}
+Shift+D + fire {"dx":20,"dy":0,"moveAccepted":true,"energy":120,"active":0,"cool":0,"bullets":[],"reason":"energy","ops":85}

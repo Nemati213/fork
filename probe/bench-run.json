@@ -1,0 +1,33 @@
+{
+  "runtime": "v26.15.0",
+  "platform": "win32",
+  "players": 32,
+  "samples": 3000,
+  "warmup": 500,
+  "series": [
+    {
+      "profile": "move",
+      "p50_ms": 0.0148,
+      "p95_ms": 0.0247,
+      "p99_ms": 0.0677,
+      "max_ms": 0.5221,
+      "total": 56000000
+    },
+    {
+      "profile": "move + 3",
+      "p50_ms": 0.0454,
+      "p95_ms": 0.0809,
+      "p99_ms": 0.1398,
+      "max_ms": 0.257,
+      "total": 36176000
+    },
+    {
+      "profile": "move + 9",
+      "p50_ms": 0.0864,
+      "p95_ms": 0.1262,
+      "p99_ms": 0.2006,
+      "max_ms": 0.5213,
+      "total": 36848000
+    }
+  ]
+}
