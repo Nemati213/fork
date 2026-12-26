@@ -10,6 +10,7 @@ import { along, docks, DOCK_RADIUS, distance } from './map.ts'
 import { CRATE_VALUE, KILL_VALUE } from './arena.ts'
 import { Online, hostAddress } from './online.ts'
 import type { Loadout } from './room.ts'
+import { Recap } from './recap.ts'
 import { resize, record, draw, aim, labCursor, colors, names, mouse, resetCamera } from './view.ts'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
@@ -25,6 +26,11 @@ let current=kits[0]
 const sessions:{free:World,round:World,code?:World}={free:create(current),round:create(current,'round')}
 let match=sessions.free,world=match
 let programName='',cancelHeld=false
+const recap=new Recap()
+function weaponOf(id:number){
+  const player=online?.remote?.players.find(p=>online!.remote!.swap(p.id)===id)
+  return player?.title??match.heroes.find(h=>h.id===id)?.kit.name??''
+}
 // While online is set, match is the latest frame of the host's battle.
 let online:Online|undefined
 const botNames=[...names]
@@ -352,7 +358,7 @@ function hud(now:number){
   el('dash').classList.toggle('pressed',me.dashCool>SKILL_COOLDOWN-6)
   el('dash').classList.toggle('empty',me.energy<skill)
   el('hint').hidden=started||world.range
-  text('feedback',me.dead?names[me.killer]+' уничтожил вас · Возрождение через '+Math.ceil(me.dead/HZ)+' с'+(code?' · Tab — изменить код':''):now<expires?notice:'')
+  text('feedback',me.dead?names[me.killer]+' уничтожил вас · Возрождение через '+Math.ceil(me.dead/HZ)+' с'+(code?' · Tab — изменить код':'')+(recap.text?'\n'+recap.text:''):now<expires?notice:'')
   if(world.range)return
   const order=ranking(world)
   const visible=order.slice(0,innerWidth<=765||innerHeight<=570?3:5)
@@ -412,6 +418,7 @@ async function route(){
 window.onhashchange=route
 void route()
 function rewards(now:number){
+  if(!world.range)recap.feed(world,id=>names[id],weaponOf)
   if(world.mode==='free')for(const e of world.effects){
     if(e.kind==='burst'&&e.source===0){
       reward='Уничтожен '+names[e.id]+'  +'+KILL_VALUE;rewardUntil=now+1250

@@ -12,7 +12,7 @@ export const ROUND=90*HZ, ZONE=154
 export const REGEN=.95
 export type Mode='free'|'round'|'range'
 type Event=Wave & {owner:number,due:number}
-export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'shot'|'pickup'|'wall'|'open'|'repair'|'chip'|'block',id:number,p:Point,end?:Point,amount?:number,source?:number,aim?:number}
+export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'shot'|'pickup'|'wall'|'open'|'repair'|'chip'|'block',id:number,p:Point,end?:Point,amount?:number,source?:number,aim?:number,parts?:[number,number][]}
 export type Hero={
   id:number,p:Point,prev:Point,aim:number,kit:Kit,hp:number,energy:number,
   cool:number,dashCool:number,held:boolean,score:number,kills:number,
@@ -160,7 +160,7 @@ function impacts(w:World,oldCount:number){
     h.hp=Math.max(0,h.hp-amount)
     h.flash=6
     h.hurt=HZ*2
-    w.effects.push({kind:'hit',id:h.id,p:h.p,amount,source:hits.has(0)?0:credit(hits)})
+    w.effects.push({kind:'hit',id:h.id,p:h.p,amount,source:hits.has(0)?0:credit(hits),parts:[...hits]})
     if(!h.hp){
       h.dead=w.range?32:108
       h.killer=credit(hits)

@@ -92,7 +92,8 @@ export class Remote{
     // The fastest packet shows the server clock best. Forget it slowly.
     this.clock=Math.max(this.clock-.05,snap.t*MS-now)
     for(const effect of snap.effects)if(effect.id!==this.me||!predicted.includes(effect.kind))
-      this.due.push({t:snap.t,effect:{...effect,id:swap(effect.id),...(effect.source===undefined?{}:{source:swap(effect.source)})}})
+      this.due.push({t:snap.t,effect:{...effect,id:swap(effect.id),...(effect.source===undefined?{}:{source:swap(effect.source)}),
+        ...(effect.parts?{parts:effect.parts.map(([id,n])=>[swap(id),n] as [number,number])}:{})}})
   }
   effects(now:number){
     const time=(now+this.clock)/MS-DELAY
