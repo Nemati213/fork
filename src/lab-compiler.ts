@@ -1,5 +1,5 @@
-import {parse,type Node,type Expression} from 'acorn'
-import {checkOp,limits,MAX_OPS,type Program,type Trigger} from './lab.ts'
+import {parse,type Node,type Expression,type Statement} from 'acorn'
+import {checkOp,limits,MAX_OPS,type Program,type Trigger,type Guard} from './lab.ts'
 
 export const starter=`let rocket
 
@@ -30,6 +30,43 @@ on.press("LMB", () => {
     energy: 35
   })
   shot.split(pellets, 60)
+})`],
+  ['Мина',`let mine
+
+on.press("LMB", () => {
+  mine = projectile.create({
+    speed: 300, energy: 45
+  })
+})
+
+on.tick(p => {
+  if (p.age >= 850) {
+    p.stop()
+    if (p.near(105)) p.burst()
+  }
+})`],
+  ['Самонаведение',`let missile
+
+on.press("LMB", () => {
+  missile = projectile.create({
+    speed: 210, energy: 50
+  })
+})
+
+on.tick(p => {
+  p.turnToward(p.nearest(185), 240)
+})`],
+  ['Залп по таймеру',`let shell
+const delay = 700
+
+on.press("LMB", () => {
+  shell = projectile.create({
+    speed: 270, energy: 42
+  })
+})
+
+on.tick(p => {
+  if (p.age >= delay) p.split(7, 75)
 })`]
 ]
 
@@ -70,8 +107,9 @@ export function compile(source:string):Program{
     if(e.type==='Identifier'&&constants.has(e.name))return constants.get(e.name)!
     return fail(e,'Укажите число или числовую константу')
   }
-  function action(event:Trigger,e:Expression):Program['ops'][number]{
+  function action(event:Trigger,e:Expression,param?:string):Program['ops'][number]{
     if(e.type==='AssignmentExpression'&&e.operator==='='&&e.left.type==='Identifier'){
+      if(param)return fail(e,'В on.tick нельзя создавать снаряды')
       const handle=e.left.name
       if(!handles.has(handle))return fail(e,'Сначала объявите let '+handle)
       const {object,method,args}=call(e.right)
@@ -92,12 +130,47 @@ export function compile(source:string):Program{
       return {event,line:line(e),op:'create',handle,speed:values.get('speed')!,energy:values.get('energy')!}
     }
     const {object:handle,method,args}=call(e)
-    if(!handles.has(handle))return fail(e,'Вызовите метод у объявленного снаряда')
-    if(method==='turnToward'&&args.length===2&&member(args[0]).join('.')==='input.cursor')
-      return {event,line:line(e),op:'turn',handle,rate:number(args[1])}
+    if(param?handle!==param:!handles.has(handle))
+      return fail(e,param?'Вызовите метод у '+param:'Вызовите метод у объявленного снаряда')
+    if(method==='turnToward'&&args.length===2){
+      const turn={event,line:line(e),op:'turn' as const,handle,rate:number(args[1])}
+      if(member(args[0]).join('.')==='input.cursor')return turn
+      const target=call(args[0])
+      if(target.object===handle&&target.method==='nearest'&&target.args.length===1)
+        return {...turn,nearest:number(target.args[0])}
+      return fail(e,'Цель — input.cursor или '+handle+'.nearest(радиус)')
+    }
+    if((method==='stop'||method==='burst')&&!args.length)return {event,line:line(e),op:method,handle}
     if(method==='split'&&args.length===2)
       return {event,line:line(e),op:'split',handle,count:number(args[0]),spread:number(args[1])}
-    return fail(e,'Доступны turnToward(input.cursor, скорость) и split(число, угол)')
+    return fail(e,'Доступны turnToward, split, stop и burst. Проверьте аргументы.')
+  }
+  function emit(e:Expression,event:Trigger,param?:string,guard:Guard={}){
+    if(ops.length>=MAX_OPS)return fail(e,'Максимум '+MAX_OPS+' команд')
+    const op={...action(event,e,param),...guard},issue=checkOp(op)
+    if(issue)return fail(e,issue)
+    ops.push(op)
+  }
+  function statements(body:Statement[],event:Trigger,param?:string,guard:Guard={}){
+    for(const stmt of body){
+      if(stmt.type==='EmptyStatement')continue
+      if(stmt.type==='ExpressionStatement'){emit(stmt.expression,event,param,guard);continue}
+      if(!param||stmt.type!=='IfStatement'||stmt.alternate)
+        return fail(stmt,'Используйте команды API. Условия if без else доступны в on.tick')
+      const {test,consequent}=stmt
+      const next={...guard}
+      if(test.type==='BinaryExpression'&&test.operator==='>='&&test.left.type!=='PrivateIdentifier'&&
+        member(test.left).join('.')===param+'.age'&&guard.after===undefined&&guard.near===undefined){
+        next.after=number(test.right)
+      }else if(test.type==='CallExpression'&&guard.near===undefined){
+        const {object,method,args}=call(test)
+        if(object!==param||method!=='near'||args.length!==1)return fail(test,'Ожидается '+param+'.near(радиус)')
+        next.near=number(args[0])
+      }else return fail(test,'Доступны '+param+'.age >= миллисекунды и '+param+'.near(радиус)')
+      const children=consequent.type==='BlockStatement'?consequent.body:[consequent]
+      if(next.near!==undefined&&children.length!==1)return fail(consequent,'Для проверки near укажите одно действие')
+      statements(children,event,param,next)
+    }
   }
   for(const node of tree.body){
     if(node.type==='EmptyStatement')continue
@@ -113,22 +186,25 @@ export function compile(source:string):Program{
     }
     if(node.type!=='ExpressionStatement')return fail(node,'Объявите переменную или обработчик on')
     const {object,method,args}=call(node.expression)
-    if(object!=='on'||!['press','hold','release'].includes(method))
-      return fail(node,'Доступны on.press, on.hold и on.release')
-    const [key,fn]=args
-    if(args.length!==2||key.type!=='Literal'||key.value!=='LMB'||fn.type!=='ArrowFunctionExpression'||fn.async||fn.params.length)
+    if(object!=='on'||!['press','hold','release','tick'].includes(method))
+      return fail(node,'Доступны on.press, on.hold, on.release и on.tick')
+    const tick=method==='tick',fn=args[tick?0:1]
+    if(fn?.type!=='ArrowFunctionExpression'||fn.async)return fail(node,'Ожидается стрелочная функция')
+    let param:string|undefined
+    if(tick){
+      const p=fn.params[0]
+      if(args.length!==1||fn.params.length!==1||p.type!=='Identifier'||p.name.length>32||
+        ['input','on','projectile'].includes(p.name)||constants.has(p.name))
+        return fail(node,'Формат обработчика — on.tick(p => { … })')
+      param=p.name
+    }else if(args.length!==2||args[0].type!=='Literal'||args[0].value!=='LMB'||fn.params.length){
       return fail(node,'Формат обработчика — on.'+method+'("LMB", () => { … })')
-    const body=fn.body.type==='BlockStatement'?fn.body.body.filter(s=>s.type!=='EmptyStatement').map(s=>
-      s.type==='ExpressionStatement'?s.expression:fail(s,'Внутри события разрешены только команды API')):[fn.body]
-    for(const e of body){
-      if(ops.length>=MAX_OPS)return fail(e,'Максимум '+MAX_OPS+' команд')
-      const op=action(method as Trigger,e),issue=checkOp(op)
-      if(issue)return fail(e,issue)
-      ops.push(op)
     }
+    if(fn.body.type==='BlockStatement')statements(fn.body.body,method as Trigger,param)
+    else emit(fn.body,method as Trigger,param)
   }
   if(!ops.some(op=>op.op==='create'))throw new LabError(1,'Добавьте создание снаряда через projectile.create')
-  for(const op of ops)if(!ops.some(c=>c.op==='create'&&c.handle===op.handle))
+  for(const op of ops)if(op.event!=='tick'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
     throw new LabError(op.line,'Нет создания снаряда '+op.handle)
-  return {version:1,ops}
+  return {version:2,ops}
 }

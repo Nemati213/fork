@@ -124,3 +124,97 @@ test('limits are enforced again on the simulation side, including queued reserva
   assert.equal(other.shots.length,1)
   assert.equal(other.shots[0].power,40)
 })
+
+const sample=name=>samples.find(([label])=>label===name)[1]
+const mine=sample('Мина'),guided=sample('Самонаведение'),timer=sample('Залп по таймеру')
+
+test('each parent has an independent clock, and fragments cannot run tick again',()=>{
+  const w=setup(timer)
+  for(let i=0;i<42;i++)frame(w,i===0||i===12)
+  assert.equal(w.shots.length,2)
+  assert.equal(w.shots[0].handle,undefined)
+  frame(w,false)
+  assert.equal(w.shots.length,8)
+  assert.equal(w.shots.filter(s=>s.born!==undefined).length,1)
+  assert.equal(w.shots.reduce((sum,s)=>sum+s.power,0),84)
+  for(let i=0;i<12;i++)frame(w,false)
+  assert.equal(w.shots.length,14)
+  assert.ok(w.shots.every(s=>s.power===6&&s.born===undefined))
+  assert.equal(w.lab.error,'')
+})
+
+test('a stopped mine pays once for braking and detects a moving bot after release',()=>{
+  const w=setup(mine)
+  for(let i=0;i<51;i++)frame(w,i===0,undefined,.72)
+  const p=w.shots[0].p
+  assert.equal(w.shots[0].power,45)
+  for(let i=0;i<16;i++){
+    step(w,{})
+    assert.deepEqual(w.shots[0].p,p)
+    assert.equal(w.shots[0].power,i===15?42:43)
+    assert.equal(w.shots[0].sensor.radius,105)
+  }
+  while(w.shots.length&&w.tick<241)step(w,{})
+  assert.ok(w.effects.some(e=>e.kind==='blast'))
+  assert.equal(w.heroes[2].hp,67)
+  assert.equal(w.heroes[0].hp,100)
+  assert.equal(w.lab.error,'')
+})
+
+test('sensor ignores hidden, protected, dead and distant targets, then steers to the visible one',()=>{
+  const w=setup(guided.replace('185','320'))
+  const [me,hidden,bot,far]=w.heroes
+  me.p={x:60,y:-220}
+  hidden.p={x:256,y:-220}
+  bot.dead=100
+  far.p={x:60,y:200}
+  frame(w,true)
+  assert.equal(w.shots[0].sensor.target,undefined)
+  assert.equal(w.shots[0].aim,0)
+  far.p={x:60,y:0}
+  far.shield=2
+  frame(w,false)
+  assert.equal(w.shots[0].sensor.target,undefined)
+  step(w,{})
+  assert.deepEqual(w.shots[0].sensor.target,far.p)
+  assert.ok(Math.abs(w.shots[0].aim-4*Math.PI/180)<1e-8)
+})
+
+test('unsupported conditions, writes, sensor ranges and tick creation fail at compilation',()=>{
+  for(const s of [
+    mine.replace('>= 850','< 100'),mine.replace('850','4000'),
+    mine.replace('p.stop()','p.hp = 0'),mine.replace('p.stop()','mine.stop()'),
+    mine.replace('105','0'),mine.replace('p.stop()','mine = projectile.create({speed:100,energy:1})'),
+    mine.replace('p.burst()','p.burst(); else p.stop()'),
+    guided.replace('185','321'),guided.replace('p.nearest','missile.nearest')
+  ])assert.throws(()=>compile(s),e=>e instanceof LabError&&e.line>=9)
+})
+
+test('a failed tick rolls back scanning and braking but other shots still act',()=>{
+  const w=setup(`let a,b
+on.press("LMB", () => {
+  a = projectile.create({speed:100,energy:2})
+  b = projectile.create({speed:100,energy:12})
+})
+on.tick(p => {
+  p.stop()
+  if(p.near(100)) p.burst()
+})`)
+  frame(w)
+  assert.match(w.lab.error,/Строка 8.*сенсор/)
+  assert.equal(w.shots[0].power,2)
+  assert.ok(w.shots[0].p.x>w.heroes[0].p.x)
+  assert.equal(w.shots[1].power,10)
+  assert.equal(w.shots[1].speed,0)
+})
+
+test('autonomous programs replay identically with reordered heroes',()=>{
+  for(const source of [mine,guided,timer]){
+    const a=setup(source),b=setup(source)
+    for(let i=0;i<360;i++){
+      b.heroes.reverse()
+      for(const w of [a,b])frame(w,i%75===0,undefined,i%3*.36)
+      assert.deepEqual(a,b)
+    }
+  }
+})

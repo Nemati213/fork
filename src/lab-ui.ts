@@ -20,8 +20,10 @@ function complete(ctx:CompletionContext){
   const token=ctx.matchBefore(/[\w.]+/)
   if(!token&&!ctx.explicit)return null
   const names=Array.from(ctx.state.doc.toString().matchAll(/\blet\s+(\w+)/g),m=>m[1])
-  const entries=['on.press','on.hold','on.release','projectile.create','input.cursor','speed','energy',
-    ...names.flatMap(n=>[n+'.turnToward',n+'.split'])]
+  const params=Array.from(ctx.state.doc.toString().matchAll(/on\.tick\s*\(\s*\(?\s*(\w+)/g),m=>m[1])
+  const entries=['on.press','on.hold','on.release','on.tick','projectile.create','input.cursor','speed','energy',
+    ...params.flatMap(p=>[p+'.age',p+'.near']),
+    ...new Set([...names,...params].flatMap(n=>['turnToward','split','stop','nearest','burst'].map(key=>n+'.'+key)))]
   return {from:token?.from??ctx.pos,options:entries.map(label=>({label,type:label.includes('.')?'method':'property'}))}
 }
 const syntax=HighlightStyle.define([
@@ -34,7 +36,7 @@ const syntax=HighlightStyle.define([
 export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab-compiler.ts')){
   const {compile,LabError,samples,starter}=compiler
   let working=starter,previous='',program=compile(starter),world=createLab(program)
-  let acc=0,down=false,queued=false,damage=0,message='',until=0
+  let acc=0,down=false,queued=false,damage=0,message='',until=0,slow=false
   let compileError='',status='Код применён. Зажмите ЛКМ на поле.'
   const keys=new Set<string>()
   const select=el('labSample') as HTMLSelectElement
@@ -83,6 +85,9 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     const hold=program.ops.some(op=>op.event==='hold')
     text('labGesture',hold?'Зажмите и ведите к цели':'Выстрел')
     if(!hold)status='Код применён. Нажмите ЛКМ на поле.'
+    if(program.ops.some(op=>op.op==='stop')&&program.ops.some(op=>op.near!==undefined))text('labGesture','Поставьте мину на пути бота')
+    else if(program.ops.some(op=>op.op==='turn'&&op.nearest!==undefined))text('labGesture','Стреляйте чуть в сторону от цели')
+    else if(program.ops.some(op=>op.after!==undefined))text('labGesture','Запустите снаряд с таймером')
     refresh()
   }
   function help(show:boolean){
@@ -115,6 +120,13 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   }
   select.onchange=()=>{setSource(samples[Number(select.value)][1]);select.blur()}
   el('labApply').onclick=apply
+  el('labSlow').onclick=()=>{
+    slow=!slow
+    el('labSlow').setAttribute('aria-pressed',String(slow))
+    text('labSpeed',slow?'0,25×':'1×')
+    el('labSlow').title=slow?'Вернуть обычную скорость':'Замедлить время в 4 раза'
+    field.focus({preventScroll:true})
+  }
   el('labReset').onclick=()=>{reset();field.focus({preventScroll:true})}
   el('labHelp').onclick=()=>help(!!el('labDocs').hidden)
   el('labUndo').onclick=()=>{
@@ -146,6 +158,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     }
   }
   function frame(dt:number,now:number){
+    if(slow)dt/=4
     acc+=dt*HZ
     const key=(name:string)=>Number(keys.has('Key'+name))
     const lab=world.lab!

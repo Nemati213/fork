@@ -368,7 +368,33 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     if(!visible(s.p,65))continue
     const r=s.radius??BULLET,prev=s.prev??s.p
     const head={x:prev.x+(s.p.x-prev.x)*fraction,y:prev.y+(s.p.y-prev.y)*fraction}
-    if(s.handle){
+    if(s.sensor){
+      const {target,radius}=s.sensor
+      const tone=target?'#e2553e':'#057fc5'
+      c.save()
+      c.setLineDash([6,7])
+      circle(head.x,head.y,radius,tone+'0c',tone+'99',2)
+      if(target){
+        path([head.x,head.y,target.x,target.y],'',tone,2)
+        c.setLineDash([])
+        circle(target.x,target.y,36,'',tone,2)
+      }
+      c.restore()
+    }
+    if(s.born!==undefined&&!s.speed){
+      c.save();c.translate(head.x,head.y)
+      for(let j=0;j<4;j++){
+        c.rotate(Math.PI/2)
+        rect(-3,6,6,10,2,'#4391ed',ink,2)
+      }
+      circle(0,0,11,ink,'white',2)
+      circle(0,0,6,'#ffb330')
+      circle(0,0,3+Math.sin(10*t),'white')
+      c.restore()
+      label(String(s.power),head.x,head.y-21,15,dark[0])
+      continue
+    }
+    if(s.born!==undefined){
       c.save();c.translate(head.x,head.y);c.rotate(s.aim)
       const flame=31+4*Math.sin(t*56)
       path([-9,-6,-flame,0,-9,6],'#ffb024','#ff8327',2)

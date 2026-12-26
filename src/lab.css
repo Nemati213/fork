@@ -8,7 +8,9 @@
 .labLive:before,#labStatus:before{content:'';display:inline-block;width:8px;height:8px;border-radius:50%;background:#12c29c;margin-right:8px}
 #lab button{gap:7px;justify-content:center;white-space:nowrap;font-size:15px;font-weight:900}
 #lab button svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;width:19px;height:19px}
-#labReset{margin-left:auto;background:white}
+#labSlow{margin-left:auto;color:#2764ae;min-width:84px;font-variant-numeric:tabular-nums}
+#labSlow[aria-pressed=true]{background:#196ddd;color:white}
+#labReset{background:white}
 #labReset:hover{background:#edf5ff}
 #labExit{color:#1663c3}
 #labPlay{min-width:0;position:relative;overflow:hidden}
@@ -91,4 +93,10 @@
   .labGuide,.labLive,#labApply kbd{display:none}
   .labMeter{zoom:.7}
   #lab button{padding:5px 8px}
+}
+@media(max-width:480px){
+  #labSlow{min-width:58px}
+  #lab .labTop button svg{display:none}
+  .labTop .brand{gap:4px;font-size:20px}
+  .labTop img{width:24px}
 }
