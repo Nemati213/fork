@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FORK Класс · Задачи</title>
+  <link rel="icon" href="/mark.svg">
+</head>
+<body>
+  <main id="join" hidden>
+    <a class="brand" href="/"><img src="/mark.svg" alt="">FORK <span>Класс</span></a>
+    <form id="joinForm" class="tile">
+      <h1>Вход в группу</h1>
+      <label>Код группы <input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="6 знаков от учителя" required></label>
+      <label>Как тебя зовут <input id="nick" autocomplete="off" maxlength="24" placeholder="Имя или ник" required></label>
+      <label id="keyRow" hidden>Личный ключ <input id="key" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8">
+        <small>Это имя уже занято. Если это ты, введи свой ключ. Он есть в меню с твоим именем на прошлом устройстве, или спроси учителя.</small></label>
+      <p id="joinError" class="wrong" role="alert"></p>
+      <button class="primary">Войти</button>
+    </form>
+  </main>
+  <main id="play" hidden>
+    <header>
+      <a class="brand" href="/"><img src="/mark.svg" alt=""><b>FORK</b> <span>Класс</span></a>
+      <nav id="tasks" aria-label="Задачи"></nav>
+      <button id="board" class="quiet">Рейтинг</button>
+      <button id="who"></button>
+    </header>
+    <section id="labPlay">
+      <canvas id="field" tabindex="-1" aria-label="Сцена боя"></canvas>
+      <canvas id="mini" hidden></canvas>
+      <div id="goals" class="tile"></div>
+      <div id="notice" role="status"></div>
+      <div id="controls" class="tile">
+        <div id="scenes" role="group" aria-label="Сцены проверки"></div>
+        <button id="hand" title="Управляй сам: мышь, ЛКМ, Space, WASD" aria-pressed="false">Играть самому</button>
+        <button id="slow" aria-pressed="false" title="Замедлить в 4 раза">1×</button>
+      </div>
+    </section>
+    <section id="work">
+      <div id="story">
+        <p id="topic"></p>
+        <h1 id="title"></h1>
+        <p id="text"></p>
+        <details id="hint"><summary>Подсказка</summary><p></p></details>
+      </div>
+      <div id="tools">
+        <button id="docs" aria-expanded="false" aria-controls="reference">Справочник</button>
+        <button id="reset">Начать с заготовки</button>
+      </div>
+      <div id="desk"><div id="editor"></div><dl id="reference" hidden></dl></div>
+      <div id="console">
+        <p id="status" role="status"></p>
+        <div class="actions">
+          <button id="run">Запустить <kbd>Ctrl+Enter</kbd></button>
+          <button id="submit" class="primary">Сдать решение</button>
+          <button id="next" class="sunny" hidden>Следующая задача</button>
+        </div>
+      </div>
+    </section>
+  </main>
+  <dialog id="dialog"><button class="shut" aria-label="Закрыть">×</button><h2></h2><div></div></dialog>
+  <script type="module" src="/src/class/play.ts"></script>
+</body>
+</html>
