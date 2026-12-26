@@ -22,11 +22,18 @@
 .labMeter b{margin-left:auto;font-variant-numeric:tabular-nums}
 .labTrack{background:#e8eef6;height:9px;margin-top:8px;border-radius:6px;overflow:hidden}
 #labFill{height:100%;width:100%;background:#ffbf26;box-shadow:inset 0 -2px #e89e245c;border-radius:6px}
+#labDefense{font-size:13px;margin-top:8px;color:#146aa4}
+#labBot{position:absolute;right:20px;top:20px;font-size:14px}
+#labBot i{background:#a6b6cd;width:31px;height:18px;border-radius:12px;padding:3px}
+#labBot i:before{content:'';display:block;width:12px;height:12px;border-radius:50%;background:white}
+#labBot[aria-pressed=true]{color:#7240bf;border-color:#c6a9ec}
+#labBot[aria-pressed=true] i{background:#9157ec}
+#labBot[aria-pressed=true] i:before{margin-left:auto}
 .labGuide,#labMessage{left:50%;transform:translateX(-50%);white-space:nowrap;font-size:14px}
 .labGuide{padding:12px 17px;gap:14px;bottom:20px;border-radius:14px}
 .labGuide div+div{border-left:1px solid #dbe5f0;padding-left:14px}
 .labGuide kbd{margin-right:4px}
-#labMessage:not(:empty){top:24px;padding:9px 16px;border-radius:14px;background:#223a5af2;color:white}
+#labMessage:not(:empty){top:24px;padding:9px 16px;border-radius:14px;background:#223a5af2;color:white;max-width:90%;white-space:normal;width:max-content;text-align:center}
 .labCode{min-width:0;min-height:0;display:grid;grid-template-rows:62px minmax(0,1fr) auto;background:#121d30;color:#e3edff;--line:#2b3a51;--raised:#24344e}
 .labTools{padding:0 19px;gap:10px;border-bottom:1px solid var(--line);background:#19263c}
 .labJS{border-radius:5px;background:#ffda50;color:#192033;font:900 14px/26px Arial;width:24px;height:24px;text-align:right;padding-right:2px}
@@ -65,7 +72,7 @@
 @media(max-width:1120px){
   .labGuide{flex-wrap:wrap;width:max-content;max-width:95%;justify-content:center;gap:8px}
   .labGuide #labRelease{border:none;padding:0}
-  #labMessage:not(:empty){top:100px}
+  #labMessage:not(:empty){top:auto;bottom:94px}
 }
 @media(max-width:850px) and (min-height:521px),(max-width:520px){
   #lab{grid-template-columns:100%;grid-template-rows:52px 40dvh minmax(0,1fr)}
@@ -73,6 +80,7 @@
   .labGuide{bottom:5px;padding:4px 8px;gap:6px;white-space:normal;font-size:12px}
   .labGuide div+div{padding-left:0;border:none}
   .labMeter{zoom:.74;top:10px;left:10px}
+  #labBot{zoom:.8;top:10px;right:10px}
   #labMessage:not(:empty){top:auto;bottom:43px;font-size:12px}
   .labTop{padding:0 8px;gap:2px}
   .labTop .brand{font-size:22px}

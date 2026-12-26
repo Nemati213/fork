@@ -4,6 +4,7 @@ import {camps, supplies, crystals, collector, spawnNear, updateSupplies, type Su
   CRATE_RADIUS, REFILL, KILL_VALUE, CRATE_VALUE} from './arena.ts'
 import {spawn, pathOf, finishStep, BULLET, type Shot} from './flight.ts'
 import {labStarts,runLab,type LabState,type Program} from './lab.ts'
+import {resolveFields} from './lab-fields.ts'
 export {BULLET, SHOT_SPEED, SHOT_LIFE, type Shot} from './flight.ts'
 export { bots } from './bots.ts'
 
@@ -11,7 +12,7 @@ export const ROUND=90*HZ, ZONE=154
 export const REGEN=.95
 export type Mode='free'|'round'|'range'
 type Event=Wave & {owner:number,due:number}
-export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'shot'|'pickup'|'wall'|'open'|'repair'|'chip',id:number,p:Point,end?:Point,amount?:number,source?:number,aim?:number}
+export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'shot'|'pickup'|'wall'|'open'|'repair'|'chip'|'block',id:number,p:Point,end?:Point,amount?:number,source?:number,aim?:number}
 export type Hero={
   id:number,p:Point,prev:Point,aim:number,kit:Kit,hp:number,energy:number,
   cool:number,dashCool:number,held:boolean,score:number,kills:number,
@@ -34,10 +35,11 @@ export function create(kit=kits[0],mode:Mode='free'):World{
   return {mode,range,heroes,tick:0,shots:[],queue:[],zone:{x:42,y:-12},effects:[],
     gems:range?[]:crystals(),crates:mode==='free'?supplies():[],control:-1}
 }
-export function createLab(program:Program){
+export function createLab(program:Program,armed=false){
   const w=create(kits[0],'range')
   w.heroes=labStarts.map((p,id)=>hero(id,{...p},{...kits[0],count:1},id?Math.PI:0))
-  w.lab={program,down:false,spent:0,notice:'',error:''}
+  w.heroes[2].kit={...kits[0],count:1,speed:10,power:14,radius:7}
+  w.lab={program,down:false,spent:0,notice:'',error:'',armed,blocked:0}
   return w
 }
 export const ranking=(w:World)=>[...w.heroes].sort((a,b)=>b.score-a.score||b.kills-a.kills||a.id-b.id)
@@ -74,6 +76,7 @@ function pointAt(h:Hero,t:number){
   return {x:h.prev.x+t*(h.p.x-h.prev.x),y:h.prev.y+t*(h.p.y-h.prev.y)}
 }
 function impacts(w:World,oldCount:number){
+  const reflected=w.lab&&resolveFields(w,w.lab,oldCount)
   const keep:Shot[]=[]
   const damage=new Map<Hero,Map<number,number>>()
   const impactsOnCrates=new Map<Supply,Map<number,number>>()
@@ -100,8 +103,9 @@ function impacts(w:World,oldCount:number){
     targets.forEach((v,j)=>hurt(v,s.owner,Math.floor(s.power/n)+Number(j<s.power%n)))
   }
   flight: for(const [i,s] of w.shots.entries()){
+    if(reflected&&!s.power)continue
     const radius=s.radius??BULLET
-    const parts=pathOf(s)
+    const parts=pathOf(s,reflected?.get(s))
     for(const part of parts){
       const {a,b,from,to}=part
       let time=part.wall?1:Infinity,victim:Target|undefined
@@ -177,7 +181,8 @@ export function step(w:World,inputs:Record<number,Input>){
   for(const h of w.heroes){
     let i=inputs[h.id]??idle
     if(w.lab){
-      if(h.id===2)i={...idle,x:.48*Math.cos(w.tick*.016),aim:angle(h.p,w.heroes[0].p)}
+      if(h.id===2)i={...idle,x:.48*Math.cos(w.tick*.016),aim:angle(h.p,w.heroes[0].p),
+        fire:w.lab.armed&&!w.heroes[0].dead&&w.tick%90===30}
       else i={...i,fire:false,dash:false}
     }
     h.prev=h.p
@@ -212,7 +217,7 @@ export function step(w:World,inputs:Record<number,Input>){
     }
   }
   const player=inputs[0]??idle
-  const remaining=w.lab&&validInput(player)?runLab(w,w.lab,player):undefined
+  const remaining=w.lab&&validInput(player)?runLab(w,w.lab,player,oldCount):undefined
   impacts(w,remaining??oldCount)
   if(w.range)return
   for(const g of w.gems){

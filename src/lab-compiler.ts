@@ -67,6 +67,54 @@ on.press("LMB", () => {
 
 on.tick(p => {
   if (p.age >= delay) p.split(7, 75)
+})`],
+  ['Дрон-стрелок',`let drone
+
+on.press("LMB", () => {
+  drone = projectile.create({
+    speed: 250, energy: 75
+  })
+})
+
+on.tick(p => {
+  if (p.age >= 500) {
+    p.stop()
+    p.turnToward(p.nearest(280), 300)
+    p.shoot(8, 700)
+  }
+})`],
+  ['Перехватчик',`let guard
+
+on.press("LMB", () => {
+  guard = projectile.create({
+    speed: 180, energy: 48
+  })
+  guard.field(45, "absorb")
+})
+
+on.tick(p => {
+  p.turnToward(p.incoming(320), 540)
+})`],
+  ['Зеркальный щит',`let shield
+
+on.press("LMB", () => {
+  shield = projectile.create({
+    speed: 80, energy: 60
+  })
+  shield.stop()
+  shield.field(90, "reflect")
+})`],
+  ['Защитный барьер',`let barrier
+
+on.press("LMB", () => {
+  barrier = projectile.create({
+    speed: 240, energy: 55
+  })
+  barrier.field(75, "absorb")
+})
+
+on.release("LMB", () => {
+  barrier.stop()
 })`]
 ]
 
@@ -136,14 +184,21 @@ export function compile(source:string):Program{
       const turn={event,line:line(e),op:'turn' as const,handle,rate:number(args[1])}
       if(member(args[0]).join('.')==='input.cursor')return turn
       const target=call(args[0])
-      if(target.object===handle&&target.method==='nearest'&&target.args.length===1)
-        return {...turn,nearest:number(target.args[0])}
-      return fail(e,'Цель — input.cursor или '+handle+'.nearest(радиус)')
+      if(target.object===handle&&['nearest','incoming'].includes(target.method)&&target.args.length===1)
+        return {...turn,nearest:number(target.args[0]),incoming:target.method==='incoming'}
+      return fail(e,'Цель — input.cursor, nearest(радиус) или incoming(радиус)')
+    }
+    if(method==='shoot'&&args.length===2)
+      return {event,line:line(e),op:'shoot',handle,power:number(args[0]),interval:number(args[1])}
+    if(method==='field'&&args.length===2){
+      const mode=args[1].type==='Literal'?args[1].value:null
+      if(mode!=='absorb'&&mode!=='reflect')return fail(args[1],'Режим поля — "absorb" или "reflect"')
+      return {event,line:line(e),op:'field',handle,size:number(args[0]),mode}
     }
     if((method==='stop'||method==='burst')&&!args.length)return {event,line:line(e),op:method,handle}
     if(method==='split'&&args.length===2)
       return {event,line:line(e),op:'split',handle,count:number(args[0]),spread:number(args[1])}
-    return fail(e,'Доступны turnToward, split, stop и burst. Проверьте аргументы.')
+    return fail(e,'Доступны turnToward, split, stop, burst, field и shoot. Проверьте аргументы.')
   }
   function emit(e:Expression,event:Trigger,param?:string,guard:Guard={}){
     if(ops.length>=MAX_OPS)return fail(e,'Максимум '+MAX_OPS+' команд')
@@ -206,5 +261,5 @@ export function compile(source:string):Program{
   if(!ops.some(op=>op.op==='create'))throw new LabError(1,'Добавьте создание снаряда через projectile.create')
   for(const op of ops)if(op.event!=='tick'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
     throw new LabError(op.line,'Нет создания снаряда '+op.handle)
-  return {version:2,ops}
+  return {version:3,ops}
 }

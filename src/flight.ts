@@ -5,7 +5,8 @@ export {SHOT_LIFE}
 export const SHOT_SPEED=18, BULLET=8
 export type Shot=Packet & {
   owner:number,p:Point,life:number,prev?:Point,handle?:string,turned?:number,
-  born?:number,scans?:number,sensor?:{radius:number,target?:Point}
+  born?:number,scans?:number,sensor?:{radius:number,target?:Point},nextShot?:number,
+  field?:{radius:number,mode:'absorb'|'reflect',line:number}
 }
 export function satellite(p:Point,side:number,tick:number){
   return travel(p,tick*.045+side*Math.PI,64,10)
@@ -16,10 +17,11 @@ export function spawn(packet:Packet,p:Point,owner:number,tick:number):Shot{
   return {...packet,p:origin,owner,life:SHOT_LIFE}
 }
 export type Segment={a:Point,b:Point,from:number,to:number,wall:boolean}
-export function pathOf(s:Shot):Segment[]{
+export function pathOf(s:Shot,from=0):Segment[]{
+  if(from===1)return [{a:s.p,b:s.p,from,to:1,wall:false}]
   const parts:Segment[]=[]
   const speed=s.speed??SHOT_SPEED,radius=s.radius??BULLET
-  let a=s.p,from=0
+  let a=s.p
   s.aim+=s.turn||0
   // Each reflection uses the remaining fraction of this tick. A tiny inset
   // avoids a second zero-time contact with the same face.

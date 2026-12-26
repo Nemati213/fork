@@ -7,18 +7,20 @@ export type Trigger='press'|'hold'|'release'|'tick'
 export type Guard={after?:number,near?:number}
 type Instruction={event:Trigger,line:number,handle:string} & Guard & (
   {op:'create',speed:number,energy:number} |
-  {op:'turn',rate:number,nearest?:number} |
+  {op:'turn',rate:number,nearest?:number,incoming?:boolean} |
+  {op:'field',size:number,mode:'absorb'|'reflect'} |
+  {op:'shoot',power:number,interval:number} |
   {op:'stop'|'burst'} |
   {op:'split',count:number,spread:number}
 )
-export type Program={version:2,ops:Instruction[]}
+export type Program={version:3,ops:Instruction[]}
 export type LabState={
-  program:Program,down:boolean,spent:number,notice:string,error:string
+  program:Program,down:boolean,spent:number,notice:string,error:string,armed:boolean,blocked:number
 }
 export const labStarts=[{x:-145,y:40},{x:205,y:40},{x:50,y:212},{x:23,y:-110}]
 export const MAX_OPS=16
 export const limits={speed:[80,900],energy:[1,100],rate:[0,720],count:[2,MAX_SHOTS],spread:[0,360],
-  after:[0,Math.floor((4*HZ-1)*1000/HZ)],radius:[1,320]} as const
+  after:[0,Math.floor((4*HZ-1)*1000/HZ)],radius:[1,320],size:[16,110],power:[1,40],interval:[150,4000]} as const
 const rad=Math.PI/180
 
 export function checkOp(op:Instruction){
@@ -35,6 +37,8 @@ export function checkOp(op:Instruction){
   switch(op.op){
     case 'create':return check('speed',op.speed)||check('energy',op.energy)
     case 'turn':return check('rate',op.rate)||(op.nearest===undefined?'':check('radius',op.nearest))
+    case 'field':return check('size',op.size)||(['absorb','reflect'].includes(op.mode)?'':'Выберите absorb или reflect')
+    case 'shoot':return check('power',op.power)||check('interval',op.interval)
     case 'stop':case 'burst':return ''
     case 'split':return check('count',op.count)||check('spread',op.spread)
     default:return 'Неизвестная операция'
@@ -43,7 +47,7 @@ export function checkOp(op:Instruction){
 
 // Only visible enemy positions enter the targeting calculation. Heroes are sorted
 // by ID in step(), so equal distances always resolve to the same target.
-function scan(w:World,s:Shot,radius:number){
+function scan(w:World,s:Shot,radius:number,incoming=false){
   if(!s.scans){
     if(s.power<=1)return false
     s.power--
@@ -51,25 +55,28 @@ function scan(w:World,s:Shot,radius:number){
   }
   s.scans--
   let target:Point|undefined,best=radius
-  for(const h of w.heroes){
-    if(h.id===s.owner||h.dead||h.shield)continue
-    const d=distance(s.p,h.p)
-    if(d>best||(target&&d===best)||obstruction(s.p,h.p,0)!==Infinity)continue
+  function consider(p:Point){
+    const d=distance(s.p,p)
+    if(d>best||(target&&d===best)||obstruction(s.p,p,0)!==Infinity)return
     best=d
-    target={...h.p}
+    target={...p}
+  }
+  if(incoming){
+    for(const b of w.shots)if(b.owner!==s.owner)consider(b.p)
+  }else{
+    for(const h of w.heroes)if(h.id!==s.owner&&!h.dead&&!h.shield)consider(h.p)
   }
   s.sensor={radius,target}
   return true
 }
 
-export function runLab(w:World,lab:LabState,input:Input){
+export function runLab(w:World,lab:LabState,input:Input,oldCount:number){
   const me=w.heroes[0],{program}=lab
   const event=input.fire?(lab.down?'hold':'press'):lab.down?'release':null
   lab.down=input.fire
   if(me.dead)return
   if(event==='press'){lab.spent=0;lab.error='';lab.notice=''}
-  if(program.version!==2||program.ops.length>MAX_OPS){lab.error='Строка 1 · Недопустимая программа';return}
-  let oldCount=w.shots.length
+  if(program.version!==3||program.ops.length>MAX_OPS){lab.error='Строка 1 · Недопустимая программа';return}
   for(const shot of w.shots)if(shot.born!==undefined)delete shot.sensor
   const active=program.ops.filter(op=>op.event===event)
   if(active.length)oldCount=commit(w,lab,input,active,oldCount)??oldCount
@@ -120,7 +127,28 @@ function commit(w:World,lab:LabState,input:Input,active:Instruction[],oldCount:n
         if(!scan(w,s,op.near))return fail(line,'Не хватает энергии на сенсор')
         if(!s.sensor?.target)continue
       }
-      if(op.op==='stop'){
+      if(op.op==='field'){
+        if(s.field){
+          if(s.field.radius!==op.size||s.field.mode!==op.mode)return fail(line,'У снаряда уже есть другое поле')
+          continue
+        }
+        const cost=Math.ceil(op.size/20)
+        if(s.power<=cost)return fail(line,'Для поля нужно минимум '+(cost+1)+' энергии')
+        s.field={radius:op.size,mode:op.mode,line}
+        s.power-=cost
+        notice=op.mode==='reflect'?'Отражение включено':'Поглощение включено'
+      }else if(op.op==='shoot'){
+        if(w.tick<(s.nextShot??0))continue
+        if(used>=MAX_SHOTS)return fail(line,'Лимит '+MAX_SHOTS+' снарядов')
+        if(s.power<=op.power)return fail(line,'Для выстрела нужно минимум '+(op.power+1)+' энергии объекта')
+        s.power-=op.power
+        s.nextShot=w.tick+Math.ceil(op.interval*HZ/1000)
+        used++
+        shots.push(spawn({aim:s.aim,power:op.power,speed:12,radius:5,turn:0,bounces:0,
+          split:false,blast:false},s.p,s.owner,w.tick))
+        effects.push({kind:'shot',id:s.owner,p:s.p,aim:s.aim})
+        notice='Выстрел объекта · −'+op.power+' энергии'
+      }else if(op.op==='stop'){
         if(!s.speed)continue
         const cost=Math.ceil(s.speed*HZ/300)
         if(s.power<=cost)return fail(line,'Не хватает энергии на торможение')
@@ -140,7 +168,7 @@ function commit(w:World,lab:LabState,input:Input,active:Instruction[],oldCount:n
       }else if(op.op==='turn'){
         let cursor=input.cursor
         if(op.nearest!==undefined){
-          if(!scan(w,s,op.nearest))return fail(line,'Не хватает энергии на сенсор')
+          if(!scan(w,s,op.nearest,op.incoming))return fail(line,'Не хватает энергии на сенсор')
           cursor=s.sensor?.target
           if(!cursor)continue
         }

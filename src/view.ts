@@ -222,7 +222,7 @@ function robot(h:Hero,w:World,t:number,p:Point){
     for(const n of [0,1])drawDrone(c,satellite(pending?.anchor??p,n,w.tick),pending?.packets[n]?.aim??a,colors[i])
   }
   c.save();c.translate(x,y)
-  const name=w.lab&&i===2?'Бот':w.range&&i?'Мишень':names[i]
+  const name=w.lab&&i===2?(w.lab.armed?'Стрелок':'Бот'):w.range&&i?'Мишень':names[i]
   const above=target?-42:-57
   label(name,0,above,18,i?ink:'#1765db')
   if(!i)path([-8,above-25,8,above-25,0,above-16],colors[i],'white',2)
@@ -258,6 +258,9 @@ function particles(dt:number){
       const r=BLAST*Math.min(1,Math.sqrt(f*3))
       circle(e.p.x,e.p.y,r,'#ffb32655','#fb8b24',5)
       circle(e.p.x,e.p.y,r*.7,'#ffdc6144','white',3)
+    }else if(e.kind==='block'){
+      circle(e.p.x,e.p.y,9+35*f,'#42dfff55','#147aed',4)
+      circle(e.p.x,e.p.y,6+27*f,'#ffffffaa','white',3)
     }else if(e.kind==='shot'){
       circle(e.p.x,e.p.y,23+f*10,'',col,4)
     }else{
@@ -365,7 +368,7 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     circle(e.anchor.x,e.anchor.y,7,colors[e.owner],'white',2)
   }
   for(const s of w.shots){
-    if(!visible(s.p,65))continue
+    if(!visible(s.p,s.field?.radius??65))continue
     const r=s.radius??BULLET,prev=s.prev??s.p
     const head={x:prev.x+(s.p.x-prev.x)*fraction,y:prev.y+(s.p.y-prev.y)*fraction}
     if(s.sensor){
@@ -380,6 +383,31 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
         circle(target.x,target.y,36,'',tone,2)
       }
       c.restore()
+    }
+    if(s.field){
+      const {x,y}=head,{radius,mode}=s.field
+      const color=mode==='reflect'?'#2677f0':'#079e97'
+      circle(x,y,radius,color+'1c','#ffffffd9',6)
+      circle(x,y,radius,'',color,3)
+      c.save();c.translate(x,y);c.rotate(t*.7)
+      c.setLineDash([6,8])
+      circle(0,0,radius-6,'',color+'b0',2)
+      c.setLineDash([])
+      for(let j=0;j<6;j++){
+        c.rotate(Math.PI/3)
+        const tip=mode==='reflect'?radius+6:radius-6
+        path([-6,-radius,0,-tip,6,-radius],color,color,2)
+      }
+      c.restore()
+      circle(x,y,10,color,'white',2)
+      circle(x,y,4,'white')
+      label(String(s.power),x+radius*.71,y-radius*.71,17,color)
+      continue
+    }
+    if(s.nextShot!==undefined){
+      drawDrone(c,head,s.aim,colors[s.owner])
+      label(String(s.power),head.x,head.y-21,15,dark[s.owner])
+      continue
     }
     if(s.born!==undefined&&!s.speed){
       c.save();c.translate(head.x,head.y)

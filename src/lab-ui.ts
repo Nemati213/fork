@@ -23,7 +23,7 @@ function complete(ctx:CompletionContext){
   const params=Array.from(ctx.state.doc.toString().matchAll(/on\.tick\s*\(\s*\(?\s*(\w+)/g),m=>m[1])
   const entries=['on.press','on.hold','on.release','on.tick','projectile.create','input.cursor','speed','energy',
     ...params.flatMap(p=>[p+'.age',p+'.near']),
-    ...new Set([...names,...params].flatMap(n=>['turnToward','split','stop','nearest','burst'].map(key=>n+'.'+key)))]
+    ...new Set([...names,...params].flatMap(n=>['turnToward','split','stop','nearest','incoming','burst','shoot','field'].map(key=>n+'.'+key)))]
   return {from:token?.from??ctx.pos,options:entries.map(label=>({label,type:label.includes('.')?'method':'property'}))}
 }
 const syntax=HighlightStyle.define([
@@ -74,18 +74,29 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     keys.clear()
     down=queued=false
   }
-  function reset(){
+  function showBot(){
+    const armed=world.lab!.armed
+    el('labBot').setAttribute('aria-pressed',String(armed))
+    el('labBot').title=armed?'Остановить огонь бота':'Бот будет стрелять раз в 1,5 с'
+  }
+  function reset(armed=world.lab!.armed){
     release()
-    world=createLab(program)
+    world=createLab(program,armed)
+    showBot()
     damage=acc=until=0
     resetCamera(world.heroes[0].p)
     status='Код применён. Зажмите ЛКМ на поле.'
-    const splits=program.ops.some(op=>op.event==='release'&&op.op==='split')
-    el('labRelease').hidden=!splits
+    const onRelease=program.ops.find(op=>op.event==='release')
+    el('labRelease').hidden=!onRelease
+    text('labRelease',onRelease?.op==='stop'?'Отпустите для остановки':
+      onRelease?.op==='split'?'Отпустите для разделения':'Отпустите для действия')
     const hold=program.ops.some(op=>op.event==='hold')
     text('labGesture',hold?'Зажмите и ведите к цели':'Выстрел')
     if(!hold)status='Код применён. Нажмите ЛКМ на поле.'
-    if(program.ops.some(op=>op.op==='stop')&&program.ops.some(op=>op.near!==undefined))text('labGesture','Поставьте мину на пути бота')
+    if(program.ops.some(op=>op.op==='turn'&&op.incoming))text('labGesture','Запустите навстречу выстрелу')
+    else if(program.ops.some(op=>op.op==='field'))text('labGesture',onRelease?'Удерживайте для броска':'Разверните щит')
+    else if(program.ops.some(op=>op.op==='shoot'))text('labGesture','Отправьте дрона к мишеням')
+    else if(program.ops.some(op=>op.op==='stop')&&program.ops.some(op=>op.near!==undefined))text('labGesture','Поставьте мину на пути бота')
     else if(program.ops.some(op=>op.op==='turn'&&op.nearest!==undefined))text('labGesture','Стреляйте чуть в сторону от цели')
     else if(program.ops.some(op=>op.after!==undefined))text('labGesture','Запустите снаряд с таймером')
     refresh()
@@ -114,12 +125,18 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       return
     }
     compileError=''
+    const preset=source!==working&&samples.some(([,s])=>s===source)
     if(source!==working){previous=working;working=source}
-    reset()
+    reset(preset?program.ops.some(op=>op.op==='field'):world.lab!.armed)
     field.focus({preventScroll:true})
   }
   select.onchange=()=>{setSource(samples[Number(select.value)][1]);select.blur()}
   el('labApply').onclick=apply
+  el('labBot').onclick=()=>{
+    world.lab!.armed=!world.lab!.armed
+    showBot()
+    field.focus({preventScroll:true})
+  }
   el('labSlow').onclick=()=>{
     slow=!slow
     el('labSlow').setAttribute('aria-pressed',String(slow))
@@ -168,17 +185,17 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       queued=false
       record(world);hear(world)
       for(const effect of world.effects){
-        if(effect.kind==='hit')damage+=effect.amount??0
+        if(effect.kind==='hit'&&effect.source===0)damage+=effect.amount??0
       }
-      if(error!==lab.error||last!==lab.notice||world.effects.some(e=>e.kind==='shot'||e.kind==='split')){
+      if(error!==lab.error||last!==lab.notice||world.effects.some(e=>!e.id&&['shot','split','block'].includes(e.kind))){
         message=lab.error||lab.notice
         until=now+1700
         if(!lab.error)status=message||'Код применён'
         refresh()
       }
-      if(world.effects.some(e=>e.kind==='hit'||e.kind==='wall')&&!world.shots.length&&!lab.error&&
+      if(world.effects.some(e=>e.kind==='hit'&&e.source===0||e.kind==='wall'&&!e.id)&&!world.shots.length&&!lab.error&&
         !world.effects.some(e=>e.kind==='split')&&last.startsWith('Запуск')){
-        status=world.effects.some(e=>e.kind==='hit')?'Попадание · общий урон '+damage:'Снаряд попал в стену'
+        status=world.effects.some(e=>e.kind==='hit'&&e.source===0)?'Попадание · общий урон '+damage:'Снаряд попал в стену'
         refresh()
       }
       acc--
@@ -187,7 +204,9 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     text('labCharge',Math.floor(energy))
     el('labFill').style.width=energy+'%'
     text('labSpent',lab.spent)
-    text('labCount',world.shots.length)
+    text('labCount',world.shots.filter(s=>!s.owner).length)
+    text('labBlocked',lab.blocked)
+    el('labDefense').hidden=!lab.armed&&!lab.blocked
     text('labDamage',damage)
     text('labMessage',now<until?message:'')
     draw(world,dt,world.tick/HZ,true,null,acc)
