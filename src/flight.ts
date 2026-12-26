@@ -3,7 +3,7 @@ import {SHOT_LIFE,SPLIT_AT,type Packet} from './abilities.ts'
 
 export {SHOT_LIFE}
 export const SHOT_SPEED=18, BULLET=8
-export type Shot=Packet & {owner:number,p:Point,life:number,prev?:Point}
+export type Shot=Packet & {owner:number,p:Point,life:number,prev?:Point,handle?:string,turned?:number}
 export function satellite(p:Point,side:number,tick:number){
   return travel(p,tick*.045+side*Math.PI,64,10)
 }

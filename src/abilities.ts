@@ -2,7 +2,7 @@ import { along, angle, distance, travel, type Point } from './map.ts'
 
 export const HZ=60, MAX_SHOTS=36, MAX_EVENTS=3, BLAST=92
 export const SHOT_LIFE=44, SPLIT_AT=10, SKILL_COOLDOWN=66
-export type Input={x:number,y:number,aim:number,fire:boolean,dash:boolean}
+export type Input={x:number,y:number,aim:number,fire:boolean,dash:boolean,cursor?:Point}
 export const idle:Input={x:0,y:0,aim:0,fire:false,dash:false}
 export type Kit={
   name:string, spread:number, count:number, range:number,
@@ -79,7 +79,7 @@ export function bearing(k:Kit,j:number){
   if(k.layout==='row'||k.count===1)return 0
   return k.spread*(j/(k.count-1)-.5)
 }
-const divide=(power:number,n:number,i:number)=>Math.floor((i+1)*power/n)-Math.floor(i*power/n)
+export const divide=(power:number,n:number,i:number)=>Math.floor((i+1)*power/n)-Math.floor(i*power/n)
 export function volley(k:Kit,aim:number):Wave[]{
   const n=k.count*k.delays.length
   return k.delays.map((delay,w)=>({

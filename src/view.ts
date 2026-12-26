@@ -20,14 +20,17 @@ const measure=new ResizeObserver(entries=>{
   for(const {target} of entries)bounds.set(target as HTMLElement,target.getBoundingClientRect())
 })
 for(const panel of panels)measure.observe(panel)
-let width=0,height=0,zoom=1,ratio=1
+let width=0,height=0,zoom=1,ratio=1,labView=false
+const labOffset=147
 const camera={x:-130,y:66}
 export const mouse={x:0,y:0,moved:false}
 export function resize(){
-  width=innerWidth;height=innerHeight;ratio=Math.min(devicePixelRatio,1.5)
+  labView=canvas.parentElement?.id==='labPlay'
+  width=canvas.clientWidth;height=canvas.clientHeight;ratio=Math.min(devicePixelRatio,1.5)
   canvas.width=width*ratio;canvas.height=height*ratio
   zoom=Math.max(.55,Math.min(width/835,height/740,1.42))
-  if(!mouse.moved){mouse.x=width/2+228*zoom;mouse.y=height/2-106*zoom}
+  if(labView)zoom=Math.min(width/780,height/620,1.72)
+  if(!mouse.moved){mouse.x=width/2+(labView?203:228)*zoom;mouse.y=height/2-(labView?0:106)*zoom}
   for(const panel of panels)bounds.set(panel,panel.getBoundingClientRect())
 }
 function clearSight(w:World){
@@ -42,7 +45,10 @@ function clearSight(w:World){
   }
 }
 export function aim(){
-  return Math.atan2(mouse.y-height/2,mouse.x-width/2)
+  return Math.atan2(mouse.y-height/2,mouse.x-width/2+(labView?labOffset*zoom:0))
+}
+export function labCursor(){
+  return {x:camera.x+(mouse.x-width/2)/zoom,y:camera.y+(mouse.y-height/2)/zoom}
 }
 function paint(fill:string,stroke='',line=1){
   if(fill){c.fillStyle=fill;c.fill()}
@@ -199,17 +205,28 @@ function robot(h:Hero,w:World,t:number,p:Point){
   if(h.shield)circle(x,y,35,colors[i]+'30','white',3)
   const muzzle=effects.find(e=>e.kind==='shot'&&e.id===i&&e.age<.12&&distance(e.p,p)<40)
   const kick=muzzle?(1-muzzle.age/.12)**2:0
-  shell(c,h.kit,p,a,colors[i],dark[i],shine[i],kick,(t+i*1.25)%4<.1,h.flash>2)
+  const target=w.lab&&(i===1||i===3)
+  if(target){
+    circle(x,y+6,27,'#415b7f28')
+    circle(x,y,26,'white',dark[i],3)
+    circle(x,y,21,h.flash?'white':colors[i])
+    circle(x,y,14,'white')
+    circle(x,y,8,colors[i])
+    for(let j=0;j<4;j++){
+      const start=along(p,j*Math.PI/2,22),end=along(p,j*Math.PI/2,32)
+      path([start.x,start.y,end.x,end.y],'',dark[i],3)
+    }
+  }else shell(c,h.kit,p,a,colors[i],dark[i],shine[i],kick,(t+i*1.25)%4<.1,h.flash>2)
   const pending=w.queue.find(e=>e.owner===i&&e.packets[0]?.orbit!==undefined)
   if(pending||h.kit.action==='orbit'){
     for(const n of [0,1])drawDrone(c,satellite(pending?.anchor??p,n,w.tick),pending?.packets[n]?.aim??a,colors[i])
   }
   c.save();c.translate(x,y)
-  const name=w.range&&i?'Мишень':names[i]
-  const above=-57
+  const name=w.lab&&i===2?'Бот':w.range&&i?'Мишень':names[i]
+  const above=target?-42:-57
   label(name,0,above,18,i?ink:'#1765db')
   if(!i)path([-8,above-25,8,above-25,0,above-16],colors[i],'white',2)
-  const hy=50
+  const hy=target?40:50
   rect(-28,hy,56,8,4,ink,'white',1.8)
   rect(-26,hy+2,52*h.hp/100,4,2,i?colors[i]:'#3cde95')
   c.restore()
@@ -317,7 +334,8 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
   const me=w.heroes[0]
   // Keep the gun at screen center even through a dash or a dropped frame.
   Object.assign(camera,smooth(me,fraction))
-  clearSight(w)
+  if(w.lab)camera.x+=labOffset
+  else clearSight(w)
   const reticle=keyboardAim===null?mouse:along({x:width/2,y:height/2},keyboardAim,180*zoom)
   c.setTransform(ratio*zoom,0,0,ratio*zoom,ratio*width/2,ratio*height/2)
   c.translate(-camera.x,-camera.y)
@@ -332,11 +350,12 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
   walls.forEach((v,i)=>{
     if(v.x<camera.x+a+40&&v.y<camera.y+b+40&&v.x+v.w+40>camera.x-a&&v.y+v.h+40>camera.y-b)block(v,i)
   })
-  if(w.range&&!me.dead&&showCursor)rangeGuide(me)
+  if(w.range&&!w.lab&&!me.dead&&showCursor)rangeGuide(me)
   else if(!me.dead&&showCursor){
     const target={x:camera.x+(reticle.x-width/2)/zoom,y:camera.y+(reticle.y-height/2)/zoom}
-    for(let j=60;j<Math.min(distance(camera,target)-20,560);j+=15){
-      const p=along(camera,me.aim,j)
+    const origin=w.lab?me.p:camera
+    for(let j=60;j<Math.min(distance(origin,target)-20,560);j+=15){
+      const p=along(origin,me.aim,j)
       circle(p.x,p.y,2.5,'#388dffba')
     }
   }
@@ -349,6 +368,19 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     if(!visible(s.p,65))continue
     const r=s.radius??BULLET,prev=s.prev??s.p
     const head={x:prev.x+(s.p.x-prev.x)*fraction,y:prev.y+(s.p.y-prev.y)*fraction}
+    if(s.handle){
+      c.save();c.translate(head.x,head.y);c.rotate(s.aim)
+      const flame=31+4*Math.sin(t*56)
+      path([-9,-6,-flame,0,-9,6],'#ffb024','#ff8327',2)
+      path([-9,-4,-flame+8,0,-9,4],'#fff4be')
+      path([-5,-5,-16,-12,-12,0,-16,12,-5,5],'#2680fb',dark[0],2)
+      path([-10,-7,4,-7,15,0,4,7,-10,7],'white',ink,2.4)
+      path([4,-6,14,0,4,6],'#ff5366')
+      circle(-2,0,3.8,colors[0],dark[0],1.3)
+      c.restore()
+      label(String(s.power),head.x,head.y-19,15,dark[0])
+      continue
+    }
     const tail=along(head,s.aim+Math.PI,Math.min(42,distance(head,prev)+19))
     path([head.x,head.y,tail.x,tail.y],'',colors[s.owner]+'55',r)
     circle(head.x,head.y,r,colors[s.owner],dark[s.owner],2)
@@ -376,5 +408,5 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     for(let i=0;i<4;i++){c.rotate(Math.PI/2);path([0,8,0,15],'',ink,2.5)}
     circle(0,0,2.5,colors[0])
   }
-  minimap(w)
+  if(!w.lab)minimap(w)
 }

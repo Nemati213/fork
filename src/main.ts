@@ -16,6 +16,8 @@ const text=(id:string,v:string|number)=>{
 }
 const field=el<HTMLCanvasElement>('field'), panel=el<HTMLDialogElement>('panel')
 const board=document.querySelector<HTMLElement>('.board')!
+let lab:ReturnType<typeof import('./lab-ui.ts').laboratory>|undefined
+let inLab=false
 let current=kits[0]
 const sessions={free:create(current),round:create(current,'round')}
 let match=sessions.free,world=match
@@ -43,6 +45,7 @@ function press(code:string){
   controls.press(code)
 }
 function position(e:PointerEvent){
+  if(inLab){lab?.pointer(e);return}
   if(e.pointerType==='touch'&&e.target!==field)return
   mouse.x=e.clientX;mouse.y=e.clientY;mouse.moved=true
   controls.keyboardAim=null
@@ -50,13 +53,15 @@ function position(e:PointerEvent){
 }
 field.onpointermove=position
 field.onpointerdown=e=>{
+  if(inLab){lab?.pointer(e);return}
   if(e.button===0){
     e.preventDefault()
     field.setPointerCapture(e.pointerId)
     position(e);press('Mouse0')
   }
 }
-field.onlostpointercapture=()=>controls.release('Mouse0')
+function releaseMouse(){if(inLab)lab?.up();else controls.release('Mouse0')}
+field.onlostpointercapture=releaseMouse
 for(const [id,code] of [['shoot','ShootButton'],['dash','DashButton']]){
   const button=el(id)
   button.onpointerdown=e=>{
@@ -67,9 +72,10 @@ for(const [id,code] of [['shoot','ShootButton'],['dash','DashButton']]){
   }
   button.onlostpointercapture=()=>controls.release(code)
 }
-window.onpointerup=e=>{if(e.button===0)controls.release('Mouse0')}
-window.onpointercancel=()=>controls.release('Mouse0')
+window.onpointerup=e=>{if(e.button===0)releaseMouse()}
+window.onpointercancel=releaseMouse
 window.onkeydown=e=>{
+  if(inLab){if(!e.defaultPrevented)lab?.keydown(e);return}
   if(el<HTMLDialogElement>('saveDialog').open)return
   if(e.metaKey||e.altKey||e.ctrlKey)return
   if(e.code==='Escape'||e.code==='Tab'){
@@ -93,8 +99,9 @@ window.onkeydown=e=>{
     if(!e.repeat)press(e.code)
   }
 }
-window.onkeyup=e=>controls.release(e.code)
+window.onkeyup=e=>inLab?lab?.keyup(e.code):controls.release(e.code)
 window.onblur=()=>{
+  if(inLab){lab?.release();return}
   release()
   if((started||world.range)&&!panel.open)show('pause')
 }
@@ -232,10 +239,45 @@ function hud(now:number){
   }))
 }
 let last=performance.now(),acc=0,clock=1
+el('menuLab').onclick=el('openLab').onclick=()=>{location.hash='lab'}
+el('labExit').onclick=()=>{location.hash=''}
+async function route(){
+  const open=location.hash==='#lab'
+  if(open===inLab)return
+  if(open&&!lab){
+    const [{laboratory},compiler]=await Promise.all([import('./lab-ui.ts'),import('./lab-compiler.ts')])
+    if(location.hash!=='#lab'||inLab)return
+    lab=laboratory(field,compiler)
+  }
+  if(panel.open){if(mode==='builder')bench.close();panel.close()}
+  el<HTMLDialogElement>('saveDialog').close()
+  release();lab?.release()
+  inLab=open
+  document.title=open?'FORK Lab · JavaScript':'FORK · Арена'
+  el('arenaHud').hidden=open
+  el('lab').hidden=!open
+  if(open){
+    el('labPlay').prepend(field)
+    field.tabIndex=-1
+  }else{
+    document.body.prepend(field)
+    field.removeAttribute('tabindex')
+    resetCamera(world.heroes[0].p)
+    if(world.mode==='round'&&world.tick>=ROUND)show('end')
+  }
+  field.classList.remove('keyboard')
+  mouse.moved=false
+  resize()
+  if(open)lab!.open()
+  last=performance.now()
+}
+window.onhashchange=route
+void route()
 function frame(now:number){
   const dt=Math.max(0,Math.min(.15,(now-last)/1000))
   last=now
   requestAnimationFrame(frame)
+  if(inLab){lab!.frame(dt,now);return}
   if(panel.open&&mode==='builder')bench.tick(now)
   if(panel.open&&!redraw)return
   redraw=false

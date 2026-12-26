@@ -8,12 +8,14 @@
 </head>
 <body>
   <canvas id="field" aria-label="Арена FORK"></canvas>
+  <div id="arenaHud">
   <header>
     <div class="brand"><img src="/mark.svg" alt="">FORK</div>
     <button id="pause" class="tile" title="Пауза (Esc)" aria-label="Пауза"><svg viewBox="0 0 24 24"><rect x="5" y="4" width="5" height="16" rx="2"/><rect x="14" y="4" width="5" height="16" rx="2"/></svg></button>
     <button id="sound" class="tile" title="Выключить звук" aria-label="Звук" aria-pressed="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor"/><path class="on" d="M16 8q3 4 0 8m3-11q6 7 0 14"/><path class="off" d="m16 10 5 5m0-5-5 5"/></svg>
     </button>
+    <button id="openLab" class="tile" title="Открыть FORK Lab"><span>&lt;/&gt;</span> Lab</button>
   </header>
   <section class="mode tile">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/></svg>
@@ -111,6 +113,7 @@
       <button id="defaults">Сбросить клавиши</button>
       </details>
       <button id="configure">Мастерская</button>
+      <button id="menuLab">FORK Lab · JavaScript</button>
     </section>
     <button id="resume" class="primary">Продолжить</button>
   </dialog>
@@ -122,6 +125,58 @@
       <div class="actions"><button type="button" id="cancelSave">Отмена</button><button id="confirmSave" class="primary">Сохранить</button></div>
     </form>
   </dialog>
+  </div>
+  <main id="lab" hidden>
+    <div class="labTop">
+      <div class="brand"><img src="/mark.svg" alt="">FORK <em>Lab</em></div>
+      <span class="labLive">Полигон</span>
+      <button id="labReset" title="Вернуть мишени и восстановить энергию"><svg viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></svg>Заново</button>
+      <button id="labExit"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg>В арену <kbd>Esc</kbd></button>
+    </div>
+    <div id="labPlay">
+      <div class="labMeter tile">
+        <div><svg viewBox="0 0 24 24"><path d="M14 1 4 14h7l-1 9 10-14h-7z" fill="#ffbd18" stroke="#ec9e00" stroke-width="1.5" stroke-linejoin="round"/></svg>Энергия <b id="labCharge">100</b></div>
+        <div class="labTrack"><i id="labFill"></i></div>
+      </div>
+      <div id="labMessage" role="status"></div>
+      <div class="labGuide tile">
+        <div><kbd>WASD</kbd> Движение</div>
+        <div><kbd>ЛКМ</kbd> <span id="labGesture">Зажмите и ведите к цели</span></div>
+        <div id="labRelease">Отпустите для разделения</div>
+      </div>
+    </div>
+    <section class="labCode">
+      <div class="labTools">
+        <span class="labJS">JS</span>
+        <select id="labSample" aria-label="Примеры JavaScript"></select>
+        <button id="labHelp" aria-expanded="false" aria-controls="labDocs"><svg viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>API</button>
+      </div>
+      <div class="labWorkspace">
+        <div id="labEditor"></div>
+        <div id="labDocs" hidden>
+          <h3>JavaScript в Lab</h3>
+          <p>Объявите снаряд через <code>let rocket</code>. Для чисел можно использовать <code>const</code>. Редактор принимает только эти объявления и команды ниже.</p>
+          <code>on.press("LMB", () => { … })</code>
+          <p>Первый шаг нажатия. Замените press на hold для следующих шагов удержания или release для отпускания. В секунде 60 шагов.</p>
+          <code>rocket = projectile.create({ speed: 220, energy: 40 })</code>
+          <p>Скорость от 80 до 900 единиц/с. Из запаса героя уходит от 1 до 100 энергии. Это начальный урон снаряда. Он летит до 4 с. Запас героя растёт на 15 в секунду.</p>
+          <code>rocket.turnToward(input.cursor, 180)</code>
+          <p>Поворот к курсору от 0 до 720°/с. За каждые 30° суммарного поворота снаряд теряет 1 энергии.</p>
+          <code>rocket.split(8, 360)</code>
+          <p>Делит остаток между 2–36 осколками. Угол от 0 до 360°. Попробуйте <code>split(5, 60)</code> для узкого веера. После столкновения делить уже нечего.</p>
+          <p>Все числа целые. До 16 команд и 36 активных снарядов. Ctrl + Пробел открывает подсказки.</p>
+        </div>
+      </div>
+      <div class="labConsole">
+        <div class="labReadout"><span>Расход <b id="labSpent">0</b></span><span>В полёте <b id="labCount">0</b></span><span>Урон <b id="labDamage">0</b></span></div>
+        <div id="labStatus" role="status"></div>
+        <div class="labActions">
+          <button id="labUndo" title="Вернуть рабочий код"><svg viewBox="0 0 24 24"><path d="M9 4 3 10l6 6M4 10h10q7 0 7 9"/></svg>Откатить</button>
+          <button id="labApply" class="primary"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 4v16l13-8z"/></svg>Применить <kbd>Ctrl ↵</kbd></button>
+        </div>
+      </div>
+    </section>
+  </main>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

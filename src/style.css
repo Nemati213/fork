@@ -83,6 +83,10 @@ h2{font-size:26px;margin:0 0 18px;font-weight:1000}
 .primary{background:var(--blue);color:white}
 .primary:hover{background:#115ec4;color:white}
 #resume,#configure{width:100%;margin-top:12px}
+#openLab{display:flex;align-items:center;gap:7px;margin-left:-13px;border-radius:14px;height:43px;color:#186edc;padding:0 12px}
+#openLab span{font:bold 16px monospace}
+#menuLab{width:100%;margin-top:9px;color:#1769d7}
+@media(max-width:1100px){#openLab{position:absolute;top:56px;left:13px}}
 p{font-size:15px;color:#49607f;line-height:1.45;margin:12px 0 16px;white-space:pre-line}
 label{display:block;font-size:15px;margin-bottom:12px}
 output{float:right;color:#1969d3}
