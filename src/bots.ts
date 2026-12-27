@@ -48,7 +48,7 @@ const taken=(w:World,h:Hero,o:Hero)=>{
 }
 // In the free battle bots shoot slower and wider at anyone who has not won this many
 // fights yet. A 90 second round is too short for that, it would stay easy to the end.
-const LEARNING=3
+export const LEARNING=3
 
 function intent(w:World,h:Hero):Input{
   const {p,id}=h
@@ -87,8 +87,43 @@ function intent(w:World,h:Hero):Input{
   const input:Input={aim,x:Math.cos(walk)*pace,y:Math.sin(walk)*pace,dash:threat,fire}
   if(!rival)return input
 
-  const {program,down}=w.codes![id]
+  const {program,down,spaceDown}=w.codes![id]
   input.cursor=target??goal
+  const field=program.ops.find(op=>op.op==='field')
+  if(field){
+    // A stationary mirror needs an actual incoming round. A moving field
+    // can also lead an attack when the opponent holds fire.
+    const incoming=w.shots.find(s=>s.owner!==id&&s.speed&&
+      contact(s.p,along(s.p,s.aim,200),p,p,R+field.size/2)<1)
+    if(incoming)input.aim=angle(p,incoming.p)
+    input.dash=false
+    input.fire=!down&&h.energy>=actionCost(program,'LMB')&&
+      (incoming?clock%4===0:field.mode==='absorb'&&fire)
+    if(down&&program.ops.some(op=>op.event==='release')){
+      const barrier=w.shots.find(s=>s.owner===id&&s.handle)
+      input.fire=!!barrier&&w.tick-barrier.born!<24
+    }
+    return input
+  }
+  const jump=program.ops.find(op=>op.op==='jump')
+  if(jump){
+    // Keep the anchor until the dash recovers. A moving pearl only needs
+    // a short head start, or the return trip costs more than a full tank.
+    const key=jump.key,held=key==='Space'?spaceDown:down
+    const anchor=held&&w.shots.find(s=>s.owner===id&&s.handle===jump.handle)
+    const hold=!!anchor&&(anchor.speed?w.tick-anchor.born!<13:h.dashCool>1)
+    const ready=!h.dashCool&&h.energy>=75
+    if(key==='LMB'){
+      input.fire=held?hold:fire&&ready
+      input.dash=false
+    }else{
+      const raid=program.ops.some(op=>op.op==='dash')
+      input.dash=held?hold:ready&&(raid?fire&&gap<240:threat)
+      if(!raid&&input.dash)input.aim=walk
+      input.fire=fire&&(!input.dash||raid&&held)&&h.energy>=actionCost(program,'LMB')
+    }
+    return input
+  }
   // Guide the last launch until it can spread just in front of the target.
   if(down&&program.ops.some(op=>op.key==='LMB'&&op.event==='release')){
     const shot=w.shots.find(s=>s.owner===id&&s.handle&&s.originKey==='LMB')
@@ -96,9 +131,9 @@ function intent(w:World,h:Hero):Input{
     input.dash=false
   }else if(fire||threat){
     // Alternate a second attack with the first. Save a movement skill for dodging.
-    const dodge=program.ops.some(op=>op.key==='Space'&&op.op==='dash')
+    const dodge=program.ops.some(op=>op.key==='Space'&&op.op==='dash'&&op.event==='press')
     const skill=actionCost(program,'Space'),gun=actionCost(program,'LMB')
-    input.dash=skill>0&&h.energy>=skill&&(dodge?threat:fire&&(!gun||clock%(2*period)!==0))
+    input.dash=skill>0&&h.energy>=skill&&(dodge?threat:fire&&(gun?clock%(2*period)!==0:!h.dashCool&&gap<330))
     input.fire=fire&&!input.dash&&gun>0&&h.energy>=gun
   }
   return input

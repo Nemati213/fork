@@ -1,4 +1,5 @@
 import {parse,type Node,type Expression,type Statement} from 'acorn'
+import {choices} from './answers.ts'
 import {dashDirections} from './abilities.ts'
 import {checkOp,limits,MAX_OPS,VERSION,type Program,type Trigger,type Guard,type LabKey} from './lab.ts'
 
@@ -278,8 +279,10 @@ on.press("Space", () => {
 })`]
 ]
 
+export {answers,kind} from './answers.ts'
 export function rivals(){
-  return ['Мина','Узкий веер','Самонаведение','Дрон-стрелок','Заморозка'].map(name=>{
+  const first=['Мина','Узкий веер','Самонаведение','Дрон-стрелок','Заморозка']
+  return [...new Set([...first,...Object.values(choices).flat()])].map(name=>{
     const [,source]=samples.find(([label])=>label===name)!
     return {name,program:compile(source)}
   })
