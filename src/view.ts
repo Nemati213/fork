@@ -6,10 +6,20 @@ import {satellite,spawn,traceShot} from './flight.ts'
 import {shell,drawDrone} from './shell.ts'
 import type {dashPreview} from './lab.ts'
 
-export const colors=['#358aff','#ff5366','#a16aff','#ff9e32','#00ba96','#f057a2','#796aff','#14b7d4','#eb6c44','#90bc21','#e54748','#c250ee','#efa719']
+export const colors=['#358aff','#ff5366','#a16aff','#ff9e32','#00ba96','#f057a2','#796aff','#14b7d4','#eb6c44','#90bc21','#e54748','#c250ee','#efa719',
+  '#0083a8','#c02f75','#339843','#924bdb','#ff876f','#3471c4','#9d7421','#3fd1ba','#a94334','#7e91bb',
+  '#ee61e3','#007958','#d7bb00','#5362ab','#a96788','#51bce9','#6d812a','#fe347b','#776154']
 const dark=['#1859b4','#b4304c','#693cc0','#c86622','#078570','#ae2b6b','#4b36b6','#0687a3','#b43c28','#578c22','#a9233a','#7f2abe','#b86a0d']
 const shine=['#84d5ff','#ff9e9a','#d2adff','#ffe583','#79ffe3','#ffafe7','#bcafff','#96edff','#ffb491','#d9fb89','#ffa28f','#f3a5ff','#ffee8b']
-export const names=['Вы','Viper','Pixel','Bolt','Mint','Kira','Glitch','Echo','Ember','Kiwi','Rex','Nova','Volt']
+function tint(hex:string,target:number){
+  return hex.replace(/[\da-f]{2}/g,pair=>Math.round(parseInt(pair,16)*.65+target*.35).toString(16).padStart(2,'0'))
+}
+for(const color of colors.slice(dark.length)){
+  dark.push(tint(color,0))
+  shine.push(tint(color,255))
+}
+export const names=['Вы','Viper','Pixel','Bolt','Mint','Kira','Glitch','Echo','Ember','Kiwi','Rex','Nova','Volt',
+  'Tide','Rose','Moss','Iris','Coral','Cobalt','Bronze','Frost','Rust','Mist','Orchid','Pine','Spark','Dusk','Plum','Sky','Olive','Flare','Stone']
 const ink='#263853'
 const tau=Math.PI*2
 const canvas=document.querySelector('canvas')!
@@ -437,13 +447,13 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
       c.save();c.translate(head.x,head.y)
       for(let j=0;j<4;j++){
         c.rotate(Math.PI/2)
-        rect(-3,6,6,10,2,'#4391ed',ink,2)
+        rect(-3,6,6,10,2,colors[s.owner],ink,2)
       }
       circle(0,0,11,ink,'white',2)
       circle(0,0,6,'#ffb330')
       circle(0,0,3+Math.sin(10*t),'white')
       c.restore()
-      label(String(s.power),head.x,head.y-21,15,dark[0])
+      label(String(s.power),head.x,head.y-21,15,dark[s.owner])
       continue
     }
     if(s.born!==undefined){
@@ -451,12 +461,12 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
       const flame=31+4*Math.sin(t*56)
       path([-9,-6,-flame,0,-9,6],'#ffb024','#ff8327',2)
       path([-9,-4,-flame+8,0,-9,4],'#fff4be')
-      path([-5,-5,-16,-12,-12,0,-16,12,-5,5],'#2680fb',dark[0],2)
+      path([-5,-5,-16,-12,-12,0,-16,12,-5,5],colors[s.owner],dark[s.owner],2)
       path([-10,-7,4,-7,15,0,4,7,-10,7],'white',ink,2.4)
       path([4,-6,14,0,4,6],'#ff5366')
-      circle(-2,0,3.8,colors[0],dark[0],1.3)
+      circle(-2,0,3.8,colors[s.owner],dark[s.owner],1.3)
       c.restore()
-      label(String(s.power),head.x,head.y-19,15,dark[0])
+      label(String(s.power),head.x,head.y-19,15,dark[s.owner])
       continue
     }
     const tail=along(head,s.aim+Math.PI,Math.min(42,distance(head,prev)+19))
@@ -475,7 +485,7 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     if(distance(camera,w.zone)>limit){
       const p=along(camera,dir,limit)
       c.save();c.translate(p.x,p.y);c.rotate(dir)
-      path([14,0,-9,-12,-4,0,-9,12],'#08b899','white',3);c.restore()
+      path([14,0,-9,-12,-4,0,-9,12],w.control>=0?colors[w.control]:'#08b899','white',3);c.restore()
     }
   }
   c.setTransform(ratio,0,0,ratio,0,0)

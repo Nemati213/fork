@@ -1,6 +1,6 @@
 import {angle, along, distance, valid, obstruction, contact, R, type Point} from './map.ts'
 import {type Kit, type Input, type Wave, HZ, BLAST, slots, idle, kits, plan, validInput} from './abilities.ts'
-import {camps, supplies, crystals, collector, spawnNear, updateSupplies, type Supply,
+import {camps, DEFAULT_HEROES, supplies, crystals, collector, spawnNear, updateSupplies, type Supply,
   CRATE_RADIUS, REFILL, KILL_VALUE, CRATE_VALUE} from './arena.ts'
 import {spawn, pathOf, finishStep, BULLET, type Shot} from './flight.ts'
 import {labStarts,look,runLab,shove,type LabState,type Program} from './lab.ts'
@@ -30,10 +30,10 @@ function hero(id:number,p:Point,kit:Kit,aim:number):Hero{
     score:0,kills:0,dead:0,killer:-1,shield:0,flash:0,error:'',hurt:0,zoneTicks:0}
 }
 
-export function create(kit=kits[0],mode:Mode='free'):World{
+export function create(kit=kits[0],mode:Mode='free',size=DEFAULT_HEROES):World{
   const range=mode==='range'
   const heroes=range?[hero(0,{x:-148,y:40},kit,0),hero(1,{x:193,y:40},kits[0],Math.PI)]:
-    camps.slice(0,mode==='round'?4:camps.length).map((p,id)=>
+    camps.slice(0,mode==='round'?4:size).map((p,id)=>
       hero(id,{...p},id?kits[id%kits.length]:kit,id?angle(p,camps[0]):-.45))
   return {mode,range,heroes,tick:0,shots:[],queue:[],zone:{x:42,y:-12},effects:[],
     gems:range?[]:crystals(),crates:mode==='free'?supplies():[],control:-1}
@@ -121,9 +121,15 @@ function impacts(w:World,oldCount:number){
     for(const part of parts){
       const {a,b,from,to}=part
       let time=part.wall?1:Infinity,victim:Target|undefined
+      // Test swept bounds before interpolating both ends of a ricochet.
+      const reach=radius+R,left=Math.min(a.x,b.x)-reach,right=Math.max(a.x,b.x)+reach
+      const top=Math.min(a.y,b.y)-reach,bottom=Math.max(a.y,b.y)+reach
       for(const h of w.heroes){
         if(h.id===s.owner||h.dead||h.shield)continue
-        const t=contact(a,b,i<oldCount?pointAt(h,from):h.p,i<oldCount?pointAt(h,to):h.p,radius+R)
+        const {p,prev}=h
+        if(p.x<left&&prev.x<left||p.x>right&&prev.x>right||
+          p.y<top&&prev.y<top||p.y>bottom&&prev.y>bottom)continue
+        const t=contact(a,b,i<oldCount?pointAt(h,from):p,i<oldCount?pointAt(h,to):p,reach)
         if(t<time){time=t;victim=h}
       }
       for(const crate of w.crates){
@@ -190,6 +196,7 @@ export function step(w:World,inputs:Record<number,Input>){
   const ready=w.queue.filter(e=>e.due<=w.tick)
   w.queue=w.queue.filter(e=>e.due>w.tick)
   const plans=new Map<Hero,ReturnType<typeof plan>>()
+  const returning:Hero[]=[]
   for(const h of w.heroes){
     let i=inputs[h.id]??idle
     if(w.lab){
@@ -200,7 +207,9 @@ export function step(w:World,inputs:Record<number,Input>){
     h.prev=h.p
     h.error=''
     if(h.dead){
-      if(!--h.dead)respawn(w,h)
+      // In larger rooms choose a free spot after everyone else has moved or dashed.
+      if(h.dead===1&&w.heroes.length>DEFAULT_HEROES)returning.push(h)
+      else if(!--h.dead)respawn(w,h)
       h.held=!!i.dash
       continue
     }
@@ -235,6 +244,10 @@ export function step(w:World,inputs:Record<number,Input>){
     if(code&&validInput(player))remaining=runLab(w,code,h,player,remaining,seen)??remaining
   }
   if(seen)shove(w,seen)
+  for(const h of returning){
+    h.dead=0
+    respawn(w,h)
+  }
   impacts(w,remaining)
   if(w.range)return
   for(const g of w.gems){

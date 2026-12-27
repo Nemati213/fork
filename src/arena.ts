@@ -5,6 +5,7 @@ import type {World,Hero} from './world.ts'
 export const CRATE_HP=30, CRATE_RADIUS=26, REFILL=HZ*20
 export const KILL_VALUE=100, CRATE_VALUE=25
 export type Supply=Point & {hp:number,wait:number,loot:boolean}
+export const DEFAULT_HEROES=13
 export const camps:Point[]=[
   {x:-130,y:66},{x:177,y:-88},{x:-390,y:-90},{x:118,y:228},
   {x:-960,y:-532},{x:-1290,y:-960},{x:1070,y:-540},{x:1610,y:-975},
@@ -28,6 +29,8 @@ for(const sx of [-1,1])for(const sy of [-1,1]){
     if(valid(p,R+10))spawnSites.push(p)
   }
 }
+// Reuse the outer sites without changing the order of the respawn lottery.
+camps.push(...spawnSites.slice(DEFAULT_HEROES-4))
 
 export function supplies():Supply[]{
   return supplySites.map(p=>({...p,hp:CRATE_HP,wait:0,loot:false}))
@@ -53,6 +56,7 @@ export function spawnNear(w:World,h:Hero){
     const p=spawnSites[(i+h.id+w.tick)%spawnSites.length]
     let gap=Infinity
     for(const o of w.heroes)if(o!==h&&!o.dead)gap=Math.min(gap,distance(o.p,p))
+    if(w.heroes.length>DEFAULT_HEROES&&gap<2*R)continue
     const quality=Math.min(540,gap)-Math.abs(distance(h.p,p)-570)*.24
     if(quality>best){pick=p;best=quality}
   }

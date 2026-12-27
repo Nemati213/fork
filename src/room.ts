@@ -17,6 +17,19 @@ export type Snapshot={
   // Supplies change rarely. They are sent when they do and with the first snapshot.
   supplies?:Pick<World,'crates'|'gems'>,effects:Effect[]
 }
+// Only remote rounds use the short form. Prediction needs complete own rounds.
+type PackedShot=[number,number,number,number,number,number,number,number,number,boolean,Shot['field']?,number?,number?,Shot['push']?]
+export function packShot(s:ReturnType<Room['frame']>['shots'][number]):PackedShot{
+  const row:PackedShot=[s.owner,s.p.x,s.p.y,s.aim,s.speed,s.radius,s.power,s.life,s.bounces,s.blast]
+  if(s.field||s.born!==undefined||s.nextShot!==undefined)row.push(s.field,s.born,s.nextShot)
+  // Only a well uses the last place.
+  if(s.push)row[13]=s.push
+  return row
+}
+export type WireSnapshot=Omit<Snapshot,'shots'>&{
+  shots:(Partial<Shot>|PackedShot)[],stock?:{crates:[number,number,boolean][],gems:number[]}
+}
+
 type Seat={
   id:number,name:string,token:string,queue:Sent[],newest:number,ack:number,last:Input,
   online:boolean,left:number,loadout:Loadout,crowded:number,effects:Effect[],stocked:string,starved:number
@@ -54,15 +67,21 @@ export function cleanName(raw:unknown,fallback:string){
 }
 
 export class Room{
-  world:World={...create(),codes:{}}
+  world:World
+  capacity:number
   seats=new Map<number,Seat>()
   changed=true
+
+  constructor(size?:16|32){
+    this.world={...create(undefined,'free',size),codes:{}}
+    this.capacity=size??SEATS
+  }
 
   join(name:unknown,loadout:Loadout,token:string,returning?:unknown):Seat|undefined{
     let seat=typeof returning==='string'?[...this.seats.values()].find(s=>s.token===returning):undefined
     if(!seat){
       const id=this.world.heroes.map(h=>h.id).sort((a,b)=>a-b).find(id=>!this.seats.has(id))
-      if(id===undefined||this.seats.size>=SEATS)return
+      if(id===undefined||this.seats.size>=this.capacity)return
       seat={id,name:'',token,queue:[],newest:0,ack:0,last:idle,online:true,left:0,loadout,crowded:0,effects:[],stocked:'',starved:0}
       this.seats.set(id,seat)
       const h=this.hero(id)
@@ -139,7 +158,7 @@ export class Room{
     return rest
   }
   tick(){
-    const w=this.world,inputs=bots(w,true)
+    const w=this.world,inputs=bots(w,true,this.seats)
     for(const [id,code] of Object.entries(w.codes!)){
       const i=inputs[+id]
       if(code&&i)i.cursor=along(this.hero(+id).p,i.aim,300)
@@ -164,20 +183,25 @@ export class Room{
       return {id:h.id,name:seat?.name??'',kit:h.kit,title:load&&'title' in load?load.title:h.kit.name,human:!!seat?.online}
     }).sort((a,b)=>a.id-b.id)
   }
-  snapshot(seat:Seat):Snapshot{
+  // Build the public view once per broadcast, including the supply change key.
+  frame(){
+    const w=this.world,tenth=(n:number)=>Math.round(n*10)/10
+    const stock=w.crates.map(c=>[c.hp,!!c.wait,c.loot]).concat(w.gems.map(g=>[!!g.wait])).join()
+    const heroes=w.heroes.map(h=>[h.id,tenth(h.p.x),tenth(h.p.y),Math.round(h.aim*1000)/1000,h.hp,h.score,h.kills,h.dead,h.shield,h.flash])
+    const shots=w.shots.map(({owner,p,aim,speed,radius,power,life,bounces,blast,field,born,nextShot,push})=>({
+      owner,p:{x:tenth(p.x),y:tenth(p.y)},aim,speed,radius,power,life,bounces,blast,field,born,nextShot,push}))
+    return {stock,heroes,shots}
+  }
+  snapshot(seat:Seat,frame=this.frame()):Snapshot{
     const w=this.world,{id}=seat,{kit:_,...me}=this.hero(id),code=w.codes![id]
-    const tenth=(n:number)=>Math.round(n*10)/10
     const effects=seat.effects
     seat.effects=[]
-    // Countdowns of hidden supplies are not news, only their state is.
-    const stock=w.crates.map(c=>[c.hp,!!c.wait,c.loot]).concat(w.gems.map(g=>[!!g.wait])).join(),fresh=stock!==seat.stocked
+    const {stock,heroes,shots}=frame,fresh=stock!==seat.stocked
     seat.stocked=stock
     return {
       t:w.tick,ack:seat.ack,me,queue:w.queue.filter(e=>e.owner===id),own:w.shots.filter(s=>s.owner===id),effects,
       ...(code?{code:{down:code.down,spaceDown:code.spaceDown,error:code.error,notice:code.notice,blocked:code.blocked,spent:code.spent}}:{}),
-      others:w.heroes.filter(h=>h.id!==id).map(h=>[h.id,tenth(h.p.x),tenth(h.p.y),Math.round(h.aim*1000)/1000,h.hp,h.score,h.kills,h.dead,h.shield,h.flash]),
-      shots:w.shots.filter(s=>s.owner!==id).map(({owner,p,aim,speed,radius,power,life,bounces,blast,field,push,born,nextShot})=>({
-        owner,p:{x:tenth(p.x),y:tenth(p.y)},aim,speed,radius,power,life,bounces,blast,field,push,born,nextShot})),
+      others:heroes.filter(row=>row[0]!==id),shots:shots.filter(s=>s.owner!==id),
       zone:w.zone,control:w.control,...(fresh?{supplies:{crates:w.crates,gems:w.gems}}:{})
     }
   }

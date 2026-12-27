@@ -236,6 +236,7 @@ function hangUp(){
 function leaveNet(){
   hangUp()
   names.splice(0,names.length,...botNames)
+  rankingKey=''
   el('netStatus').hidden=true
   match=sessions.free
   switchTo(false)
@@ -323,6 +324,12 @@ el('applyKit').onclick=()=>{if(world.range)switchTo(false);closePanel()}
 el('try').onclick=()=>{switchTo(true);closePanel()}
 el('back').onclick=()=>{switchTo(false);closePanel()}
 
+const plural=new Intl.PluralRules('ru')
+function population(n:number,one:string,few:string,many:string){
+  const form=plural.select(n)
+  return n+' '+(form==='one'?one:form==='few'?few:many)
+}
+
 function hud(now:number){
   const me=world.heroes[0],code=world.codes?.[0]
   const free=world.mode==='free'
@@ -331,8 +338,9 @@ function hud(now:number){
   el('timer').hidden=world.mode!=='round'
   el('kills').hidden=!free
   text('fragCount',me.kills)
-  const people=online?.remote?.players.filter(p=>p.human).length??1,robots=13-people
-  text('population',free?people+(people===1?' игрок · ':people<5?' игрока · ':' игроков · ')+robots+(robots<5?' бота':' ботов'):'1 игрок · 3 бота')
+  const players=online?.remote?.players,people=players?.filter(p=>p.human).length??1
+  const robots=(players?.length??world.heroes.length)-people
+  text('population',population(people,'игрок','игрока','игроков')+' · '+population(robots,'бот','бота','ботов'))
   if(online){
     const bad=online.status!=='playing'||online.late
     el('netStatus').hidden=false
@@ -385,7 +393,9 @@ function hud(now:number){
     row.className='row'+(h.id?'':' me')
     const pos=document.createElement('em'),dot=document.createElement('i'),value=document.createElement('b')
     pos.textContent=String(order.indexOf(h)+1);dot.style.background=colors[h.id];value.textContent=points(h.score)
-    row.append(pos,dot,names[h.id],value)
+    const name=document.createElement('span')
+    name.textContent=names[h.id]
+    row.append(pos,dot,name,value)
     return row
   }))
 }
