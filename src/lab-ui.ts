@@ -128,7 +128,14 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       range.oninput=()=>{
         const p=paramsOf(current()).find(q=>q.name===name)
         if(!p)return
-        const clean=current()===working
+        const clean=current()===working,next=current().slice(0,p.from)+range.value+current().slice(p.to)
+        // A longer number can push a program over the size limit.
+        const issue=clean&&problem(next)
+        if(issue){
+          range.value=out.textContent!
+          status=issue;refresh()
+          return
+        }
         sliding=true
         editor.dispatch({changes:{from:p.from,to:p.to,insert:range.value}})
         sliding=false
@@ -142,6 +149,13 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       return row
     }))
   }
+  function problem(source:string){
+    try{compile(source);return ''}
+    catch(e){
+      if(!(e instanceof LabError))throw e
+      return e.message
+    }
+  }
   function live(message:string){
     working=current()
     program=world.lab!.program=compile(working)
@@ -149,7 +163,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     status=message
     remember();refresh()
   }
-  const board=blockEditor(el('labBlocks'),current,(source,phase,whole)=>{
+  const board=blockEditor(el('labBlocks'),current,(source,phase,lost)=>{
     if(phase==='settle'){
       if(before&&before!==working&&current()===working)previous=before
       before=''
@@ -157,15 +171,13 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       return
     }
     const clean=current()===working,old=working
-    // Rewriting everything drops what the program does not need. Say so once.
-    const lost=whole&&/\/\/|\/\*|\bparam\(/.test(current())
     sliding=phase==='slide'
     editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:source}})
     sliding=false
     if(!clean)return
     if(phase==='slide')before||=old
     else previous=old
-    live(lost?'Код записан заново, без комментариев и param. «Откатить» вернёт прежний.':'Блоки изменены. Уже действует.')
+    live(lost?'Часть комментариев или param пропала. «Откатить» вернёт прежний код.':'Блоки изменены. Уже действует.')
   },reason=>{status=reason;refresh();text('labMessage',message=reason);until=performance.now()+2500})
   function showBlocks(){
     try{board.render()}
@@ -282,9 +294,11 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     select.blur()
   }
   const box=el('labDialog') as HTMLDialogElement,name=el('labName') as HTMLInputElement
-  let removing=false
+  // The menu may change under an open dialog, so remember what the question was about.
+  let removing=false,doomed=''
   function ask(remove:boolean){
     removing=remove
+    doomed=chosen
     text('labDialogTitle',remove?'Удалить «'+chosen+'»?':'Сохранить программу')
     text('labDialogHint',remove?'Код останется в редакторе, пока вы его не замените.':'Программа хранится в этом браузере. Такое же название перезапишет прежнюю.')
     text('labConfirm',remove?'Удалить':'Сохранить')
@@ -302,7 +316,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     // Read again, another tab may have added programs.
     const next={...loadShelf(),working,draft:current()}
     let issue=''
-    if(removing)next.saved=next.saved.filter(p=>p.name!==chosen)
+    if(removing)next.saved=next.saved.filter(p=>p.name!==doomed)
     else issue=keep(next,name.value,current())
     issue||=storeShelf(next)
     if(issue){text('labDialogHint',issue);return}

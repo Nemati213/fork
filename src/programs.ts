@@ -31,7 +31,11 @@ export function loadShelf(){
 }
 export function storeShelf(shelf:Shelf){
   try{
-    localStorage.setItem(PROGRAMS_KEY,JSON.stringify(shelf))
+    // Never replace good programs with something the next visit cannot read. A text
+    // over the limit cannot run anyway, so only the draft stays out.
+    const text=JSON.stringify({...shelf,draft:short(shelf.draft)?shelf.draft:''})
+    if(readShelf(text).saved.length!==shelf.saved.length)return 'Не удалось сохранить: список программ слишком большой.'
+    localStorage.setItem(PROGRAMS_KEY,text)
     return ''
   }catch{return 'Браузер не разрешил сохранить программу.'}
 }
@@ -39,6 +43,7 @@ export function storeShelf(shelf:Shelf){
 export function keep(shelf:Shelf,name:string,source:string){
   const title=name.trim(),same=(n:string)=>n.toLowerCase()===title.toLowerCase()
   if(!named(title))return 'Название от 1 до '+NAME_LIMIT+' знаков.'
+  if(!short(source))return 'Программа длиннее 8192 символов.'
   if(samples.some(([n])=>same(n)))return 'Так называется готовый пример. Выберите другое название.'
   const old=shelf.saved.find(p=>same(p.name))
   if(old){old.name=title;old.source=source;return ''}

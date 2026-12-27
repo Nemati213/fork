@@ -3,7 +3,7 @@ import {type Kit, type Input, type Wave, HZ, BLAST, slots, idle, kits, plan, val
 import {camps, supplies, crystals, collector, spawnNear, updateSupplies, type Supply,
   CRATE_RADIUS, REFILL, KILL_VALUE, CRATE_VALUE} from './arena.ts'
 import {spawn, pathOf, finishStep, BULLET, type Shot} from './flight.ts'
-import {labStarts,runLab,type LabState,type Program} from './lab.ts'
+import {labStarts,look,runLab,type LabState,type Program} from './lab.ts'
 import {resolveFields} from './lab-fields.ts'
 export {BULLET, SHOT_SPEED, SHOT_LIFE, type Shot} from './flight.ts'
 export { bots } from './bots.ts'
@@ -229,9 +229,10 @@ export function step(w:World,inputs:Record<number,Input>){
     }
   }
   let remaining=oldCount
+  const seen=w.codes&&look(w)
   if(w.codes)for(const h of w.heroes){
     const code=w.codes[h.id],player=inputs[h.id]??idle
-    if(code&&validInput(player))remaining=runLab(w,code,h,player,remaining)??remaining
+    if(code&&validInput(player))remaining=runLab(w,code,h,player,remaining,seen)??remaining
   }
   impacts(w,remaining)
   if(w.range)return

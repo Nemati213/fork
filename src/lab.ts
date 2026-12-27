@@ -83,9 +83,14 @@ export function readProgram(value:unknown):Program|string{
   return {version:5,ops}
 }
 
+// What all programs see in one step. With live positions a hero would react to the
+// dash of a smaller ID at once and to the dash of a larger one a step later.
+export type Seen={heroes:{id:number,p:Point}[],shots:Shot[]}
+export const look=(w:World):Seen=>({heroes:w.heroes.filter(h=>!h.dead&&!h.shield).map(({id,p})=>({id,p})),shots:[...w.shots]})
+
 // Only visible enemy positions enter the targeting calculation. Heroes are sorted
 // by ID in step(), so equal distances always resolve to the same target.
-function scan(w:World,s:Shot,radius:number,incoming=false){
+function scan(seen:Seen,s:Shot,radius:number,incoming=false){
   if(!s.scans){
     if(s.power<=1)return false
     s.power--
@@ -100,9 +105,9 @@ function scan(w:World,s:Shot,radius:number,incoming=false){
     target={...p}
   }
   if(incoming){
-    for(const b of w.shots)if(b.owner!==s.owner)consider(b.p)
+    for(const b of seen.shots)if(b.owner!==s.owner)consider(b.p)
   }else{
-    for(const h of w.heroes)if(h.id!==s.owner&&!h.dead&&!h.shield)consider(h.p)
+    for(const h of seen.heroes)if(h.id!==s.owner)consider(h.p)
   }
   s.sensor={radius,target}
   return true
@@ -130,7 +135,7 @@ export function dashPreview(program:Program,start:Point,input:Input){
   return {...path,total}
 }
 
-export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number){
+export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number,seen=look(w)){
   const {program}=lab
   const actions={Space:trigger(input.dash,!input.cancelHeld&&lab.spaceDown),LMB:trigger(input.fire,!input.cancelHeld&&lab.down)}
   lab.down=input.fire
@@ -145,7 +150,7 @@ export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number)
   for(const key of ['Space','LMB'] as const){
     if(!actions[key])continue
     const active=program.ops.filter(op=>op.event===actions[key]&&op.key===key)
-    if(active.length)oldCount=commit(w,lab,me,input,active,oldCount)??oldCount
+    if(active.length)oldCount=commit(w,lab,me,input,active,oldCount,seen)??oldCount
   }
   const tick=program.ops.filter(op=>op.event==='tick')
   if(tick.length){
@@ -154,7 +159,7 @@ export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number)
     for(const shot of w.shots){
       if(shot.owner!==me.id||shot.born===undefined)continue
       const active=tick.filter(op=>op.key===undefined||op.key===shot.originKey)
-      if(active.length)oldCount=commit(w,lab,me,input,active,oldCount,shot)??oldCount
+      if(active.length)oldCount=commit(w,lab,me,input,active,oldCount,seen,shot)??oldCount
     }
   }
   return oldCount
@@ -162,7 +167,7 @@ export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number)
 
 // Each input event or per-projectile tick is atomic. Existing shots stay before
 // newly spawned ones for swept collision tests.
-function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],oldCount:number,target?:Shot){
+function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],oldCount:number,seen:Seen,target?:Shot){
   const fail=(line:number,reason:string)=>{lab.error='Строка '+line+' · '+reason}
   let energy=me.energy,notice=lab.notice
   // A successful dash replaces the walking step. On failure keep normal movement.
@@ -207,7 +212,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
     }else if(s){
       if(op.after!==undefined&&(s.born===undefined||(w.tick-s.born)*1000<op.after*HZ))continue
       if(op.near!==undefined){
-        if(!scan(w,s,op.near))return fail(line,'Не хватает энергии на сенсор')
+        if(!scan(seen,s,op.near))return fail(line,'Не хватает энергии на сенсор')
         if(!s.sensor?.target)continue
       }
       if(op.op==='field'){
@@ -252,19 +257,22 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         // position already includes a dash made earlier in this event.
         let cursor=op.home?position:input.cursor
         if(op.nearest!==undefined){
-          if(!scan(w,s,op.nearest,op.incoming))return fail(line,'Не хватает энергии на сенсор')
+          if(!scan(seen,s,op.nearest,op.incoming))return fail(line,'Не хватает энергии на сенсор')
           cursor=s.sensor?.target
           if(!cursor)continue
         }
         if(!cursor||!Number.isFinite(cursor.x)||!Number.isFinite(cursor.y))return fail(line,'Нужны координаты прицела')
         if(distance(s.p,cursor)<.001)continue
-        const delta=angle(s.p,cursor)-s.aim,limit=turnRate(op.rate,s.speed)*rad/HZ
+        // All turns of one step share the limit, so a repeated command gives nothing.
+        const done=s.steered?.[0]===w.tick?s.steered[1]:0
+        const delta=angle(s.p,cursor)-s.aim,limit=Math.max(0,turnRate(op.rate,s.speed)/HZ-done)*rad
         const turn=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),-limit,limit)
         const degrees=(s.turned??0)+Math.abs(turn)/rad
         const cost=Math.floor((degrees+1e-8)/30)
         if(s.power<=cost)return fail(line,'На поворот не осталось энергии снаряда')
         s.power-=cost
         s.turned=degrees-cost*30
+        s.steered=[w.tick,done+Math.abs(turn)/rad]
         s.aim+=turn
       }else if(op.op==='split'){
         const {count,spread}=op

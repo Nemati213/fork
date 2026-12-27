@@ -11,8 +11,8 @@ const mix=(a:Point,b:Point,t:number)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t})
 
 // A round can curve and bounce, so its step is a chain of straight legs.
 // It ends at the first body, crate or final wall.
-function motion(w:World,s:Shot,old:boolean):Motion{
-  const legs=pathOf({...s}).map((leg,i)=>({...leg,bounces:s.bounces-i}))
+function motion(w:World,s:Shot,old:boolean,start=0):Motion{
+  const legs=pathOf({...s},start).map((leg,i)=>({...leg,bounces:s.bounces-i}))
   const last=legs[legs.length-1],radius=s.radius
   let until=last.wall?last.to:Infinity
   for(const {a,b,from,to} of legs){
@@ -54,14 +54,17 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
   const take=(id:number,n:number)=>{used[id]=(used[id]??0)+n}
   for(const s of w.shots)take(s.owner,slots(s))
   for(const e of w.queue)for(const p of e.packets)take(e.owner,slots(p))
-  const contacts:{field:Motion,round:Motion,t:number}[]=[]
-  for(const field of fields)for(const round of rounds){
-    if(round.s.owner===field.s.owner)continue
+  let contacts:{field:Motion,round:Motion,t:number}[]=[]
+  function meet(field:Motion,round:Motion){
+    if(round.s.owner===field.s.owner||!field.s.field)return
     const t=meeting(round,field)
     if(t<round.until&&t<field.until)contacts.push({field,round,t})
   }
+  for(const field of fields)for(const round of rounds)meet(field,round)
+  contacts.sort((a,b)=>a.t-b.t)
   const reflected=new Map<Shot,number>()
-  for(const {field,round,t} of contacts.sort((a,b)=>a.t-b.t)){
+  while(contacts.length){
+    const {field,round,t}=contacts.shift()!
     const emitter=field.s,bullet=round.s,lab=codes[emitter.owner]
     // An emitter can itself be caught by a hostile field earlier in this step.
     if(!lab||!emitter.field||!bullet.power||!emitter.power||bullet.owner===emitter.owner)continue
@@ -91,9 +94,14 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
       take(bullet.owner,-slots(bullet))
       bullet.owner=emitter.owner
       // A returned object is a plain round. Its author's program stays with the author.
-      for(const key of ['handle','born','originKey','nextShot','sensor','scans','turned','field'] as const)delete bullet[key]
+      for(const key of ['handle','born','originKey','nextShot','sensor','scans','turned','steered','field'] as const)delete bullet[key]
       reflected.set(bullet,t)
       take(bullet.owner,slots(bullet))
+      // The old path ends here. Only fields on the way back can catch the round now.
+      contacts=contacts.filter(c=>c.round!==round&&c.field!==round)
+      const back=motion(w,bullet,w.shots.indexOf(bullet)<oldCount,t)
+      for(const other of fields)meet(other,back)
+      contacts.sort((a,b)=>a.t-b.t)
       lab.notice='Отражено · −'+price+' энергии щита'
     }else{
       bullet.power=0

@@ -187,3 +187,53 @@ test('every seat plays the same: one program gives one result for any hero id',(
   })
   assert.deepEqual(runs[0],runs[1])
 })
+
+test('repeated turns share the limit of one step',()=>{
+  const turned=(body,speed=900)=>{
+    const w=duel(createBattle(compile(`let r
+on.press("LMB", () => { r = projectile.create({speed: ${speed}, energy: 90}) })
+on.hold("LMB", () => { r.turnToward(input.cursor, 720) })
+on.tick(p => { ${body} })`)))
+    const cursor={x:-145,y:-900}
+    step(w,{0:{...press,cursor}})
+    const before=w.shots[0].aim
+    step(w,{0:{...press,cursor}})
+    return Math.abs(w.shots[0].aim-before)*180/Math.PI*HZ
+  }
+  // The hold and every tick command ask for the same shot.
+  assert.ok(turned('p.turnToward(self, 720);'.repeat(14))<=100000/900+1e-6)
+  assert.ok(turned('p.turnToward(self, 1)',100)<=720+1e-6)
+})
+
+test('a mine reacts to a dash in the same way for every hero number',()=>{
+  const mine=`let m
+on.press("LMB", () => { m = projectile.create({speed: 80, energy: 40}) })
+on.tick(p => { if (p.near(250)) p.burst() })`
+  const away='on.press("Space", () => { self.dash("aim", 200) })'
+  const run=(author,runner)=>{
+    const w=duel(battle())
+    w.codes={[author]:labState(compile(mine)),[runner]:labState(compile(away))}
+    const put=(id,x)=>{const h=w.heroes.find(h=>h.id===id);h.p=h.prev={x,y:40};h.shield=0;h.dead=0}
+    put(author,-100);put(runner,100)
+    step(w,{[author]:press,[runner]:{...idle,dash:true}})
+    return [w.shots.length,w.effects.filter(e=>e.kind==='blast').length]
+  }
+  assert.deepEqual(run(0,1),run(1,0))
+})
+
+test('a reflected round leaves its old path, fields behind it stay untouched',()=>{
+  const w=duel(battle())
+  for(const [id,x] of [[0,-600],[1,600],[2,900]]){
+    const h=w.heroes[id]
+    h.p=h.prev={x,y:700};h.dead=0;h.shield=0
+  }
+  const code=compile(source('Зеркальный щит'))
+  w.codes={0:labState(code),1:labState(code)}
+  const field=(owner,y,mode)=>({owner,p:{x:0,y},aim:0,speed:0,radius:9,power:50,life:200,turn:0,bounces:0,split:false,blast:false,
+    field:{radius:50,mode,line:1}})
+  const round={owner:2,p:{x:-52,y:36},aim:0,speed:15,radius:9,power:10,life:40,turn:0,bounces:0,split:false,blast:false}
+  w.shots=[field(0,0,'reflect'),field(1,80,'absorb'),round]
+  step(w,{})
+  assert.deepEqual(w.shots.map(s=>[s.owner,s.power]),[[0,38],[1,50],[0,10]])
+  assert.ok(w.shots[2].p.x<-45&&w.shots[2].p.y>40)
+})

@@ -4,7 +4,7 @@ import {SHOT_LIFE,SPLIT_AT,type Packet} from './abilities.ts'
 export {SHOT_LIFE}
 export const SHOT_SPEED=18, BULLET=8
 export type Shot=Packet & {
-  owner:number,p:Point,life:number,prev?:Point,handle?:string,turned?:number,
+  owner:number,p:Point,life:number,prev?:Point,handle?:string,turned?:number,steered?:[tick:number,degrees:number],
   born?:number,originKey?:'LMB'|'Space',scans?:number,sensor?:{radius:number,target?:Point},nextShot?:number,
   field?:{radius:number,mode:'absorb'|'reflect',line:number}
 }

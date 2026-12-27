@@ -1,5 +1,5 @@
 import {parse,type Node} from 'acorn'
-import {compile,LabError,paramsOf} from './lab-compiler.ts'
+import {compile,LabError} from './lab-compiler.ts'
 import type {Program,LabKey,Trigger} from './lab.ts'
 
 // Blocks and code are two views of one program. A block edit describes the
@@ -9,10 +9,13 @@ const keys=['event','key','op','handle','speed','energy','rate','nearest','incom
   'count','spread','direction','range','after','near'] as const
 export type Key=typeof keys[number]
 type Value=string|number|boolean|undefined
-const read=(op:Op,key:Key)=>(op as Partial<Record<Key,Value>>)[key]||undefined
+// An absent option and false mean the same.
+function read(op:Op,key:Key){
+  const value=(op as Partial<Record<Key,Value>>)[key]
+  return value===false?undefined:value
+}
 // In on.tick the name is only a parameter of the function, so it never matters.
-const plain=(op:Op)=>JSON.stringify(keys.map(key=>key==='handle'&&op.event==='tick'?null:
-  (op as Partial<Record<Key,Value>>)[key]===0?0:read(op,key)??null))
+const plain=(op:Op)=>JSON.stringify(keys.map(key=>key==='handle'&&op.event==='tick'?null:read(op,key)??null))
 const sameOps=(a:Op[],b:Op[])=>a.length===b.length&&a.every((op,i)=>plain(op)===plain(b[i]))
 export const sameGroup=(a:Op,b:Op)=>a.event===b.event&&a.key===b.key
 
@@ -63,117 +66,187 @@ export function print(ops:Op[]){
   return parts.join('\n\n')
 }
 
-type Tree=Node & Record<string,unknown>
-function walk(node:Tree,visit:(n:Tree)=>void){
-  visit(node)
-  for(const value of Object.values(node))for(const child of Array.isArray(value)?value:[value])
-    if(child&&typeof child.type==='string'&&typeof child.start==='number')walk(child,visit)
-}
+type Tree=Node & Record<string,any>
+type Command={expr:Tree,path:Tree[],fn:Tree}
+type Constant={value?:Tree,range?:[number,number]}
 type Cut={from:number,to:number,insert:string}
+
+// Where the commands of a valid program are written, in the order of the compiler.
+function outline(source:string){
+  let comments=0
+  const tree=parse(source,{ecmaVersion:2022,locations:true,sourceType:'module',onComment:()=>{comments++}}) as unknown as Tree
+  const commands:Command[]=[],constants=new Map<string,Constant>(),uses=new Map<string,number>()
+  function count(node:Tree){
+    if(node.type==='Identifier')uses.set(node.name,(uses.get(node.name)??0)+1)
+    for(const [key,value] of Object.entries(node)){
+      // Names of options and methods are not variables.
+      if(!node.computed&&(node.type==='Property'&&key==='key'||node.type==='MemberExpression'&&key==='property'))continue
+      if(node.type==='VariableDeclarator'&&key==='id')continue
+      for(const child of Array.isArray(value)?value:[value])if(child&&typeof child.type==='string')count(child)
+    }
+  }
+  count(tree)
+  for(const node of tree.body as Tree[]){
+    if(node.type==='VariableDeclaration'&&node.kind==='const')for(const {id,init} of node.declarations)
+      constants.set(id.name,init.type==='Literal'?{value:init}:init.type==='CallExpression'?
+        {value:init.arguments[0],range:[init.arguments[1].value,init.arguments[2].value]}:{})
+    if(node.type!=='ExpressionStatement')continue
+    const fn=node.expression.arguments.at(-1) as Tree
+    const visit=(stmt:Tree,path:Tree[])=>{
+      if(stmt.type==='ExpressionStatement')commands.push({expr:stmt.expression,path:[...path,stmt],fn})
+      else if(stmt.type==='BlockStatement')for(const child of stmt.body)visit(child,path)
+      else if(stmt.type==='IfStatement')visit(stmt.consequent,[...path,stmt])
+    }
+    if(fn.body.type==='BlockStatement')visit(fn.body,[node])
+    else commands.push({expr:fn.body,path:[node],fn})
+  }
+  // The largest statements that hold these commands and nothing else.
+  function units(indices:number[],inside=false){
+    const mine=new Set(indices),found=new Set<Tree>()
+    for(const i of indices){
+      const node=commands[i].path.slice(inside?1:0).find(n=>commands.every((c,j)=>mine.has(j)||!c.path.includes(n)))
+      if(node)found.add(node)
+    }
+    return [...found]
+  }
+  function locate(i:number,op:Op,key:Key):{node:Tree,name?:string}|undefined{
+    const {expr,path}=commands[i],args=expr.arguments as Tree[]
+    if(key==='after')return {node:path.find(n=>n.type==='IfStatement'&&n.test.type==='BinaryExpression')?.test.right}
+    if(key==='near')return {node:path.find(n=>n.type==='IfStatement'&&n.test.type==='CallExpression')?.test.arguments[0]}
+    if(op.op==='create'){
+      const p=(expr.right.arguments[0].properties as Tree[]).find(p=>p.key.name===key)
+      return p&&{node:p.value,...(p.shorthand&&{name:key})}
+    }
+    if(key==='handle')return {node:expr.callee.object}
+    if(op.op==='turn')return key==='rate'?{node:args[1]}:key==='nearest'?{node:args[0].arguments?.[0]}:undefined
+    const order:Partial<Record<Op['op'],Key[]>>={dash:['direction','range'],split:['count','spread'],field:['size','mode'],shoot:['power','interval']}
+    const place=order[op.op]?.indexOf(key)??-1
+    return place<0?undefined:{node:args[place]}
+  }
+  // The constant behind a number, if this command is the only one that reads it.
+  function own(node:Tree){
+    const c=node.type==='Identifier'?constants.get(node.name):undefined
+    return c?.value&&uses.get(node.name)===1?c:undefined
+  }
+  return {tree,commands,constants,comments:()=>comments,units,locate,own,text:(n:Node)=>source.slice(n.start,n.end)}
+}
+type Outline=ReturnType<typeof outline>
 const patch=(source:string,cuts:Cut[])=>[...cuts].sort((a,b)=>b.from-a.from)
   .reduce((text,c)=>text.slice(0,c.from)+c.insert+text.slice(c.to),source)
 
-// Small rewrites that may give the wanted commands. Some of them are wrong, so
-// the caller compiles each one. Comments and names outside of the edit survive.
-function* rewrites(source:string,old:Op[],next:Op[]):Generator<string>{
-  const all:Tree[]=[]
-  walk(parse(source,{ecmaVersion:2022,locations:true,sourceType:'module'}) as unknown as Tree,n=>all.push(n))
-  const statements=all.filter(n=>n.type==='ExpressionStatement'||n.type==='IfStatement')
-  const at=(op:Op)=>statements.filter(n=>n.loc!.start.line<=op.line&&n.loc!.end.line>=op.line)
-  const text=(n:Node)=>source.slice(n.start,n.end)
-  const attempt=(cuts:Cut[])=>patch(source,cuts)
-  const tickNames=new Set(all.filter(n=>n.type==='ArrowFunctionExpression').flatMap(n=>(n.params as Tree[]).map(p=>String(p.name))))
-  // An outer if may already hold a part of the condition.
-  function* phrases(op:Op,column:number){
-    for(const name of op.event==='tick'?tickNames:[op.handle])
-      for(const form of [op,{...op,after:undefined},{...op,after:undefined,near:undefined}])
-        yield body([form],name).join('\n'+' '.repeat(column))
+export type Edit={set:number,op:Op}|{cut:number[]}|{swap:[number,number]}|{add:Op}
+export function edited(ops:Op[],edit:Edit):Op[]{
+  if('set' in edit)return ops.map((op,i)=>i===edit.set?edit.op:op)
+  if('cut' in edit)return ops.filter((_,i)=>!edit.cut.includes(i))
+  if('swap' in edit){
+    const next=[...ops],[a,b]=edit.swap
+    ;[next[a],next[b]]=[next[b],next[a]]
+    return next
   }
-  const changed=next.map((op,i)=>i).filter(i=>!old[i]||plain(old[i])!==plain(next[i]))
-  const first=changed[0]??next.length
-
-  if(next.length===old.length&&changed.length===1){
-    const was=old[first],now=next[first]
-    const fields=keys.filter(key=>read(was,key)!==read(now,key))
-    const value=read(was,fields[0])??0,wanted=read(now,fields[0])??0
-    if(fields.length===1&&typeof value===typeof wanted&&typeof value!=='boolean'){
-      for(const n of all)if(n.type==='Literal'&&n.value===value)
-        yield attempt([{from:n.start,to:n.end,insert:JSON.stringify(wanted)}])
-      if(typeof wanted==='number')for(const n of all)if(n.type==='Identifier')
-        yield attempt([{from:n.start,to:n.end,insert:String(wanted)}])
-    }
-    for(const n of at(was))for(const insert of phrases(now,n.loc!.start.column))
-      yield attempt([{from:n.start,to:n.end,insert}])
-  }else if(next.length===old.length&&changed.length===2){
-    for(const a of at(old[changed[0]]))for(const b of at(old[changed[1]]))if(a.end<=b.start)
-      yield attempt([{from:a.start,to:a.end,insert:text(b)},{from:b.start,to:b.end,insert:text(a)}])
-  }else if(next.length===old.length-1){
-    for(const n of at(old[first])){
-      let {start:from,end:to}=n
-      const line=source.lastIndexOf('\n',from-1)+1,rest=/^[ \t]*(\n|$)/.exec(source.slice(to))
-      if(!source.slice(line,from).trim()&&rest){from=line;to+=rest[0].length}
-      // Do not leave two empty lines where a whole handler was.
-      if(source.slice(0,from).endsWith('\n\n')&&(source[to]==='\n'||to===source.length))from--
-      yield attempt([{from,to,insert:''}])
-    }
-  }else if(next.length===old.length+1){
-    const op=next[first],cuts:Cut[]=[]
-    if(op.op==='create'&&!old.some(o=>o.event!=='tick'&&o.handle===op.handle)){
-      const last=all.filter(n=>n.type==='VariableDeclaration'&&n.kind==='let').at(-1)
-      const end=(last?.declarations as Tree[]|undefined)?.at(-1)?.end
-      cuts.push(end===undefined?{from:0,to:0,insert:'let '+op.handle+'\n\n'}:{from:end,to:end,insert:', '+op.handle})
-    }
-    const before=old[first-1]
-    if(before&&sameGroup(before,op))for(const n of at(before)){
-      const column=n.loc!.start.column
-      for(const phrase of phrases(op,column))yield attempt([...cuts,{from:n.end,to:n.end,insert:'\n'+' '.repeat(column)+phrase}])
-    }
-    const end=source.trimEnd().length
-    yield attempt([...cuts,{from:end,to:source.length,insert:'\n\n'+handler([op])}])
-  }
+  const last=ops.map(o=>sameGroup(o,edit.add)).lastIndexOf(true)
+  return last<0?[...ops,edit.add]:[...ops.slice(0,last+1),edit.add,...ops.slice(last+1)]
 }
 
-// How many commands at the end are the same.
-function tail(a:Op[],b:Op[]){
-  let n=0
-  while(n<a.length&&n<b.length&&plain(a[a.length-1-n])===plain(b[b.length-1-n]))n++
-  return n
+const guarded=(name:string,after:string|undefined,near:string|undefined,code:string,indent:string)=>{
+  const inner=near===undefined?code:`if (${name}.near(${near})) ${code}`
+  return after===undefined?inner:near===undefined?`if (${name}.age >= ${after}) ${inner}`:
+    `if (${name}.age >= ${after}) {\n${indent}  ${inner}\n${indent}}`
 }
-function gives(source:string,ops:Op[]){
-  try{return sameOps(compile(source).ops,ops)}
-  catch(e){
-    if(!(e instanceof LabError))throw e
-    return false
+const spaces=(node:Node)=>' '.repeat(node.loc!.start.column)
+
+function setCuts(o:Outline,i:number,was:Op,now:Op):Cut[]|undefined{
+  const {expr,path,fn}=o.commands[i],name=String(fn.params[0]?.name??was.handle),cuts:Cut[]=[]
+  const written=(key:Key)=>{
+    const node=read(was,key)!==undefined&&read(was,key)===read(now,key)?o.locate(i,was,key)?.node:undefined
+    return node?o.text(node):read(now,key)===undefined?undefined:String(read(now,key))
   }
+  const has=(op:Op,key:Key)=>read(op,key)!==undefined
+  const target=was.op==='turn'&&now.op==='turn'&&(was.home!==now.home||has(was,'nearest')!==has(now,'nearest')||!was.incoming!==!now.incoming)
+  if(has(was,'after')!==has(now,'after')||has(was,'near')!==has(now,'near')){
+    const [unit]=o.units([i],true)
+    if(!unit)return [{from:expr.start,to:expr.end,insert:`{\n  ${guarded(name,written('after'),written('near'),o.text(expr),'  ')}\n}`}]
+    // The time may be shared with the neighbours and stay outside.
+    const shared=path.slice(0,path.indexOf(unit)).some(n=>n.type==='IfStatement')
+    if(shared&&was.after!==now.after)return
+    return [{from:unit.start,to:unit.end,insert:guarded(name,shared?undefined:written('after'),written('near'),o.text(expr),spaces(unit))}]
+  }
+  for(const key of keys){
+    if(read(was,key)===read(now,key)||key==='home'||key==='incoming'||target&&key==='nearest'||key==='handle'&&was.event==='tick')continue
+    const value=read(now,key),place=o.locate(i,was,key),node=place?.node
+    if(!node||value===undefined)return
+    const c=o.own(node)
+    if(c&&(!c.range||(value as number)>=c.range[0]&&(value as number)<=c.range[1]))
+      cuts.push({from:c.value!.start,to:c.value!.end,insert:String(value)})
+    else cuts.push({from:node.start,to:node.end,
+      insert:(place.name?place.name+': ':'')+(typeof value==='string'&&key!=='handle'?JSON.stringify(value):String(value))})
+  }
+  if(target&&now.op==='turn'){
+    const node=expr.arguments[0] as Tree
+    cuts.push({from:node.start,to:node.end,insert:now.home?'self':now.nearest===undefined?'input.cursor':
+      `${was.event==='tick'?name:now.handle}.${now.incoming?'incoming':'nearest'}(${written('nearest')})`})
+  }
+  return cuts
 }
-// The author's own slider behind one number of a command, if there is one.
-export function tunedBy(source:string,ops:Op[],index:number,key:Key){
-  const value=read(ops[index],key)??0
-  return paramsOf(source).find(p=>{
-    if(p.value!==value)return false
-    const other=p.min===value?p.max:p.min
-    return gives(patch(source,[{from:p.from,to:p.to,insert:String(other)}]),ops.map((op,i)=>i===index?{...op,[key]:other} as Op:op))
+function cutsFor(source:string,o:Outline,old:Op[],edit:Edit):Cut[]|undefined{
+  if('set' in edit)return setCuts(o,edit.set,old[edit.set],edit.op)
+  if('swap' in edit){
+    const [a,b]=edit.swap.map(i=>o.units([i],true)[0])
+    if(!a||!b)return
+    const range=(n:Tree)=>({from:n.start,to:n.end-Number(source[n.end-1]===';')})
+    const [x,y]=[range(a),range(b)]
+    return [{...x,insert:source.slice(y.from,y.to)},{...y,insert:source.slice(x.from,x.to)}]
+  }
+  if('cut' in edit)return o.units(edit.cut).map(n=>{
+    let {start:from,end:to}=n
+    const line=source.lastIndexOf('\n',from-1)+1,rest=/^[ \t]*(\n|$)/.exec(source.slice(to))
+    if(!source.slice(line,from).trim()&&rest){from=line;to+=rest[0].length}
+    // Do not leave two empty lines where a whole handler was.
+    if(source.slice(0,from).endsWith('\n\n')&&(source[to]==='\n'||to===source.length))from--
+    return {from,to,insert:''}
   })
+  const op=edit.add,cuts:Cut[]=[]
+  if(op.op==='create'){
+    const end=(o.tree.body as Tree[]).filter(n=>n.type==='VariableDeclaration'&&n.kind==='let').at(-1)?.declarations.at(-1).end
+    cuts.push(end===undefined?{from:0,to:0,insert:'let '+op.handle+'\n\n'}:{from:end,to:end,insert:', '+op.handle})
+  }
+  const last=old.map(x=>sameGroup(x,op)).lastIndexOf(true)
+  if(last<0){
+    const end=source.trimEnd().length
+    const handle=op.event==='tick'?['p','it','item'].find(n=>!o.constants.has(n))??op.handle:op.handle
+    return [...cuts,{from:end,to:source.length,insert:'\n\n'+handler([{...op,handle}])}]
+  }
+  const {path,fn}=o.commands[last],name=op.event==='tick'?fn.params[0].name:op.handle
+  if(!path[1])return [...cuts,{from:fn.body.start,to:fn.body.end,insert:`{\n  ${o.text(fn.body)}\n  ${body([op],name).join('\n  ')}\n}`}]
+  // A comment at the end of the line belongs to the command before it.
+  const at=path[1].end+(/^[ \t]*(\/\/[^\n]*)?(?=\n)/.exec(source.slice(path[1].end))?.[0].length??0)
+  return [...cuts,{from:at,to:at,insert:'\n'+spaces(path[1])+body([op],name).join('\n'+spaces(path[1]))}]
 }
 
-// Returns a reason when these commands cannot work together.
-export function revise(source:string,next:Op[]):{source:string,whole:boolean}|string{
-  const whole=next.length?print(next):''
+// The author's own slider behind one number of a command, if there is one.
+export function tunedBy(source:string,index:number,op:Op,key:Key){
+  const o=outline(source),node=o.locate(index,op,key)?.node
+  return node&&o.own(node)?.range
+}
+
+// Change the text so that it compiles to exactly the edited commands. Comments
+// and names around the edit survive, only a rare edit has to print the program
+// anew. Returns a reason when the commands cannot work together.
+export function revise(source:string,edit:Edit):{source:string,lost:boolean}|string{
+  const old=compile(source).ops,next=edited(old,edit),whole=next.length?print(next):''
+  if(sameOps(old,next)&&!('swap' in edit))return {source,lost:false}
   try{compile(whole)}
   catch(e){
     if(!(e instanceof LabError))throw e
     return e.message
   }
-  const old=compile(source).ops
-  if(sameOps(old,next))return {source,whole:false}
-  // A launch leaves with its own commands. Take them out one by one, the last first.
-  if(next.length<old.length-1){
-    const last=old.length-1-tail(old,next)
-    const less=old.filter((_,i)=>i!==last),step=revise(source,less)
-    if(typeof step!=='string'&&!step.whole)return revise(step.source,next)
+  const o=outline(source),cuts=cutsFor(source,o,old,edit)
+  if(cuts){
+    const text=patch(source,cuts)
+    try{
+      if(sameOps(compile(text).ops,next))return {source:text,lost:'set' in edit&&outline(text).comments()<o.comments()}
+    }catch(e){if(!(e instanceof LabError))throw e}
   }
-  for(const text of rewrites(source,old,next))if(gives(text,next))return {source:text,whole:false}
-  return {source:whole,whole:true}
+  return {source:whole,lost:o.comments()>0||[...o.constants.values()].some(c=>c.range)}
 }
 
 export type Kind=Op['op']
@@ -185,7 +258,7 @@ const fresh={
   create:{speed:300,energy:30},dash:{direction:'move',range:150},turn:{rate:180},split:{count:6,spread:60},
   stop:{},burst:{},field:{size:45,mode:'absorb'},shoot:{power:8,interval:700}
 } as const
-export function add(source:string,ops:Op[],kind:Kind,event:Trigger,key?:LabKey):Op[]|string{
+export function add(source:string,ops:Op[],kind:Kind,event:Trigger,key?:LabKey):Edit|string{
   const made=ops.filter((op):op is Op & {op:'create'}=>op.op==='create')
   let handle='self'
   if(event==='tick')handle='p'
@@ -201,18 +274,10 @@ export function add(source:string,ops:Op[],kind:Kind,event:Trigger,key?:LabKey):
   // On every step an unconditional burst would fire at the muzzle.
   const guard=event!=='tick'?{}:kind==='stop'||kind==='split'?{after:600}:kind==='burst'?{near:100}:{}
   const aim=event==='tick'&&kind==='turn'?{nearest:200,incoming:false}:{}
-  const op={event,...(key&&{key}),line:1,op:kind,handle,...fresh[kind],...aim,...guard} as Op
-  const last=ops.map(o=>sameGroup(o,op)).lastIndexOf(true)
-  return last<0?[...ops,op]:[...ops.slice(0,last+1),op,...ops.slice(last+1)]
+  return {add:{event,...(key&&{key}),line:1,op:kind,handle,...fresh[kind],...aim,...guard} as Op}
 }
 // Commands of a removed launch would have nothing to act on.
-export function remove(ops:Op[],index:number){
-  const gone=ops[index],rest=ops.filter((_,i)=>i!==index)
-  if(gone.op!=='create'||rest.some(op=>op.op==='create'&&op.handle===gone.handle))return rest
-  return rest.filter(op=>op.event==='tick'||op.handle!==gone.handle)
-}
-export function swap(ops:Op[],a:number,b:number){
-  const next=[...ops]
-  ;[next[a],next[b]]=[next[b],next[a]]
-  return next
+export function remove(ops:Op[],index:number):Edit{
+  const gone=ops[index],only=gone.op==='create'&&!ops.some((op,i)=>i!==index&&op.op==='create'&&op.handle===gone.handle)
+  return {cut:ops.map((_,i)=>i).filter(i=>i===index||only&&ops[i].event!=='tick'&&ops[i].handle===gone.handle)}
 }

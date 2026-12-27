@@ -1,4 +1,4 @@
-import {add,offered,remove,revise,sameGroup,swap,tunedBy,type Key,type Kind,type Op} from './lab-blocks.ts'
+import {add,offered,remove,revise,sameGroup,tunedBy,type Edit,type Key,type Kind,type Op} from './lab-blocks.ts'
 import {compile} from './lab-compiler.ts'
 import {dashDirections} from './abilities.ts'
 import {limits,type LabKey,type Trigger} from './lab.ts'
@@ -24,14 +24,14 @@ const sliders:[Key,string,keyof typeof limits,string][]=[
 // The text stays the only source of truth: a block edit asks for new text, and
 // the owner calls render() after every change of the document.
 export function blockEditor(host:HTMLElement,source:()=>string,
-  write:(text:string,phase:'step'|'slide'|'settle',whole:boolean)=>void,refuse:(reason:string)=>void){
+  write:(text:string,phase:'step'|'slide'|'settle',lost:boolean)=>void,refuse:(reason:string)=>void){
   let when=0
   // A slider does not redraw the cards, so an action must not use the list it was drawn from.
   const now=()=>compile(source()).ops
-  function change(next:Op[]|string,phase:'step'|'slide'='step'){
+  function change(next:Edit|string,phase:'step'|'slide'='step'){
     const result=typeof next==='string'?next:revise(source(),next)
     if(typeof result==='string'){refuse(result);return false}
-    write(result.source,phase,result.whole)
+    write(result.source,phase,result.lost)
     return true
   }
   function button(title:string,sign:string,id:string,act:()=>void,off=false){
@@ -52,7 +52,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
   }
   function slider(ops:Op[],index:number,key:Key,title:string,limit:keyof typeof limits,unit:string){
     const value=(ops[index] as Record<string,unknown>)[key] as number
-    const own=tunedBy(source(),ops,index,key),[min,max]=own?[own.min,own.max]:limits[limit]
+    const own=tunedBy(source(),index,ops[index],key),[min,max]=own??limits[limit]
     const row=document.createElement('label'),range=document.createElement('input'),out=document.createElement('b')
     Object.assign(range,{type:'range',min:String(min),max:String(max),step:'1',value:String(value)})
     range.dataset.id=index+':'+key
@@ -60,7 +60,8 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     if(own)row.title='Автор разрешил от '+min+' до '+max
     out.textContent=value+unit
     range.oninput=()=>{
-      if(change(now().map((op,i)=>i===index?{...op,[key]:Number(range.value)} as Op:op),'slide'))out.textContent=range.value+unit
+      if(change({set:index,op:{...now()[index],[key]:Number(range.value)} as Op},'slide'))out.textContent=range.value+unit
+      else range.value=String((now()[index] as Record<string,unknown>)[key])
     }
     range.onchange=()=>write(source(),'settle',false)
     row.append(title,range,out)
@@ -68,7 +69,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
   }
   function card(ops:Op[],index:number,group:number[]){
     const op=ops[index],place=group.indexOf(index),node=document.createElement('div')
-    const set=(fields:object)=>change(now().map((o,i)=>i===index?{...o,...fields} as Op:o))
+    const set=(fields:object)=>change({set:index,op:{...now()[index],...fields} as Op})
     node.className='block'
     node.style.setProperty('--hue',hues[op.op])
     const head=document.createElement('div'),title=document.createElement('strong')
@@ -85,7 +86,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     }
     const tools=document.createElement('div')
     const step=(to:number,sign:string,label:string)=>button(label,sign,index+':'+sign,()=>{
-      if(change(swap(now(),index,group[to])))focus(group[to]+':'+sign)
+      if(change({swap:[index,group[to]]}))focus(group[to]+':'+sign)
     },to<0||to>=group.length)
     tools.append(step(place-1,'↑','Выполнять раньше'),step(place+1,'↓','Выполнять позже'),
       button('Удалить действие','×',index+':×',()=>{if(change(remove(now(),index)))focus(Math.max(0,index-1)+':×')}))

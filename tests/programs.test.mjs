@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {compile,LabError,paramsOf,samples,starter} from '../src/lab-compiler.ts'
 import {actionCost,readProgram} from '../src/lab.ts'
-import {keep,PROGRAM_LIMIT,readShelf} from '../src/programs.ts'
+import {keep,loadShelf,PROGRAM_LIMIT,PROGRAMS_KEY,readShelf,storeShelf} from '../src/programs.ts'
 
 const withParam=(source,p,value)=>source.slice(0,p.from)+value+source.slice(p.to)
 const tuned=`let shot
@@ -57,6 +57,22 @@ test('the shelf survives damage, keeps names unique and never drops other progra
   assert.match(keep(shelf,'Лишняя',starter),/до 12/)
   assert.equal(keep(shelf,'П3',tuned),'')
   assert.deepEqual(readShelf(JSON.stringify(shelf)),shelf)
+})
+
+test('a text that is too long never costs the saved programs',()=>{
+  const data=new Map(),before=globalThis.localStorage
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)}})
+  try{
+    const shelf={saved:[{name:'А',source:starter},{name:'Б',source:tuned}],working:starter,draft:'x'.repeat(250001)}
+    assert.equal(storeShelf(shelf),'')
+    assert.deepEqual(loadShelf(),{...shelf,draft:''})
+    assert.match(keep(shelf,'А','x'.repeat(8193)),/8192/)
+    assert.equal(shelf.saved[0].source,starter)
+    // Control characters take six times more room in JSON.
+    const kept=data.get(PROGRAMS_KEY)
+    assert.match(storeShelf({...shelf,saved:Array.from({length:12},(_,i)=>({name:'П'+i,source:'\x01'.repeat(8192)}))}),/слишком большой/)
+    assert.equal(data.get(PROGRAMS_KEY),kept)
+  }finally{Object.defineProperty(globalThis,'localStorage',{configurable:true,value:before})}
 })
 
 test('button cost covers the dearest event of each key',()=>{
