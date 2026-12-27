@@ -108,6 +108,34 @@ def pincers():
     return game
 
 
+def ricochet():
+    game = Program()
+
+    @game.press("LMB")
+    def launch():
+        game.shot("ball").create(speed=620, energy=32, bounces=4)
+
+    return game
+
+
+def well():
+    game = Program()
+
+    @game.press("LMB")
+    def launch():
+        game.shot("well").create(speed=360, energy=60)
+
+    @game.tick()
+    def pull(p):
+        with p.after(500):
+            p.stop()
+            p.push(170, -170)
+        with p.after(2200):
+            p.burst()
+
+    return game
+
+
 def dash_and_mine():
     game = Program()
     bomb, shot = game.shot("mine"), game.shot("shot")
@@ -136,6 +164,8 @@ EXAMPLES = {
     "Перехватчик": interceptor,
     "Дрон-стрелок": drone,
     "Бумеранг": boomerang,
+    "Рикошет": ricochet,
+    "Воронка": well,
     "Клещи": pincers,
     "Рывок и мина": dash_and_mine,
 }

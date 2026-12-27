@@ -176,8 +176,8 @@ export class Room{
       t:w.tick,ack:seat.ack,me,queue:w.queue.filter(e=>e.owner===id),own:w.shots.filter(s=>s.owner===id),effects,
       ...(code?{code:{down:code.down,spaceDown:code.spaceDown,error:code.error,notice:code.notice,blocked:code.blocked,spent:code.spent}}:{}),
       others:w.heroes.filter(h=>h.id!==id).map(h=>[h.id,tenth(h.p.x),tenth(h.p.y),Math.round(h.aim*1000)/1000,h.hp,h.score,h.kills,h.dead,h.shield,h.flash]),
-      shots:w.shots.filter(s=>s.owner!==id).map(({owner,p,aim,speed,radius,power,life,bounces,blast,field,born,nextShot})=>({
-        owner,p:{x:tenth(p.x),y:tenth(p.y)},aim,speed,radius,power,life,bounces,blast,field,born,nextShot})),
+      shots:w.shots.filter(s=>s.owner!==id).map(({owner,p,aim,speed,radius,power,life,bounces,blast,field,push,born,nextShot})=>({
+        owner,p:{x:tenth(p.x),y:tenth(p.y)},aim,speed,radius,power,life,bounces,blast,field,push,born,nextShot})),
       zone:w.zone,control:w.control,...(fresh?{supplies:{crates:w.crates,gems:w.gems}}:{})
     }
   }

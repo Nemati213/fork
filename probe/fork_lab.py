@@ -1,4 +1,4 @@
-"""Сборщик программ FORK Lab на Python. Выдаёт тот же IR версии 6, что и редактор.
+"""Сборщик программ FORK Lab на Python. Выдаёт тот же IR версии 7, что и редактор.
 
 Запускать только свои файлы. Код выполняется при сборке, в игру попадает JSON.
 """
@@ -26,8 +26,9 @@ class Shot:
     def _emit(self, op, **args):
         self._program._emit(op, self._name, **args)
 
-    def create(self, speed, energy, angle=None):
-        self._emit("create", speed=speed, energy=energy, **({} if angle is None else {"angle": angle}))
+    def create(self, speed, energy, **options):
+        # Необязательные options это angle и bounces.
+        self._emit("create", speed=speed, energy=energy, **options)
 
     def turn_toward(self, target, rate):
         if isinstance(target, Target):
@@ -58,6 +59,9 @@ class Shot:
 
     def shoot(self, power, interval):
         self._emit("shoot", power=power, interval=interval)
+
+    def push(self, radius, force):
+        self._emit("push", reach=radius, force=force)
 
     def field(self, size, mode):
         self._emit("field", size=size, mode=mode)
@@ -130,4 +134,4 @@ class Program:
         self._emit("dash", "self", direction=direction, range=distance)
 
     def json(self):
-        return json.dumps({"version": 6, "ops": self._ops}, separators=(",", ":"))
+        return json.dumps({"version": 7, "ops": self._ops}, separators=(",", ":"))

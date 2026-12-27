@@ -5,14 +5,16 @@ import type {Program,LabKey,Trigger} from './lab.ts'
 // Blocks and code are two views of one program. A block edit describes the
 // wanted commands, and revise() finds the text that compiles to exactly them.
 export type Op=Program['ops'][number]
-const keys=['event','key','op','handle','speed','energy','angle','rate','nearest','incoming','home','size','mode','power','interval',
+const keys=['event','key','op','handle','speed','energy','angle','bounces','rate','nearest','incoming','home','size','mode','power','interval','reach','force',
   'count','spread','direction','range','after','near'] as const
 export type Key=typeof keys[number]
 type Value=string|number|boolean|undefined
+// Options of a launch that may be left out.
+const optional=(key:Key)=>key==='angle'||key==='bounces'
 // An absent option and false mean the same, a launch without an angle is straight.
 function read(op:Op,key:Key){
   const value=(op as Partial<Record<Key,Value>>)[key]
-  return value===false||key==='angle'&&!value?undefined:value
+  return value===false||optional(key)&&!value?undefined:value
 }
 // In on.tick the name is only a parameter of the function, so it never matters.
 const plain=(op:Op)=>JSON.stringify(keys.map(key=>key==='handle'&&op.event==='tick'?null:read(op,key)??null))
@@ -21,7 +23,7 @@ export const sameGroup=(a:Op,b:Op)=>a.event===b.event&&a.key===b.key
 
 function command(op:Op,name:string){
   switch(op.op){
-    case 'create':return `${name} = projectile.create({ speed: ${op.speed}, energy: ${op.energy}${op.angle?', angle: '+op.angle:''} })`
+    case 'create':return `${name} = projectile.create({ speed: ${op.speed}, energy: ${op.energy}${op.angle?', angle: '+op.angle:''}${op.bounces?', bounces: '+op.bounces:''} })`
     case 'dash':return `self.dash("${op.direction}", ${op.range})`
     case 'turn':{
       const target=op.home?'self':op.nearest===undefined?'input.cursor':`${name}.${op.incoming?'incoming':'nearest'}(${op.nearest})`
@@ -30,6 +32,7 @@ function command(op:Op,name:string){
     case 'split':return `${name}.split(${op.count}, ${op.spread})`
     case 'field':return `${name}.field(${op.size}, "${op.mode}")`
     case 'shoot':return `${name}.shoot(${op.power}, ${op.interval})`
+    case 'push':return `${name}.push(${op.reach}, ${op.force})`
     default:return `${name}.${op.op}()`
   }
 }
@@ -119,7 +122,7 @@ function outline(source:string){
     }
     if(key==='handle')return {node:expr.callee.object}
     if(op.op==='turn')return key==='rate'?{node:args[1]}:key==='nearest'?{node:args[0].arguments?.[0]}:undefined
-    const order:Partial<Record<Op['op'],Key[]>>={dash:['direction','range'],split:['count','spread'],field:['size','mode'],shoot:['power','interval']}
+    const order:Partial<Record<Op['op'],Key[]>>={dash:['direction','range'],split:['count','spread'],field:['size','mode'],shoot:['power','interval'],push:['reach','force']}
     const place=order[op.op]?.indexOf(key)??-1
     return place<0?undefined:{node:args[place]}
   }
@@ -172,11 +175,11 @@ function setCuts(o:Outline,i:number,was:Op,now:Op):Cut[]|undefined{
   }
   for(const key of keys){
     if(read(was,key)===read(now,key)||key==='home'||key==='incoming'||target&&key==='nearest'||key==='handle'&&was.event==='tick')continue
-    const value=read(now,key)??(key==='angle'?0:undefined),place=o.locate(i,was,key),node=place?.node
+    const value=read(now,key)??(optional(key)?0:undefined),place=o.locate(i,was,key),node=place?.node
     if(value===undefined)return
-    if(!node&&key==='angle'){
+    if(!node&&optional(key)){
       const at=(expr.right.arguments[0].properties as Tree[]).at(-1)!.end
-      cuts.push({from:at,to:at,insert:', angle: '+value})
+      cuts.push({from:at,to:at,insert:`, ${key}: ${value}`})
       continue
     }
     if(!node)return
@@ -257,12 +260,12 @@ export function revise(source:string,edit:Edit):{source:string,lost:boolean}|str
 
 export type Kind=Op['op']
 // What may be added to an event. Hold repeats every step, so launches stay out of it.
-export const offered=(event:Trigger):Kind[]=>event==='tick'?['turn','stop','burst','split','shoot','field']:
-  event==='hold'?['turn','shoot','split','stop','burst','field']:
-    ['create','dash','turn','split','stop','burst','field','shoot']
+export const offered=(event:Trigger):Kind[]=>event==='tick'?['turn','stop','burst','split','shoot','push','field']:
+  event==='hold'?['turn','shoot','push','split','stop','burst','field']:
+    ['create','dash','turn','split','stop','burst','field','shoot','push']
 const fresh={
   create:{speed:300,energy:30},dash:{direction:'move',range:150},turn:{rate:180},split:{count:6,spread:60},
-  stop:{},burst:{},field:{size:45,mode:'absorb'},shoot:{power:8,interval:700}
+  stop:{},burst:{},field:{size:45,mode:'absorb'},shoot:{power:8,interval:700},push:{reach:150,force:-150}
 } as const
 export function add(source:string,ops:Op[],kind:Kind,event:Trigger,key?:LabKey):Edit|string{
   const made=ops.filter((op):op is Op & {op:'create'}=>op.op==='create')

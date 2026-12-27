@@ -380,7 +380,7 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     label('↯ '+dash.cost,x,y+5,16,tone)
   }
   for(const s of w.shots){
-    if(!visible(s.p,s.field?.radius??65))continue
+    if(!visible(s.p,Math.max(65,s.field?.radius??0,s.push?.reach??0)))continue
     const r=s.radius??BULLET,prev=s.prev??s.p
     const head={x:prev.x+(s.p.x-prev.x)*fraction,y:prev.y+(s.p.y-prev.y)*fraction}
     if(s.sensor){
@@ -393,6 +393,18 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
         path([head.x,head.y,target.x,target.y],'',tone,2)
         c.setLineDash([])
         circle(target.x,target.y,36,'',tone,2)
+      }
+      c.restore()
+    }
+    if(s.push){
+      const {reach,force}=s.push
+      circle(head.x,head.y,reach,'#7a52e010','#7a52e080',2)
+      c.save()
+      // Rings run inwards for a pull and outwards for a push.
+      for(let j=0;j<3;j++){
+        const k=(t*.8+j/3)%1
+        c.globalAlpha=.55*Math.sin(k*Math.PI)
+        circle(head.x,head.y,reach*(force<0?1-k:k),'','#7a52e0',3)
       }
       c.restore()
     }

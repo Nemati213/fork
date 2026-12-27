@@ -4,9 +4,9 @@ import {dashDirections} from './abilities.ts'
 import {limits,type LabKey,type Trigger} from './lab.ts'
 
 const names:Record<Kind,string>={create:'Запустить снаряд',dash:'Рывок героя',turn:'Повернуть',split:'Разделить на осколки',
-  stop:'Остановить',burst:'Взорвать',field:'Включить поле',shoot:'Выстрелить из объекта'}
+  stop:'Остановить',burst:'Взорвать',field:'Включить поле',shoot:'Выстрелить из объекта',push:'Притянуть (−), оттолкнуть (+)'}
 const hues:Record<Kind,string>={create:'#ffc176',dash:'#20c9b0',turn:'#74d7ec',split:'#c099ff',stop:'#8fa6c8',
-  burst:'#ff8b7a',field:'#99e4ba',shoot:'#eea3d8'}
+  burst:'#ff8b7a',field:'#99e4ba',shoot:'#eea3d8',push:'#9ec6ff'}
 const events:[string,Trigger,LabKey?][]=[
   ['ЛКМ нажата','press','LMB'],['ЛКМ удерживается','hold','LMB'],['ЛКМ отпущена','release','LMB'],
   ['Space нажат','press','Space'],['Space удерживается','hold','Space'],['Space отпущен','release','Space'],
@@ -17,9 +17,9 @@ const modes={absorb:'Поглощает выстрелы',reflect:'Отража�
 const guards={always:'Каждый шаг',after:'Спустя время',near:'Когда цель рядом',both:'Спустя время, если цель рядом'}
 const sliders:[Key,string,keyof typeof limits,string][]=[
   ['after','Через','after',' мс'],['near','Цель ближе','radius',''],
-  ['speed','Скорость','speed',''],['energy','Энергия','energy',''],['angle','Угол','angle','°'],['range','Дальность','range',''],
+  ['speed','Скорость','speed',''],['energy','Энергия','energy',''],['angle','Угол','angle','°'],['bounces','Отскоки','bounces',''],['range','Дальность','range',''],
   ['nearest','Радиус поиска','radius',''],['rate','Поворот','rate','°/с'],['count','Осколки','count',''],['spread','Разлёт','spread','°'],
-  ['size','Радиус','size',''],['power','Сила','power',''],['interval','Пауза','interval',' мс']]
+  ['size','Радиус','size',''],['power','Сила','power',''],['interval','Пауза','interval',' мс'],['reach','Радиус','reach',''],['force','Сила','force','']]
 
 // The text stays the only source of truth: a block edit asks for new text, and
 // the owner calls render() after every change of the document.
@@ -107,7 +107,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     if(op.op==='dash')node.append(choice('Направление рывка',Object.fromEntries(dashDirections.map(d=>[d,directions[d]])),
       op.direction,index+':direction',direction=>set({direction})))
     if(op.op==='field')node.append(choice('Что делает поле',modes,op.mode,index+':mode',mode=>set({mode})))
-    for(const [key,label,limit,unit] of sliders)if((op as Record<string,unknown>)[key]!==undefined||key==='angle'&&op.op==='create')
+    for(const [key,label,limit,unit] of sliders)if((op as Record<string,unknown>)[key]!==undefined||(key==='angle'||key==='bounces')&&op.op==='create')
       node.append(slider(ops,index,key,label,limit,unit))
     return node
   }

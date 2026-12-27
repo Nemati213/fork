@@ -27,9 +27,9 @@ function complete(ctx:CompletionContext){
   const source=ctx.state.doc.toString()
   const names=Array.from(source.matchAll(/\blet\s+(\w+(?:\s*,\s*\w+)*)/g),m=>m[1].split(/\s*,\s*/)).flat()
   const params=Array.from(source.matchAll(/on\.tick\s*\(\s*(?:["'](?:Space|LMB)["']\s*,\s*)?\(?\s*(\w+)/g),m=>m[1])
-  const entries=['on.press','on.hold','on.release','on.tick','projectile.create','input.cursor','self.dash','speed','energy','angle',
+  const entries=['on.press','on.hold','on.release','on.tick','projectile.create','input.cursor','self.dash','speed','energy','angle','bounces',
     ...params.flatMap(p=>[p+'.age',p+'.near']),
-    ...new Set([...names,...params].flatMap(n=>['turnToward','split','stop','nearest','incoming','burst','shoot','field'].map(key=>n+'.'+key)))]
+    ...new Set([...names,...params].flatMap(n=>['turnToward','split','stop','nearest','incoming','burst','shoot','field','push'].map(key=>n+'.'+key)))]
   return {from:token?.from??ctx.pos,options:entries.map(label=>({label,type:label.includes('.')?'method':'property'}))}
 }
 const syntax=HighlightStyle.define([
@@ -244,7 +244,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     const hold=mouseOps.some(op=>op.event==='hold')
     text('labGesture',hold?'Зажмите и ведите к цели':'Выстрел')
     if(!hold)status='Код применён. Нажмите ЛКМ на поле.'
-    if(mouseOps.some(op=>op.op==='turn'&&op.incoming))text('labGesture','Запустите навстречу выстрелу')
+    if(mouseOps.some(op=>op.op==='push'&&op.force<0))text('labGesture','Бросьте воронку рядом с ботом')
+    else if(mouseOps.some(op=>op.op==='turn'&&op.incoming))text('labGesture','Запустите навстречу выстрелу')
     else if(mouseOps.some(op=>op.op==='field'))text('labGesture',onRelease?'Удерживайте для броска':'Разверните щит')
     else if(mouseOps.some(op=>op.op==='turn'&&op.home))text('labGesture','Бросьте и отойдите в сторону')
     else if(mouseOps.some(op=>op.op==='shoot'))text('labGesture','Отправьте дрона к мишеням')

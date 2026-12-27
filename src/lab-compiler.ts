@@ -131,6 +131,25 @@ on.press("LMB", () => {
 on.tick(p => {
   if (p.age >= out) p.turnToward(self, 400)
 })`],
+  ['Рикошет',`let ball
+const bounces = param(4, 1, 5)
+
+on.press("LMB", () => {
+  ball = projectile.create({ speed: 620, energy: 32, bounces: bounces })
+})`],
+  ['Воронка',`let well
+
+on.press("LMB", () => {
+  well = projectile.create({ speed: 360, energy: 60 })
+})
+
+on.tick(p => {
+  if (p.age >= 500) {
+    p.stop()
+    p.push(170, -170)
+  }
+  if (p.age >= 2200) p.burst()
+})`],
   ['Клещи',`let left, right
 
 on.press("LMB", () => {
@@ -257,20 +276,20 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
       const {object,method,args}=call(e.right)
       const options=args[0]
       if(object!=='projectile'||method!=='create'||args.length!==1||options.type!=='ObjectExpression')
-        return fail(e,'Ожидается projectile.create({ speed, energy }) и по желанию angle')
+        return fail(e,'Ожидается projectile.create({ speed, energy }) и по желанию angle, bounces')
       const values=new Map<string,number>()
       for(const p of options.properties){
         if(p.type!=='Property'||p.kind!=='init'||p.computed||p.key.type!=='Identifier'||
-          !['speed','energy','angle'].includes(p.key.name)||values.has(p.key.name))
-          return fail(p,'Укажите speed, energy и, если нужен, angle по одному разу')
-        const key=p.key.name as 'speed'|'energy'|'angle'
+          !['speed','energy','angle','bounces'].includes(p.key.name)||values.has(p.key.name))
+          return fail(p,'Укажите speed, energy и, если нужно, angle и bounces по одному разу')
+        const key=p.key.name as 'speed'|'energy'|'angle'|'bounces'
         const value=number(p.value),[min,max]=limits[key]
         if(!Number.isInteger(value)||value<min||value>max)return fail(p,key+' — целое число от '+min+' до '+max)
         values.set(key,value)
       }
       if(!values.has('speed')||!values.has('energy'))return fail(options,'Нужны оба параметра speed и energy')
       return {event,line:line(e),op:'create',handle,speed:values.get('speed')!,energy:values.get('energy')!,
-        ...(values.has('angle')&&{angle:values.get('angle')!})}
+        ...(values.has('angle')&&{angle:values.get('angle')!}),...(values.has('bounces')&&{bounces:values.get('bounces')!})}
     }
     const {object:handle,method,args}=call(e)
     if(handle==='self'){
@@ -293,6 +312,8 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     }
     if(method==='shoot'&&args.length===2)
       return {event,line:line(e),op:'shoot',handle,power:number(args[0]),interval:number(args[1])}
+    if(method==='push'&&args.length===2)
+      return {event,line:line(e),op:'push',handle,reach:number(args[0]),force:number(args[1])}
     if(method==='field'&&args.length===2){
       const mode=args[1].type==='Literal'?args[1].value:null
       if(mode!=='absorb'&&mode!=='reflect')return fail(args[1],'Режим поля — "absorb" или "reflect"')
@@ -301,7 +322,7 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     if((method==='stop'||method==='burst')&&!args.length)return {event,line:line(e),op:method,handle}
     if(method==='split'&&args.length===2)
       return {event,line:line(e),op:'split',handle,count:number(args[0]),spread:number(args[1])}
-    return fail(e,'Доступны turnToward, split, stop, burst, field и shoot. Проверьте аргументы.')
+    return fail(e,'Доступны turnToward, split, stop, burst, field, shoot и push. Проверьте аргументы.')
   }
   function emit(e:Expression,event:Trigger,param:string|undefined,guard:Context){
     if(ops.length>=MAX_OPS)return fail(e,'Максимум '+MAX_OPS+' команд')

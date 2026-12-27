@@ -1,5 +1,5 @@
 import {HZ,MAX_SHOTS,SKILL_COOLDOWN,dashDirections,dashPath,divide,price,slots,type DashDirection,type Input} from './abilities.ts'
-import {angle,clamp,distance,obstruction,type Point} from './map.ts'
+import {angle,clamp,distance,obstruction,travel,type Point} from './map.ts'
 import {spawn,type Shot} from './flight.ts'
 import type {World,Hero,Effect} from './world.ts'
 
@@ -8,21 +8,22 @@ export type LabKey='LMB'|'Space'
 export type Guard={after?:number,near?:number}
 type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard & (
   {op:'dash',direction:DashDirection,range:number} |
-  {op:'create',speed:number,energy:number,angle?:number} |
+  {op:'create',speed:number,energy:number,angle?:number,bounces?:number} |
   {op:'turn',rate:number,nearest?:number,incoming?:boolean,home?:boolean} |
   {op:'field',size:number,mode:'absorb'|'reflect'} |
   {op:'shoot',power:number,interval:number} |
+  {op:'push',reach:number,force:number} |
   {op:'stop'|'burst'} |
   {op:'split',count:number,spread:number}
 )
-export const VERSION=6
+export const VERSION=7
 export type Program={version:typeof VERSION,ops:Instruction[]}
 export type LabState={
   program:Program,down:boolean,spaceDown:boolean,spent:number,notice:string,error:string,armed:boolean,blocked:number
 }
 export const labStarts=[{x:-145,y:40},{x:205,y:40},{x:50,y:212},{x:23,y:-110}]
 export const MAX_OPS=16
-export const limits={speed:[80,900],energy:[1,100],rate:[0,720],angle:[-180,180],count:[2,MAX_SHOTS],spread:[0,360],
+export const limits={speed:[80,900],energy:[1,100],rate:[0,720],angle:[-180,180],bounces:[0,5],reach:[16,220],force:[-200,200],count:[2,MAX_SHOTS],spread:[0,360],
   range:[40,240],
   after:[0,Math.floor((4*HZ-1)*1000/HZ)],radius:[1,320],size:[16,110],power:[1,40],interval:[150,4000]} as const
 const rad=Math.PI/180
@@ -30,6 +31,11 @@ const rad=Math.PI/180
 // homing shot flies a wide arc and can be dodged. Slow and stopped objects are free.
 export const GRIP=100000
 export const turnRate=(rate:number,speed:number)=>speed*HZ*rate>GRIP?GRIP/(speed*HZ):rate
+
+// A bounce costs as much as in a kit. A push takes 1 energy of the object for
+// every 20 units of forced way. All pushes together stay slower than a walking
+// hero (4.7 per step), so it is always possible to walk away.
+export const BOUNCE_COST=3,PUSH_UNITS=20,PUSH_LIMIT=3.5
 
 export function checkOp(op:Instruction){
   const check=(key:keyof typeof limits,value:number)=>{
@@ -47,18 +53,20 @@ export function checkOp(op:Instruction){
     case 'dash':
       if(op.handle!=='self'||(op.event!=='press'&&op.event!=='release'))return 'Рывок доступен только при нажатии или отпускании'
       return dashDirections.includes(op.direction)?check('range',op.range):'Неизвестное направление рывка'
-    case 'create':return check('speed',op.speed)||check('energy',op.energy)||(op.angle===undefined?'':check('angle',op.angle))
+    case 'create':return check('speed',op.speed)||check('energy',op.energy)||(op.angle===undefined?'':check('angle',op.angle))||
+      (op.bounces===undefined?'':check('bounces',op.bounces)||(op.energy>op.bounces*BOUNCE_COST?'':'Для '+op.bounces+' отскоков нужно минимум '+(op.bounces*BOUNCE_COST+1)+' энергии'))
     case 'turn':return check('rate',op.rate)||(op.nearest===undefined?'':check('radius',op.nearest))
     case 'field':return check('size',op.size)||(['absorb','reflect'].includes(op.mode)?'':'Выберите absorb или reflect')
     case 'shoot':return check('power',op.power)||check('interval',op.interval)
+    case 'push':return check('reach',op.reach)||check('force',op.force)
     case 'stop':case 'burst':return ''
     case 'split':return check('count',op.count)||check('spread',op.spread)
     default:return 'Неизвестная операция'
   }
 }
 
-const fields:Record<string,string[]>={dash:['direction','range'],create:['speed','energy','angle'],turn:['rate','nearest','incoming','home'],
-  field:['size','mode'],shoot:['power','interval'],stop:[],burst:[],split:['count','spread']}
+const fields:Record<string,string[]>={dash:['direction','range'],create:['speed','energy','angle','bounces'],turn:['rate','nearest','incoming','home'],
+  field:['size','mode'],shoot:['power','interval'],push:['reach','force'],stop:[],burst:[],split:['count','spread']}
 
 // Accept a program built outside the editor. Known fields are copied one by one,
 // so nothing else from the data reaches the simulation. Returns a reason on failure.
@@ -86,8 +94,8 @@ export function readProgram(value:unknown):Program|string{
 
 // What all programs see in one step. With live positions a hero would react to the
 // dash of a smaller ID at once and to the dash of a larger one a step later.
-export type Seen={heroes:{id:number,p:Point}[],shots:Shot[]}
-export const look=(w:World):Seen=>({heroes:w.heroes.filter(h=>!h.dead&&!h.shield).map(({id,p})=>({id,p})),shots:[...w.shots]})
+export type Seen={heroes:{id:number,p:Point}[],shots:Shot[],moves:Map<number,Point>}
+export const look=(w:World):Seen=>({heroes:w.heroes.filter(h=>!h.dead&&!h.shield).map(({id,p})=>({id,p})),shots:[...w.shots],moves:new Map()})
 
 // Only visible enemy positions enter the targeting calculation. Heroes are sorted
 // by ID in step(), so equal distances always resolve to the same target.
@@ -112,6 +120,14 @@ function scan(seen:Seen,s:Shot,radius:number,incoming=false){
   }
   s.sensor={radius,target}
   return true
+}
+
+// Pushes of all objects add up first, so their order changes nothing.
+export function shove(w:World,{moves}:Seen){
+  for(const h of w.heroes){
+    const m=moves.get(h.id)
+    if(m&&(m.x||m.y))h.p=travel(h.p,Math.atan2(m.y,m.x),Math.min(PUSH_LIMIT,Math.hypot(m.x,m.y)))
+  }
 }
 
 // Energy of the hero that one press, hold step or release can ask for at most.
@@ -146,7 +162,7 @@ export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number,
   if(program.ops.some(op=>op.event!=='tick'&&op.key&&actions[op.key]==='press')){
     lab.spent=0;lab.error='';lab.notice=''
   }
-  for(const shot of w.shots)if(shot.owner===me.id&&shot.born!==undefined)delete shot.sensor
+  for(const shot of w.shots)if(shot.owner===me.id&&shot.born!==undefined){delete shot.sensor;delete shot.push}
   // Like the arena, let the skill act first. Each control has its own transaction.
   for(const key of ['Space','LMB'] as const){
     if(!actions[key])continue
@@ -176,7 +192,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
   let position=!dashCool&&active.some(op=>op.op==='dash')?me.prev:me.p
   const instance=target?{...target}:undefined
   const shots=target?w.shots.map(s=>s===target?instance!:s):w.shots.map(s=>({...s}))
-  const effects:Effect[]=[]
+  const effects:Effect[]=[],moves:[number,Point][]=[]
   const reserved=w.queue.filter(e=>e.owner===me.id).flatMap(e=>e.packets).reduce((n,s)=>n+slots(s),0)
   let used=shots.reduce((n,s)=>s.owner===me.id?n+slots(s):n,reserved)
   for(const op of active){
@@ -201,8 +217,8 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
       energy-=op.energy
       used++
       if(s)delete s.handle
-      const shot=spawn({aim:input.aim+(op.angle??0)*rad,power:op.energy,speed:op.speed/HZ,radius:9,
-        turn:0,bounces:0,blast:false,split:false},position,me.id,w.tick)
+      const shot=spawn({aim:input.aim+(op.angle??0)*rad,power:op.energy-(op.bounces??0)*BOUNCE_COST,speed:op.speed/HZ,radius:9,
+        turn:0,bounces:op.bounces??0,blast:false,split:false},position,me.id,w.tick)
       shot.life=4*HZ
       shot.born=w.tick
       shot.originKey=op.key
@@ -237,6 +253,22 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
           split:false,blast:false},s.p,s.owner,w.tick))
         effects.push({kind:'shot',id:s.owner,p:s.p,aim:s.aim})
         notice='Выстрел объекта · −'+op.power+' энергии'
+      }else if(op.op==='push'){
+        s.push={reach:op.reach,force:op.force}
+        const step=Math.abs(op.force)/HZ
+        let way=s.pushed??0
+        for(const h of seen.heroes){
+          const d=distance(s.p,h.p)
+          if(h.id===s.owner||d>op.reach||!step||obstruction(s.p,h.p,0)!==Infinity)continue
+          // Pull no further than to the center itself.
+          const size=op.force<0?Math.min(step,d):step,a=d>.01?angle(s.p,h.p):s.aim,k=Math.sign(op.force)*size
+          moves.push([h.id,{x:Math.cos(a)*k,y:Math.sin(a)*k}])
+          way+=size
+        }
+        const cost=Math.floor((way+1e-8)/PUSH_UNITS)
+        if(s.power<=cost)return fail(line,'На притяжение не осталось энергии снаряда')
+        s.power-=cost
+        s.pushed=way-cost*PUSH_UNITS
       }else if(op.op==='stop'){
         if(!s.speed)continue
         const cost=Math.ceil(s.speed*HZ/300)
@@ -308,5 +340,9 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
   // Firing ends the protection after a respawn, for drones as well.
   if(effects.some(e=>e.kind==='shot'))me.shield=0
   w.effects.push(...effects)
+  for(const [id,m] of moves){
+    const sum=seen.moves.get(id)??{x:0,y:0}
+    seen.moves.set(id,{x:sum.x+m.x,y:sum.y+m.y})
+  }
   return oldCount
 }

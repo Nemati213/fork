@@ -71,6 +71,13 @@ test('a launch angle appears, changes and keeps its setting',()=>{
   assert.throws(()=>compile(direct.replace('-90, 90','-190, 90')),/a = -190/)
 })
 
+test('bounces join a launch that has none, a push is added with a name',()=>{
+  const source=sample('Клещи'),{ops}=compile(source)
+  assert.match(set(source,1,{bounces:2}),/angle: 70, bounces: 2 \}/)
+  assert.match(change(source,add(source,ops,'push','tick')),/p\.push\(150, -150\)/)
+  assert.match(revise(source,{set:0,op:{...ops[0],energy:10,bounces:5}}),/16 энергии/)
+})
+
 test('the slider of a block obeys the range of the author',()=>{
   const source=sample('Дробовик'),{ops}=compile(source)
   assert.deepEqual(tunedBy(source,1,ops[1],'count'),[3,12])
@@ -177,7 +184,7 @@ test('random block edits always give exactly the asked commands',()=>{
   const random=n=>((seed=Math.imul(seed,1103515245)+12345&0x7fffffff)>>>12)%n
   const events=[['press','LMB'],['hold','LMB'],['release','LMB'],['press','Space'],['release','Space'],['tick'],['tick','LMB']]
   const fields={speed:'speed',energy:'energy',rate:'rate',count:'count',spread:'spread',range:'range',after:'after',near:'radius',
-    nearest:'radius',size:'size',power:'power',interval:'interval',angle:'angle'}
+    nearest:'radius',size:'size',power:'power',interval:'interval',angle:'angle',bounces:'bounces',reach:'reach',force:'force'}
   let kept=0,total=0
   for(const [name,start] of samples){
     let source='// метка\n'+start
