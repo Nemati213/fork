@@ -2,7 +2,7 @@ import '@fontsource-variable/nunito'
 import './style.css'
 import {workshop} from './workshop.ts'
 import { HZ, idle, kits, abilityName, shotCost, SKILL_COOLDOWN, payloadCost } from './abilities.ts'
-import { step, create, createBattle, bots, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
+import { step, create, createBattle, changeProgram, bots, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
 import { actionCost, dashPreview, type Program } from './lab.ts'
 import { Controls, defaults, actions } from './controls.ts'
 import { hear, toggleSound, unlock } from './audio.ts'
@@ -28,15 +28,17 @@ let inLab=false
 let current=kits[0]
 const sessions:{free:World,round:World,code?:World}={free:create(current),round:create(current,'round')}
 let match=sessions.free,world=match
-let programName='',cancelHeld=false
+let programName='',battleSource='',cancelHeld=false
 const recap=new Recap(),journal=new Journal(),replay=new Replay()
 let replaying=false
+// The program that has just won. Its code can be opened for a few seconds after the return too.
+let offer={name:'',until:0}
 const note=(what:string)=>journal.note(what,performance.now()/1000)
 // The kit at the moment the workshop opened, to tell a look from a change.
 let untouched=''
 function weaponOf(id:number){
   const player=online?.remote?.players.find(p=>online!.remote!.swap(p.id)===id)
-  return player?.title??match.heroes.find(h=>h.id===id)?.kit.name??''
+  return player?.title??match.rivals?.[id]??match.heroes.find(h=>h.id===id)?.kit.name??''
 }
 // While online is set, match is the latest frame of the host's battle.
 let online:Online|undefined
@@ -116,6 +118,11 @@ window.onkeydown=e=>{
       if(other>=0)bindings[other]=bindings[capture]
       bindings[capture]=e.code;capture=-1;keyButtons()
     }
+    return
+  }
+  if(e.code==='Enter'&&performance.now()<offer.until){
+    e.preventDefault()
+    if(!e.repeat)el('openRival').click()
     return
   }
   if(bindings.includes(e.code)){
@@ -201,7 +208,7 @@ function show(next:string){
   el(editing?'applyKit':'resume').focus({preventScroll:true})
 }
 function switchTo(range:boolean){
-  recap.clear();replay.clear()
+  recap.clear();replay.clear();offer.until=0
   if(online){
     // Practice runs locally while the hero waits in the network battle.
     world=range?create(current,'range'):match
@@ -231,13 +238,10 @@ function fight(program:Program,name:string){
     location.hash=''
     return
   }
-  const battle=sessions.code
-  if(battle){
-    battle.codes![0].program=program
-    battle.codes![0].error=battle.codes![0].notice=''
-    battle.shots=battle.shots.filter(s=>s.owner)
-  }else sessions.code=createBattle(program)
-  match=sessions.code!
+  battleSource=lab!.source
+  if(sessions.code)changeProgram(sessions.code,program)
+  else sessions.code=createBattle(program,lab!.rivals())
+  match=sessions.code
   switchTo(false)
   location.hash=''
 }
@@ -375,7 +379,8 @@ function hud(now:number){
   const dock=docks.find(p=>distance(p,me.p)<650)
   if(free)text('district',dock?.name??(Math.abs(me.p.x)<820&&Math.abs(me.p.y)<660?'Центр':Math.abs(me.p.x)>Math.abs(me.p.y)?(me.p.x>0?'Восток':'Запад'):(me.p.y>0?'Юг':'Север')))
   const repairing=free&&dock&&distance(me.p,dock)<=DOCK_RADIUS&&me.hp<100&&!me.dead
-  text('reward',replaying?'▶ Повтор':now<rewardUntil?reward:repairing?(me.hurt?'Ремонт через '+Math.ceil(me.hurt/HZ)+' с':'Идёт ремонт'):'')
+  text('reward',replaying?'▶ Повтор':now<rewardUntil?reward:repairing?(me.hurt?'Ремонт через '+Math.ceil(me.hurt/HZ)+' с':'Идёт ремонт'):
+    now<offer.until&&!me.dead?'Enter — открыть код «'+offer.name+'»':'')
   el('back').hidden=!world.range
   board.hidden=world.range
   const contested=world.control===-2&&distance(world.zone,me.p)<=ZONE&&!me.dead
@@ -404,7 +409,15 @@ function hud(now:number){
   el('dash').classList.toggle('empty',me.energy<skill)
   el('hint').hidden=started||world.range
   text('hintTab',code?'Изменить код':'Мастерская')
-  text('feedback',me.dead?names[me.killer]+' уничтожил вас · Возрождение через '+Math.ceil(me.dead/HZ)+' с'+(code?' · Tab — изменить код':'')+(recap.text?'\n'+recap.text:''):now<expires?notice:'')
+  const rival=me.dead&&world.rivals?.[me.killer]
+  if(rival)offer={name:rival,until:now+5000}
+  const message=me.dead?names[me.killer]+' уничтожил вас'+(rival?' · «'+rival+'»':'')+
+    ' · Возрождение через '+Math.ceil(me.dead/HZ)+' с'+(code?' · Tab — изменить код':'')+
+    (recap.text?'\n'+recap.text:''):now<expires?notice:''
+  el('feedback').hidden=!message
+  text('message',message)
+  el('openRival').hidden=!rival
+  if(rival)text('rivalLabel','Открыть код «'+rival+'»')
   if(world.range)return
   const order=ranking(world)
   const visible=order.slice(0,innerWidth<=765||innerHeight<=570?3:5)
@@ -426,6 +439,21 @@ function hud(now:number){
 }
 let last=performance.now(),acc=0,clock=1
 el('menuLab').onclick=el('openLab').onclick=()=>{location.hash='lab'}
+el('openRival').onclick=()=>{
+  if(performance.now()>=offer.until||!lab||inLab||panel.open)return
+  offer.until=0
+  location.hash='lab'
+  void route()
+  lab.openSample(offer.name,battleSource)
+}
+// The same weapon as a program, a first step from sliders to code.
+el('asCode').onclick=async()=>{
+  const lab=await openLaboratory()
+  note('Сборка «'+current.name+'» как код')
+  location.hash='lab'
+  await route()
+  lab.openKit(current)
+}
 el('labExit').onclick=()=>{location.hash=''}
 async function openLaboratory(){
   if(!lab){

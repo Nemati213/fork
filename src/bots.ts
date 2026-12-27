@@ -1,5 +1,6 @@
 import {angle,along,contact,distance,docks,obstruction,R,valid,walls,type Point} from './map.ts'
 import {idle,type Input} from './abilities.ts'
+import {actionCost} from './lab.ts'
 import type {World,Hero} from './world.ts'
 
 function nearest<T extends Point>(p:Point,points:T[],limit=Infinity){
@@ -79,8 +80,28 @@ function intent(w:World,h:Hero):Input{
     s.owner!==id&&contact(s.p,along(s.p,s.aim,127),p,p,R+6)<1)
   const walk=threat?aim+Math.PI/2:steer(p,goal)
   const pace=Math.min(.48+(id%4)*.045,distance(p,goal)/5)
-  return {aim,x:Math.cos(walk)*pace,y:Math.sin(walk)*pace,dash:threat,
-    fire:!!target&&(w.tick+id*13)%Math.round((40+(id%5)*4)*(1+.6*ease))===0}
+  // Guided shots correct some of the aim error. Give beginners a longer opening.
+  const rival=w.rivals?.[id]
+  const period=Math.round((40+(id%5)*4)*(1+(rival?1.2:.6)*ease)),clock=w.tick+id*13
+  const fire=!!target&&clock%period===0
+  const input:Input={aim,x:Math.cos(walk)*pace,y:Math.sin(walk)*pace,dash:threat,fire}
+  if(!rival)return input
+
+  const {program,down}=w.codes![id]
+  input.cursor=target??goal
+  // Guide the last launch until it can spread just in front of the target.
+  if(down&&program.ops.some(op=>op.key==='LMB'&&op.event==='release')){
+    const shot=w.shots.find(s=>s.owner===id&&s.handle&&s.originKey==='LMB')
+    input.fire=!!target&&!!shot&&w.tick-shot.born!<55&&distance(shot.p,target)>65
+    input.dash=false
+  }else if(fire||threat){
+    // Alternate a second attack with the first. Save a movement skill for dodging.
+    const dodge=program.ops.some(op=>op.key==='Space'&&op.op==='dash')
+    const skill=actionCost(program,'Space'),gun=actionCost(program,'LMB')
+    input.dash=skill>0&&h.energy>=skill&&(dodge?threat:fire&&(!gun||clock%(2*period)!==0))
+    input.fire=fire&&!input.dash&&gun>0&&h.energy>=gun
+  }
+  return input
 }
 
 // A network room also drives hero 0 while no player holds that seat.

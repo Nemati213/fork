@@ -15,7 +15,7 @@ export type Trial={
   still?:boolean,
   // Nothing moves or shoots before the first press.
   waits?:boolean,armed?:boolean,ring?:Point&{r:number},
-  act?:(w:World)=>Record<number,Input>,
+  act?:(w:World,run:Run)=>Record<number,Input>,
   check:(w:World,run:Run)=>number|string
 }
 // Drops of poison are not hits. Only the hero attacks here.
@@ -49,16 +49,18 @@ export const trials:Trial[]=[
       const {p,dead}=w.heroes[1]
       return Number(!dead&&distance(p,w.ring!)<=w.ring!.r)
     }},
-  {id:'ambush',name:'Засада',goal:'Отпустите клавиши и ждите. Снаряд должен попасть в бота через 2,5 секунды или позже.',
-    hint:'Остановленный снаряд ждёт до 4 секунд. if (p.near(105)) p.burst() взорвёт его рядом с ботом.',
-    total:1,unit:'',start:home,still:true,bot:2,foes:{2:{x:130,y:130}},check:(w,run)=>run.quiet>=2.5*HZ?struck(w).length:0},
-  {id:'runner',name:'Бегун',goal:'Попадите в бегуна три раза за 3 секунды.',
+  {id:'ambush',name:'Засада',goal:'Бот выбегает из-за стены, только если 2 секунды не трогать клавиши. Попадите в него.',
+    hint:'Остановленный снаряд ждёт до 4 секунд. if (p.near(105)) p.burst() взорвёт его, когда бот окажется рядом.',
+    total:1,unit:'',start:{x:140,y:-12},still:true,bot:2,foes:{2:{x:528,y:-12}},
+    act:({heroes:[,,h]},{quiet})=>({2:walk(h.p,{x:528,y:quiet>=2*HZ&&(quiet-2*HZ)%110<60?200:-12},1)}),
+    check:(w,run)=>run.quiet>=2*HZ?struck(w).length:0},
+  {id:'runner',name:'Бегун',goal:'Попадите в бегуна три раза за 3 секунды. Один залп считается за один раз.',
     hint:'turnToward(p.nearest(200), 300) в on.tick ведёт снаряд к цели сам. Медленный снаряд поворачивает круче быстрого.',
     total:3,unit:'из 3',start:home,bot:1,foes:{1:{x:150,y:90}},
     // Uneven turns, so that a steady lead does not work.
     act:({tick,heroes:[,h]})=>({1:walk(h.p,{x:150+50*Math.sin(tick*.021),y:90+110*Math.sin(tick*.053)+50*Math.sin(tick*.117)},1)}),
     check:(w,run)=>{
-      if(struck(w).length)run.hits.push(run.ticks)
+      if(struck(w).length&&!(run.ticks-run.hits.at(-1)!<HZ/3))run.hits.push(run.ticks)
       return run.hits.filter(t=>run.ticks-t<=3*HZ).length
     }},
   {id:'thrift',name:'Бережливость',goal:'Уничтожьте мишень, потратив не больше '+BUDGET+' энергии. Прямого урона на это не хватит.',
@@ -101,7 +103,7 @@ export class Attempt{
     const waiting=trial.waits&&!run.ticks&&!input.fire&&!input.dash
     lab!.armed=!!trial.armed&&!waiting
     run.quiet=input.fire||input.dash?0:run.quiet+1
-    step(world,{0:trial.still?{...input,x:0,y:0}:input,...(waiting?{2:idle}:trial.act?.(world))})
+    step(world,{0:trial.still?{...input,x:0,y:0}:input,...(waiting?{2:idle}:trial.act?.(world,run))})
     if(waiting||this.lost||this.mark)return
     run.ticks++
     if(trial.still&&distance(world.heroes[0].p,trial.start)>1){this.lost='Герой сошёл с места';return}

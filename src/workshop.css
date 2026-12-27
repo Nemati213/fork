@@ -90,7 +90,7 @@
 #builder #applyKit svg{fill:white;width:16px}
 #builder #reset,#builder #removeKit{background:transparent;font-size:14px;padding:6px}
 #builder #removeKit{color:#d54b5f}
-#builder #try{padding:12px 18px;color:#1771e8}
+#builder #try,#builder #asCode{padding:12px 18px;color:#1771e8}
 #kitName,#labName{border:1px solid #c8d8ec;border-radius:10px;font:800 17px "Nunito Variable",sans-serif;padding:9px;cursor:text;color:#25385a}
 #kit{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px}
 #saveDialog::backdrop{background:#1934583d;backdrop-filter:blur(2px)}
@@ -129,7 +129,7 @@
  #barrels button{padding:3px}
  #benchFoot{gap:6px}
  #benchFoot button{font-size:14px}
- #builder #applyKit,#builder #try{padding:10px 13px}
+ #builder #applyKit,#builder #try,#builder #asCode{padding:10px 13px}
  #benchMessage{font-size:12px}
  .live{font-size:10px;padding:4px 7px}
  #builder #repeat{width:24px;height:24px}
@@ -145,7 +145,7 @@
  #guide,.energyScale{grid-column:span 2;min-height:0}
  #benchFoot{position:sticky;bottom:0;background:white;flex-wrap:wrap}
  #benchMessage:not(:empty){order:-1;flex:0 0 100%}
- #builder #applyKit,#builder #try{padding:9px}
+ #builder #applyKit,#builder #try,#builder #asCode{padding:9px}
  #builder #reset{font-size:12px}
  #builder #reset svg{display:none}
  #builder .live{display:none}

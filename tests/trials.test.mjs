@@ -48,12 +48,12 @@ const solutions={
       (t,w)=>({fire:t<3,at:w.shots[0]?.p.x>150?{x:250,y:40}:{x:180,y:-70}})]
   ],
   ambush:[
-    [`let m\non.press("LMB", () => { m = projectile.create({speed: 300, energy: 40}) })\non.tick(p => { if (p.age >= 1000) p.stop(); if (p.age >= 2600) { if (p.near(105)) p.burst() } })`,(t)=>({fire:t<3,at:{x:150,y:110}})],
-    [`let d\non.press("LMB", () => { d = projectile.create({speed: 250, energy: 70}) })\non.tick(p => { if (p.age >= 600) { p.stop(); p.turnToward(p.nearest(300), 300); p.shoot(6, 500) } })`,t=>({fire:t<3,at:{x:150,y:110}})]
+    [`let m\non.press("LMB", () => { m = projectile.create({speed: 300, energy: 40}) })\non.tick(p => { if (p.age >= 1250) { p.stop(); if (p.near(105)) p.burst() } })`,t=>({fire:t<3,at:{x:500,y:150}})],
+    [`let d\non.press("LMB", () => { d = projectile.create({speed: 250, energy: 70}) })\non.tick(p => { if (p.age >= 1200) { p.stop(); p.turnToward(p.nearest(300), 300) } if (p.age >= 2200) p.shoot(6, 250) })`,t=>({fire:t<3,at:{x:460,y:140}})]
   ],
   runner:[
     [shot(420,20)+'\non.tick(p => p.turnToward(p.nearest(260), 500))',foe(1,50)],
-    [`let a\non.press("LMB", () => { a = projectile.create({speed: 500, energy: 26}); a.split(9, 60) })`,foe(1,60)]
+    [`let a\non.press("LMB", () => { a = projectile.create({speed: 600, energy: 22}); a.split(11, 80) })`,foe(1,40)]
   ],
   thrift:[
     [shot(540,17)+'\non.hit(p => p.poison(16))',each(100)],
@@ -129,6 +129,14 @@ test('a failure is explained, waiting trials start with the first press, the mar
   const a=play('volley',source+'\non.press("Space", () => { a = projectile.create({speed: 80, energy: 10, angle: 180}) })',(t,w)=>t<60?{dash:t%30<3}:act(t-60,w))
   assert.equal(a.mark.energy,50)
   assert.equal(a.lost,'')
+})
+
+test('a slow straight shot is not an ambush and one volley is one hit',()=>{
+  // Both were found by a player who had only the description of the language.
+  for(let speed=80;speed<=300;speed+=10)
+    assert.ok(!play('ambush',shot(speed,30),foe(2,1e4),HZ*6).mark,String(speed))
+  const fan=play('runner',`let a\non.press("LMB", () => { a = projectile.create({speed: 900, energy: 40}); a.split(16, 60) })`,foe(1,1e4),HZ*3)
+  assert.equal(fan.progress,1)
 })
 
 test('poison drops are not hits and attempts repeat exactly',()=>{

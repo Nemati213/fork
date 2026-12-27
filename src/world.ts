@@ -29,7 +29,8 @@ export type World={
   effects:Effect[],gems:(Point & {wait:number})[],control:number,
   // A hero listed in codes acts through a Lab program instead of a kit.
   // lab marks the practice range and is the same object as codes[0].
-  codes?:Record<number,LabState>,lab?:LabState,
+  // rivals names the bundled programs of local bots.
+  codes?:Record<number,LabState>,lab?:LabState,rivals?:Record<number,string>,
   // The range has fixed places. targets and ring only change the picture.
   starts?:Point[],targets?:number[],ring?:Point&{r:number},
   // The hero a replay points at.
@@ -61,10 +62,26 @@ export function createLab(program:Program,armed=false,starts:Point[]=labStarts){
 export function labState(program:Program,armed=false):LabState{
   return {program,down:false,spaceDown:false,spent:0,used:0,notice:'',error:'',armed,blocked:0}
 }
-// The usual arena and bots. Hero 0 acts through a program instead of a kit and
-// pays the same energy for the same effect.
-export function createBattle(program:Program):World{
-  return {...create(),codes:{0:labState(program)}}
+export type Rival={name:string,program:Program}
+export function createBattle(program:Program,rivals:Rival[]=[]):World{
+  const w:World={...create(),codes:{0:labState(program)}}
+  // Two chase the zone, three guard different docks. Only local bots get sample names.
+  if(rivals.length){
+    w.rivals={}
+    for(const [i,id] of [2,12,4,6,8].entries()){
+      const rival=rivals[i%rivals.length]
+      w.codes![id]=labState(rival.program)
+      w.rivals[id]=rival.name
+    }
+  }
+  return w
+}
+
+export function changeProgram(w:World,program:Program){
+  const me=w.codes![0]
+  me.program=program
+  me.error=me.notice=''
+  w.shots=w.shots.filter(s=>s.owner)
 }
 export const ranking=(w:World)=>[...w.heroes].sort((a,b)=>b.score-a.score||b.kills-a.kills||a.id-b.id)
 

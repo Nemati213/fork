@@ -65,6 +65,8 @@ export type Slow=[percent:number,steps:number]
 export const stronger=(a:Slow|undefined,b:Slow)=>a&&(a[0]>b[0]||a[0]===b[0]&&a[1]>=b[1])?a:b
 export const pace=(h:{slow?:Slow})=>h.slow?(100-h.slow[0])/100:1
 
+// Radius of a created round. Its fragments and bullets are smaller.
+export const BODY=9
 export const launchCost=(op:{energy:number,bounces?:number})=>op.energy+(op.bounces??0)*BOUNCE_COST
 
 export function checkOp(op:Instruction){
@@ -308,7 +310,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
       energy-=cost
       used++
       if(s)delete s.handle
-      const shot=spawn({aim:input.aim+(op.angle??0)*rad,power:op.energy,speed:op.speed/HZ,radius:9,
+      const shot=spawn({aim:input.aim+(op.angle??0)*rad,power:op.energy,speed:op.speed/HZ,radius:BODY,
         turn:0,bounces:op.bounces??0,blast:false,split:false},position,me.id,w.tick)
       shot.life=4*HZ
       shot.born=w.tick

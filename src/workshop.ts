@@ -10,6 +10,7 @@ const paths:Record<string,string>={
   reset:'M4 10a8.3 8.3 0 1 1 1 7M4 4v6h6',
   trash:'M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7',
   play:'M6 4v16l14-8z',
+  code:'M8 5 2 12l6 7M16 5l6 7-6 7',
   fan:'M12 20V3m-3 3 3-3 3 3M9 19 2 9m0 4V9h4m9 10 7-10m-4 0h4v4',
   row:'M4 19V5M1 8l3-3 3 3m5 11V5M9 8l3-3 3 3m5 11V5m-3 3 3-3 3 3',
   ring:'M12 2v5m0 10v5M2 12h5m10 0h5M5 5l3 3m8 8 3 3M5 19l3-3m8-8 3-3M12 10a2 2 0 1 1-.01 0',
@@ -248,7 +249,7 @@ export function workshop(equip:(k:Kit)=>void){
     const bad=!!problem||!validKit(k)
     message.textContent=bad?problem||'Проверьте параметры сборки.':comboWarning(k)
     message.classList.toggle('warn',!!message.textContent)
-    for(const id of ['saveKit','try','applyKit'])el<HTMLButtonElement>(id).disabled=bad
+    for(const id of ['saveKit','asCode','try','applyKit'])el<HTMLButtonElement>(id).disabled=bad
     el('removeKit').hidden=index<originalCount
     el('gunTools').hidden=aux
     el('moveTools').hidden=!aux

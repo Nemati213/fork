@@ -7,7 +7,7 @@ import {javascript} from '@codemirror/lang-javascript'
 import {HighlightStyle,syntaxHighlighting,bracketMatching} from '@codemirror/language'
 import {autocompletion,closeBrackets,completionStatus,type CompletionContext} from '@codemirror/autocomplete'
 import {tags} from '@lezer/highlight'
-import {HZ} from './abilities.ts'
+import {HZ,type Kit} from './abilities.ts'
 import {dashPreview} from './lab.ts'
 import {createLab,step} from './world.ts'
 import {draw,record,aim,labCursor,mouse,resetCamera} from './view.ts'
@@ -15,6 +15,7 @@ import {hear,unlock} from './audio.ts'
 import {keep,loadShelf,storeShelf} from './programs.ts'
 import {blockEditor} from './lab-blocks-ui.ts'
 import {brief} from './lab-brief.ts'
+import {kitCode} from './kit-code.ts'
 import type {Program} from './lab.ts'
 import {Attempt,better,readMarks,trials,TRIALS_KEY,type Mark,type Trial} from './trials.ts'
 
@@ -216,7 +217,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     text('labStatus',err||(dirty?'Черновик · на поле действует прежний код':status))
     el('labStatus').className=err?'error':dirty?'draft':'ok'
     const undo=el('labUndo') as HTMLButtonElement
-    undo.disabled=!dirty&&!previous
+    undo.disabled=!dirty&&!previous&&!back
   }
   function release(){
     keys.clear()
@@ -368,6 +369,20 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     field.focus({preventScroll:true})
     return true
   }
+  // A visit to the Lab may have left both a different draft and a different
+  // applied program. Undo should restore the actual loadout even after edits.
+  let back:{code:string,source:string,draft:string}|undefined
+  function bring(name:string,code:string,source:string){
+    // Somebody else's code is for looking at, not for the current trial.
+    attempt=undefined
+    if(!back||back.source!==source||current()!==working)back={code,source,draft:current()}
+    back.code=code
+    view(false)
+    setSource(code)
+    apply()
+    status='Код «'+name+'» применён. До перезагрузки «Откатить» вернёт ваш код'+(back.draft!==source?' и черновик':'')+'.'
+    refresh()
+  }
   select.onchange=()=>{
     const index=Number(select.value.slice(1))
     setSource(select.value[0]==='m'?shelf.saved[index].source:samples[index][1])
@@ -451,7 +466,15 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   el('labHelp').onclick=()=>help(!!el('labDocs').hidden)
   el('labUndo').onclick=()=>{
     if(editor.state.doc.toString()!==working){setSource(working);refresh()}
-    else if(previous){setSource(previous);apply()}
+    // Own edits of the borrowed code are taken back first.
+    else if(back?.code===working){
+      const {source,draft}=back
+      back=undefined
+      view(false)
+      setSource(source)
+      apply()
+      if(draft!==source)setSource(draft)
+    }else if(previous){setSource(previous);apply()}
   }
   function keydown(e:KeyboardEvent){
     if(box.open||trialBox.open)return
@@ -545,6 +568,12 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   menu()
   knobs()
   reset()
-  return {frame,get program(){return program},get title(){return title()},keydown,pointer,release,keyup:(key:string)=>keys.delete(key),
+  return {frame,rivals:compiler.rivals,get source(){return working},
+    openSample(name:string,source:string){
+      const sample=samples.find(([label])=>label===name)
+      if(sample)bring(name,sample[1],source)
+    },
+    openKit(kit:Kit){bring(kit.name,kitCode(kit),working)},
+    get program(){return program},get title(){return title()},keydown,pointer,release,keyup:(key:string)=>keys.delete(key),
     up:()=>{down=false},open:()=>{resetCamera(world.heroes[0].p);editor.requestMeasure()}}
 }

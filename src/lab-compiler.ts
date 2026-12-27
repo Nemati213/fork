@@ -236,6 +236,13 @@ on.press("Space", () => {
 })`]
 ]
 
+export function rivals(){
+  return ['Мина','Узкий веер','Самонаведение','Дрон-стрелок','Заморозка'].map(name=>{
+    const [,source]=samples.find(([label])=>label===name)!
+    return {name,program:compile(source)}
+  })
+}
+
 export class LabError extends Error{
   line:number
   constructor(line:number,message:string){
