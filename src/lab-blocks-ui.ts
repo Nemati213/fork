@@ -74,6 +74,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     const op=ops[index],place=group.indexOf(index),node=document.createElement('div')
     const set=(fields:object)=>change({set:index,op:{...now()[index],...fields} as Op})
     node.className='block'
+    node.dataset.op=String(index)
     node.style.setProperty('--hue',hues[op.op])
     const head=document.createElement('div'),title=document.createElement('strong')
     title.textContent=names[op.op]

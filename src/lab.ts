@@ -23,7 +23,9 @@ export type Program={version:typeof VERSION,ops:Instruction[]}
 export type LabState={
   program:Program,down:boolean,spaceDown:boolean,notice:string,error:string,armed:boolean,blocked:number,
   // Energy of the last action and of the whole life of this state.
-  spent:number,used:number
+  spent:number,used:number,
+  // Commands that worked in the last step, by their place in the program. Only the range asks for them.
+  ran?:number[]
 }
 export const labStarts=[{x:-145,y:40},{x:205,y:40},{x:50,y:212},{x:23,y:-110}]
 export const MAX_OPS=16
@@ -216,6 +218,7 @@ export function dashPreview(program:Program,start:Point,input:Input,shots:Shot[]
 export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number,seen=look(w)){
   const {program}=lab
   const actions={Space:trigger(input.dash,!input.cancelHeld&&lab.spaceDown),LMB:trigger(input.fire,!input.cancelHeld&&lab.down)}
+  if(lab.ran)lab.ran.length=0
   lab.down=input.fire
   lab.spaceDown=input.dash
   if(me.dead)return
@@ -254,14 +257,13 @@ export type Landing={power:number,blast:boolean,shards:Shot[],slow?:Slow,poison:
 // used is the number of slots the owner holds, this round included.
 export function land(w:World,lab:LabState,s:Shot,victim:number,p:Point,aim:number,used:number):Landing|undefined{
   const fail=(line:number,reason:string)=>{lab.error='Строка '+line+' · '+reason;return undefined}
-  const out:Landing={power:s.power,blast:false,shards:[],poison:0,drain:0}
-  let active=false
+  const out:Landing={power:s.power,blast:false,shards:[],poison:0,drain:0},ran:number[]=[]
   for(const op of lab.program.ops){
     if(op.event!=='hit'||op.key!==undefined&&op.key!==s.originKey)continue
     const {line}=op,issue=checkOp(op)
     if(issue)return fail(line,issue)
     if(op.after!==undefined&&(w.tick-s.born!)*1000<op.after*HZ)continue
-    active=true
+    ran.push(lab.program.ops.indexOf(op))
     const cost=op.op==='slow'?slowCost(op):op.op==='poison'||op.op==='drain'?op.amount:op.op==='burst'?4:op.op==='split'?op.count:0
     if(out.power<=cost)return fail(line,'При попадании нужно минимум '+(cost+1)+' энергии, осталось '+out.power)
     if(op.op==='split'){
@@ -279,7 +281,8 @@ export function land(w:World,lab:LabState,s:Shot,victim:number,p:Point,aim:numbe
     else if(op.op==='drain')out.drain+=op.amount
     else{out.blast=true;break}
   }
-  if(!active)return
+  if(!ran.length)return
+  lab.ran?.push(...ran)
   lab.notice='Попадание · урон '+out.power+(out.slow?' · замедление '+out.slow[0]+'%':'')+(out.poison?' · яд '+out.poison:'')+
     (out.drain?' · кража '+out.drain:'')+(out.shards.length?' · осколков '+out.shards.length:'')
   return out
@@ -295,7 +298,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
   let position=!dashCool&&active.some(op=>op.op==='dash'||op.op==='jump')?me.prev:me.p,jumped=false,{aim}=input
   const instance=target?{...target}:undefined
   const shots=w.shots.slice()
-  const effects:Effect[]=[],moves:[number,Point][]=[]
+  const effects:Effect[]=[],moves:[number,Point][]=[],ran:number[]=[]
   const reserved=w.queue.filter(e=>e.owner===me.id).flatMap(e=>e.packets).reduce((n,s)=>n+slots(s),0)
   // Only this owner's objects can change. A tick can edit just its own instance.
   let used=reserved
@@ -308,6 +311,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
   }
   for(const op of active){
     const {line,handle}=op,issue=checkOp(op)
+    const did=()=>{ran.push(lab.program.ops.indexOf(op))}
     if(issue)return fail(line,issue)
     if(op.op==='dash'){
       if(dashCool)return fail(line,'Рывок заряжается')
@@ -319,6 +323,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
       effects.push({kind:'dash',id:me.id,p:position,end})
       position=end
       notice='Рывок на '+Math.round(length)+' · −'+cost+' энергии'
+      did()
       continue
     }
     const s=instance??shots.find(b=>b.owner===me.id&&b.handle===handle)
@@ -341,6 +346,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
       // From the new place the cursor lies in another direction.
       if(input.cursor&&distance(end,input.cursor)>1)aim=angle(end,input.cursor)
       notice='Прыжок к снаряду · −'+cost+' энергии'
+      did()
       continue
     }
     if(op.op==='create'){
@@ -359,6 +365,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
       shots.push(shot)
       effects.push({kind:'shot',id:me.id,p:position,aim:shot.aim})
       notice='Запуск · −'+cost+' энергии'
+      did()
     }else if(s){
       if(op.after!==undefined&&(s.born===undefined||(w.tick-s.born)*1000<op.after*HZ))continue
       if(op.near!==undefined){
@@ -421,7 +428,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         // It is an ordinary round from now on and neither looks around nor pulls.
         for(const key of ['handle','born','push','sensor'] as const)delete s[key]
         notice='Взрыв · мощность '+s.power
-        if(instance)break
+        if(instance){did();break}
       }else if(op.op==='turn'){
         // position already includes a dash made earlier in this event.
         let cursor=op.home?position:input.cursor
@@ -454,10 +461,12 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         for(let i=0;i<count;i++)shots.push(shard(s,s.p,s.aim+bearing(i,count,spread),divide(s.power,count,i)))
         effects.push({kind:'split',id:me.id,p:s.p})
         notice='Осколков — '+count+' · суммарный урон '+s.power
-        if(instance)break
+        if(instance){did();break}
       }
+      did()
     }
   }
+  lab.ran?.push(...ran)
   const spent=me.energy-energy
   if(dashCool!==me.dashCool&&active.some(op=>op.op==='create')){
     notice='Рывок и запуск · всего −'+spent+' энергии'

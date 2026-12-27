@@ -1,7 +1,7 @@
 import {copyText} from './copy.ts'
 import './lab.css'
-import {EditorView,lineNumbers,highlightActiveLine,keymap,drawSelection} from '@codemirror/view'
-import {EditorState} from '@codemirror/state'
+import {Decoration,EditorView,lineNumbers,highlightActiveLine,keymap,drawSelection,type DecorationSet} from '@codemirror/view'
+import {EditorState,StateEffect,StateField} from '@codemirror/state'
 import {defaultKeymap,history,historyKeymap,indentWithTab} from '@codemirror/commands'
 import {javascript} from '@codemirror/lang-javascript'
 import {HighlightStyle,syntaxHighlighting,bracketMatching} from '@codemirror/language'
@@ -43,6 +43,23 @@ const syntax=HighlightStyle.define([
   {tag:tags.propertyName,color:'#74d7ec'},{tag:tags.variableName,color:'#9ec6ff'},
   {tag:tags.operator,color:'#eea3d8'}
 ])
+
+// Lines that work right now glow, so an author sees which event does what. The line of a
+// refused command turns red for a moment.
+const light=StateEffect.define<{ran:number[],failed:number}>()
+const lights=StateField.define<DecorationSet>({
+  create:()=>Decoration.none,
+  update(set,tr){
+    set=set.map(tr.changes)
+    for(const effect of tr.effects)if(effect.is(light)){
+      const {ran,failed}=effect.value,{doc}=tr.state
+      const lines=[...new Set([...ran,failed])].filter(n=>n>0&&n<=doc.lines).sort((a,b)=>a-b)
+      set=Decoration.set(lines.map(n=>Decoration.line({class:n===failed?'cm-failed':'cm-ran'}).range(doc.line(n).from)))
+    }
+    return set
+  },
+  provide:field=>EditorView.decorations.from(field)
+})
 
 export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab-compiler.ts'),
   fight:(program:Program,name:string)=>void,note:(what:string)=>void=()=>{}){
@@ -114,7 +131,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   const editor=new EditorView({
     parent:el('labEditor'),doc:(initial<0&&shelf.draft)||working,
     extensions:[
-      lineNumbers(),highlightActiveLine(),history(),bracketMatching(),drawSelection(),
+      lights,lineNumbers(),highlightActiveLine(),history(),bracketMatching(),drawSelection(),
       EditorState.tabSize.of(2),javascript(),syntaxHighlighting(syntax),closeBrackets(),
       autocompletion({override:[complete]}),
       keymap.of([{key:'Mod-Enter',run:()=>{apply();return true}},...defaultKeymap,...historyKeymap,indentWithTab]),
@@ -235,6 +252,17 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     el('labStatus').className=err?'error':dirty?'draft':'ok'
     const undo=el('labUndo') as HTMLButtonElement
     undo.disabled=!dirty&&!past.length
+  }
+  const worked=new Map<number,number>()
+  let shown='',failed={line:0,until:0}
+  function glow(now:number){
+    const {ops}=world.lab!.program,clean=current()===working
+    const on=[...worked].filter(([i,at])=>now-at<240&&ops[i]).map(([i])=>i)
+    const line=clean&&now<failed.until?failed.line:0,key=clean?on.join()+'/'+line:''
+    if(key===shown)return
+    shown=key
+    editor.dispatch({effects:light.of({ran:clean?on.map(i=>ops[i].line):[],failed:line})})
+    for(const card of el('labBlocks').querySelectorAll<HTMLElement>('.block'))card.classList.toggle('ran',on.includes(Number(card.dataset.op)))
   }
   function release(){
     keys.clear()
@@ -540,6 +568,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       if(attempt)attempt.step(act)
       else step(world,{0:act})
       queued=spaceQueued=cancelHeld=false
+      for(const i of lab.ran!)worked.set(i,now)
+      if(lab.error&&lab.error!==error)failed={line:Number(/^Строка (\d+)/.exec(lab.error)?.[1]??0),until:now+700}
       record(world);hear(world)
       for(const effect of world.effects){
         if(effect.kind==='hit'&&effect.source===0)damage+=effect.amount??0
@@ -565,6 +595,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
         break
       }
     }
+    glow(now)
     if(attempt)showGoal()
     const me=world.heroes[0],energy=me.energy
     const preview=space.hidden?undefined:dashPreview(program,me.p,input,world.shots)

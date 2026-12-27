@@ -55,7 +55,7 @@ export function createLab(program:Program,armed=false,starts:Point[]=labStarts){
   w.targets=[1,3]
   w.heroes=starts.map((p,id)=>hero(id,{...p},{...kits[0],count:1},id?Math.PI:0))
   w.heroes[2].kit={...kits[0],count:1,speed:10,power:14,radius:7}
-  w.lab=labState(program,armed)
+  w.lab={...labState(program,armed),ran:[]}
   w.codes={0:w.lab}
   return w
 }
