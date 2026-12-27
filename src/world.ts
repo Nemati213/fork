@@ -10,6 +10,8 @@ export { bots } from './bots.ts'
 
 export const ROUND=90*HZ, ZONE=154
 export const REGEN=.95
+// Steps between a death and the return, outside the range.
+export const RETURN=108
 export type Mode='free'|'round'|'range'
 type Event=Wave & {owner:number,due:number}
 export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'shot'|'pickup'|'wall'|'open'|'repair'|'chip'|'block',id:number,p:Point,end?:Point,amount?:number,
@@ -29,7 +31,9 @@ export type World={
   // lab marks the practice range and is the same object as codes[0].
   codes?:Record<number,LabState>,lab?:LabState,
   // The range has fixed places. targets and ring only change the picture.
-  starts?:Point[],targets?:number[],ring?:Point&{r:number}
+  starts?:Point[],targets?:number[],ring?:Point&{r:number},
+  // The hero a replay points at.
+  focus?:number
 }
 function hero(id:number,p:Point,kit:Kit,aim:number):Hero{
   return {id,p,prev:p,kit,aim,hp:100,energy:100,cool:0,dashCool:0,held:false,
@@ -219,7 +223,7 @@ function impacts(w:World,oldCount:number){
     h.hurt=HZ*2
     w.effects.push({kind:'hit',id:h.id,p:h.p,amount,...(poison?{poison}:{}),source:hits.has(0)?0:credit(hits),parts:[...hits]})
     if(!h.hp){
-      h.dead=w.range?32:108
+      h.dead=w.range?32:RETURN
       // Poison never kills, so the kill belongs to the hits of this step.
       h.killer=credit(new Map([...hits].map(([id,n])=>[id,n-(drips?.get(id)??0)])))
       heal(h)

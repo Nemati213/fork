@@ -11,6 +11,7 @@ import { CRATE_VALUE, KILL_VALUE } from './arena.ts'
 import { Online, hostAddress } from './online.ts'
 import type { Loadout } from './room.ts'
 import { Recap } from './recap.ts'
+import { Replay } from './replay.ts'
 import { Journal } from './journal.ts'
 import { copyText } from './copy.ts'
 import { resize, record, draw, aim, labCursor, colors, names, mouse, resetCamera } from './view.ts'
@@ -28,7 +29,8 @@ let current=kits[0]
 const sessions:{free:World,round:World,code?:World}={free:create(current),round:create(current,'round')}
 let match=sessions.free,world=match
 let programName='',cancelHeld=false
-const recap=new Recap(),journal=new Journal()
+const recap=new Recap(),journal=new Journal(),replay=new Replay()
+let replaying=false
 const note=(what:string)=>journal.note(what,performance.now()/1000)
 // The kit at the moment the workshop opened, to tell a look from a change.
 let untouched=''
@@ -199,7 +201,7 @@ function show(next:string){
   el(editing?'applyKit':'resume').focus({preventScroll:true})
 }
 function switchTo(range:boolean){
-  recap.clear()
+  recap.clear();replay.clear()
   if(online){
     // Practice runs locally while the hero waits in the network battle.
     world=range?create(current,'range'):match
@@ -373,7 +375,7 @@ function hud(now:number){
   const dock=docks.find(p=>distance(p,me.p)<650)
   if(free)text('district',dock?.name??(Math.abs(me.p.x)<820&&Math.abs(me.p.y)<660?'Центр':Math.abs(me.p.x)>Math.abs(me.p.y)?(me.p.x>0?'Восток':'Запад'):(me.p.y>0?'Юг':'Север')))
   const repairing=free&&dock&&distance(me.p,dock)<=DOCK_RADIUS&&me.hp<100&&!me.dead
-  text('reward',now<rewardUntil?reward:repairing?(me.hurt?'Ремонт через '+Math.ceil(me.hurt/HZ)+' с':'Идёт ремонт'):'')
+  text('reward',replaying?'▶ Повтор':now<rewardUntil?reward:repairing?(me.hurt?'Ремонт через '+Math.ceil(me.hurt/HZ)+' с':'Идёт ремонт'):'')
   el('back').hidden=!world.range
   board.hidden=world.range
   const contested=world.control===-2&&distance(world.zone,me.p)<=ZONE&&!me.dead
@@ -500,7 +502,8 @@ function runOnline(game:Online,dt:number,now:number){
   if(world.range)return
   world=view
   if(busy)return
-  record(world);hear(world);rewards(now)
+  if(!replaying)record(world)
+  replay.feed(world);hear(world);rewards(now)
   const error=world.heroes[0].error||world.codes?.[0]?.error
   if(error&&(error!==before||world.heroes[0].error)){notice=error;expires=now+1100}
 }
@@ -529,8 +532,9 @@ function frame(now:number){
         }
         step(world,{0:input,...bots(world)})
         if(code?.error&&(code.error!==before||world.tick%30===0)){notice=code.error;expires=now+1600}
-        record(world);hear(world)
-        rewards(now)
+        if(!replaying)record(world)
+        if(!world.range)replay.feed(world)
+        hear(world);rewards(now)
         if(me.error){notice=me.error;expires=now+650}
         else if(world.effects.some(e=>e.id===0&&e.kind==='shot'))expires=0
         acc--
@@ -541,7 +545,17 @@ function frame(now:number){
   field.classList.toggle('keyboard',controls.keyboardAim!==null)
   const preview=world.codes&&dashPreview(world.codes[0].program,world.heroes[0].p,
     {...idle,...controls.direction(),aim:controls.keyboardAim??aim()})
-  draw(world,panel.open?0:dt,clock,!panel.open,controls.keyboardAim,acc,preview)
+  const past=panel.open||world.range?undefined:replay.show(world,acc)
+  if(past){
+    if(past.start)resetCamera(past.world.heroes[0].p)
+    past.fresh.forEach(record)
+    draw(past.world,dt,clock,false,null,past.fraction)
+  }else{
+    // Sparks of the past have no place in the present.
+    if(replaying&&!world.heroes[0].dead)resetCamera(world.heroes[0].p)
+    draw(world,panel.open?0:dt,clock,!panel.open,controls.keyboardAim,acc,preview)
+  }
+  replaying=!!past
   hud(now)
 }
 resize()

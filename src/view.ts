@@ -507,7 +507,15 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     circle(head.x-1,head.y-1,r*.32,'white')
   }
   particles(dt)
-  for(const h of w.heroes)if(!h.dead&&visible(h.p,70))robot(h,w,t,smooth(h,fraction))
+  for(const h of w.heroes)if(!h.dead&&visible(h.p,70)){
+    const p=smooth(h,fraction)
+    if(h.id===w.focus){
+      c.save();c.setLineDash([16,10]);c.lineDashOffset=t*30
+      circle(p.x,p.y,46,'#e2553e14','#e2553e',4)
+      c.restore()
+    }
+    robot(h,w,t,p)
+  }
   if(!w.range){
     const dir=angle(camera,w.zone)
     const pad=Math.sin(dir)>0?Math.min(height*.26,165):Math.min(height*.18,100)

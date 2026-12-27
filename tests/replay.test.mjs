@@ -1,0 +1,97 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {HZ,idle,kits} from '../src/abilities.ts'
+import {bots,create,RETURN,step} from '../src/world.ts'
+import {Replay} from '../src/replay.ts'
+import {Room} from '../src/room.ts'
+import {Remote} from '../src/remote.ts'
+
+// A hero who stands still until the bots kill him. each sees the world after every step.
+function death(replay,each=()=>{}){
+  const w=create()
+  for(let t=0;t<60*90&&!w.heroes[0].dead;t++){
+    step(w,{...bots(w),0:idle})
+    replay.feed(w);each(w)
+  }
+  assert.ok(w.heroes[0].dead,'the hero has to die')
+  return w
+}
+
+test('a death is shown once from the first kept moment to the last and ends before the return',()=>{
+  const replay=new Replay(),w=death(replay),ticks=[],seen=[]
+  const {killer}=w.heroes[0],end=w.tick
+  assert.equal(replay.frames.length,72)
+  assert.ok(replay.frames.at(-1).effects.some(e=>e.kind==='burst'&&e.id===0))
+  let starts=0
+  for(;;){
+    for(const fraction of [0,.5]){
+      const past=replay.show(w,fraction)
+      if(!past)continue
+      starts+=Number(past.start)
+      ticks.push(past.world.tick+past.fraction)
+      seen.push(...past.fresh.map(f=>f.tick))
+      assert.equal(past.world.focus,killer)
+      assert.ok(past.fraction>=0&&past.fraction<1)
+    }
+    step(w,{...bots(w),0:idle})
+    replay.feed(w)
+    if(!w.heroes[0].dead)break
+  }
+  assert.equal(starts,1)
+  assert.ok(ticks.every((t,i)=>!i||t>=ticks[i-1]),'the time never runs back')
+  assert.deepEqual(seen,Array.from({length:72},(_,i)=>end-71+i))
+  assert.ok(ticks.length>150&&ticks.length<=2*RETURN)
+  // Slower than life, or nobody could follow it.
+  assert.ok(72/(ticks.length/2)<.85)
+  assert.equal(replay.show(w,0),undefined)
+  assert.equal(replay.frames.length,1,'the new life starts a new record')
+})
+
+test('the record is a copy and stays small, another battle starts it again',()=>{
+  const replay=new Replay(),states=[]
+  const w=death(replay,w=>states.push([w.tick,w.heroes.map(h=>[h.p.x,h.p.y,h.hp,h.aim])]))
+  for(let i=0;i<30;i++){step(w,bots(w));replay.feed(w)}
+  for(const f of replay.frames)assert.deepEqual([f.tick,f.heroes.map(h=>[h.p.x,h.p.y,h.hp,h.aim])],states[f.tick-1])
+  const me=replay.frames[0].heroes[0].p
+  assert.ok(replay.frames.every(f=>f.shots.every(s=>Math.hypot(s.p.x-me.x,s.p.y-me.y)<1100)))
+  const other=create()
+  step(other,{})
+  replay.feed(other)
+  assert.deepEqual(replay.frames.map(f=>f.tick),[1])
+})
+
+test('several network frames of one step keep every effect once',()=>{
+  const replay=new Replay(),w=create()
+  step(w,{})
+  const frame=(tick,effects)=>({...w,tick,effects})
+  const spark={kind:'wall',id:1,p:{x:0,y:0}}
+  replay.feed(frame(5,[spark]));replay.feed(frame(5,[]));replay.feed(frame(5,[{...spark,id:2}]));replay.feed(frame(6,[]))
+  assert.deepEqual(replay.frames.map(f=>[f.tick,f.effects.map(e=>e.id)]),[[5,[1,2]],[6,[]]])
+})
+
+test('a player of a network battle sees the same, with the killer under his local number',()=>{
+  const wire=v=>JSON.parse(JSON.stringify(v)),MS=1000/HZ,room=new Room(),load={kit:kits[0]}
+  room.join('A',load,'a')
+  const seat=room.join('B',load,'b'),view=new Remote(seat.id,wire(load)),replay=new Replay(),times=[],bursts=[]
+  let starts=0,ended=false
+  for(let t=1;t<HZ*90&&!ended;t++){
+    room.receive(seat,wire([view.tick(idle)]))
+    room.tick()
+    if(t%2===0)view.receive(wire(room.snapshot(seat)),t*MS)
+    const w=view.view(t*MS)
+    if(!w)continue
+    w.effects=view.effects(t*MS)
+    replay.feed(w)
+    const past=replay.show(w,.5)
+    if(past){
+      starts+=Number(past.start)
+      times.push(past.world.tick+past.fraction)
+      assert.equal(past.world.focus,view.swap(room.hero(seat.id).killer))
+      bursts.push(...past.fresh.flatMap(f=>f.effects.filter(e=>e.kind==='hit'&&e.id===0)))
+    }else ended=starts>0
+  }
+  assert.ok(ended,'the hero dies and returns')
+  assert.equal(starts,1)
+  assert.ok(times.length>60&&times.every((t,i)=>!i||t>=times[i-1]))
+  assert.ok(bursts.length>0,'the hits are in the record')
+})
