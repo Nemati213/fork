@@ -8,9 +8,10 @@ import {bots,create,labState,step,type Effect,type Hero,type World} from './worl
 // can drive it with a virtual clock.
 export const SEATS=8,SNAPSHOT_TICKS=2,HOLD_SEAT=HZ*60,MAX_QUEUE=6
 export type Sent=Input & {seq:number}
-export type Loadout={kit:Kit}|{program:Program,title:string}
+// open lets the players this program has beaten read it.
+export type Loadout={kit:Kit}|{program:Program,title:string,open?:boolean}
 // A held seat of a disconnected player is driven by a bot and shown as one.
-export type Player={id:number,name:string,kit:Kit,title:string,human:boolean}
+export type Player={id:number,name:string,kit:Kit,title:string,human:boolean,program?:Program}
 export type Snapshot={
   t:number,ack:number,me:Omit<Hero,'kit'>,code?:Pick<LabState,'down'|'spaceDown'|'error'|'notice'|'blocked'|'spent'>,
   own:Shot[],queue:World['queue'],others:number[][],shots:Partial<Shot>[],zone:Point,control:number,
@@ -81,7 +82,7 @@ export function readInput(raw:unknown):Sent|undefined{
 export function readLoadout(raw:unknown):Loadout|string{
   if(plain(raw)&&raw.program!==undefined){
     const program=readProgram(raw.program)
-    return typeof program==='string'?program:{program,title:cleanName(raw.title,'Свой код')}
+    return typeof program==='string'?program:{program,title:cleanName(raw.title,'Свой код'),...(raw.open===true&&{open:true})}
   }
   // Rebuild the kit, so unknown fields never travel to other players.
   if(plain(raw)&&validKit(raw.kit as Kit)){
@@ -215,7 +216,8 @@ export class Room{
   players():Player[]{
     return this.world.heroes.map(h=>{
       const seat=this.seats.get(h.id),load=seat?.loadout
-      return {id:h.id,name:seat?.name??'',kit:h.kit,title:load&&'title' in load?load.title:h.kit.name,human:!!seat?.online}
+      return {id:h.id,name:seat?.name??'',kit:h.kit,title:load&&'title' in load?load.title:h.kit.name,human:!!seat?.online,
+        ...(load&&'program' in load&&load.open&&{program:load.program})}
     }).sort((a,b)=>a.id-b.id)
   }
   // Build the public view once per broadcast, including the supply change key.

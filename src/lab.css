@@ -85,6 +85,8 @@
 #labBlocks section{margin-bottom:18px}
 #labBlocks h3{margin:0 0 8px;font-size:14px;color:#a8bbd7}
 .block{display:grid;gap:7px;padding:9px 12px 10px;margin-bottom:8px;background:#1c2a42;border-radius:11px;border-left:4px solid var(--hue)}
+.block{transition:background .18s}
+.block.ran{background:#1d4a4a}
 .block>div{display:flex;align-items:center;gap:9px;min-height:30px}
 .block strong{color:var(--hue);font-size:15px}
 .block span{color:#a8bbd7;font:14px Consolas,monospace}
@@ -107,6 +109,9 @@
 .labCode .cm-content{padding:17px 0;caret-color:white}
 .labCode .cm-gutters{border:0;background:transparent;color:#7387a6;padding:0 8px}
 .labCode .cm-activeLine{background:#213351}
+.labCode .cm-line{transition:background .18s}
+.labCode .cm-line.cm-ran{background:#1d4a4a;box-shadow:inset 3px 0 #20c9b0}
+.labCode .cm-line.cm-failed{background:#592a38;box-shadow:inset 3px 0 #ff687b}
 .labCode .cm-editor .cm-selectionBackground,.labCode .cm-editor.cm-focused .cm-selectionBackground{background:#345284}
 .labCode .cm-cursor{border-left-color:white}
 .labCode .cm-tooltip{background:#24344e;color:white;border:1px solid #4d658a;border-radius:6px;overflow:hidden}

@@ -1,14 +1,14 @@
 import {copyText} from './copy.ts'
 import './lab.css'
-import {EditorView,lineNumbers,highlightActiveLine,keymap,drawSelection} from '@codemirror/view'
-import {EditorState} from '@codemirror/state'
+import {Decoration,EditorView,lineNumbers,highlightActiveLine,keymap,drawSelection,type DecorationSet} from '@codemirror/view'
+import {EditorState,StateEffect,StateField} from '@codemirror/state'
 import {defaultKeymap,history,historyKeymap,indentWithTab} from '@codemirror/commands'
 import {javascript} from '@codemirror/lang-javascript'
 import {HighlightStyle,syntaxHighlighting,bracketMatching} from '@codemirror/language'
 import {autocompletion,closeBrackets,completionStatus,type CompletionContext} from '@codemirror/autocomplete'
 import {tags} from '@lezer/highlight'
 import {HZ,type Kit} from './abilities.ts'
-import {dashPreview} from './lab.ts'
+import {dashPreview,JUMP_WAIT,readProgram} from './lab.ts'
 import {createLab,step} from './world.ts'
 import {draw,record,aim,labCursor,mouse,resetCamera} from './view.ts'
 import {hear,unlock} from './audio.ts'
@@ -16,6 +16,7 @@ import {keep,loadShelf,storeShelf} from './programs.ts'
 import {blockEditor} from './lab-blocks-ui.ts'
 import {brief} from './lab-brief.ts'
 import {kitCode} from './kit-code.ts'
+import {written} from './lab-blocks.ts'
 import type {Program} from './lab.ts'
 import {Attempt,better,merge,readMarks,trials,TRIALS_KEY,type Mark,type Trial} from './trials.ts'
 
@@ -43,6 +44,23 @@ const syntax=HighlightStyle.define([
   {tag:tags.propertyName,color:'#74d7ec'},{tag:tags.variableName,color:'#9ec6ff'},
   {tag:tags.operator,color:'#eea3d8'}
 ])
+
+// Lines that work right now glow, so an author sees which event does what. The line of a
+// refused command turns red for a moment.
+const light=StateEffect.define<{ran:number[],failed:number}>()
+const lights=StateField.define<DecorationSet>({
+  create:()=>Decoration.none,
+  update(set,tr){
+    set=set.map(tr.changes)
+    for(const effect of tr.effects)if(effect.is(light)){
+      const {ran,failed}=effect.value,{doc}=tr.state
+      const lines=[...new Set([...ran,failed])].filter(n=>n>0&&n<=doc.lines).sort((a,b)=>a-b)
+      set=Decoration.set(lines.map(n=>Decoration.line({class:n===failed?'cm-failed':'cm-ran'}).range(doc.line(n).from)))
+    }
+    return set
+  },
+  provide:field=>EditorView.decorations.from(field)
+})
 
 export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab-compiler.ts'),
   fight:(program:Program,name:string)=>void,note:(what:string)=>void=()=>{}){
@@ -114,7 +132,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   const editor=new EditorView({
     parent:el('labEditor'),doc:(initial<0&&shelf.draft)||working,
     extensions:[
-      lineNumbers(),highlightActiveLine(),history(),bracketMatching(),drawSelection(),
+      lights,lineNumbers(),highlightActiveLine(),history(),bracketMatching(),drawSelection(),
       EditorState.tabSize.of(2),javascript(),syntaxHighlighting(syntax),closeBrackets(),
       autocompletion({override:[complete]}),
       keymap.of([{key:'Mod-Enter',run:()=>{apply();return true}},...defaultKeymap,...historyKeymap,indentWithTab]),
@@ -235,6 +253,17 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     el('labStatus').className=err?'error':dirty?'draft':'ok'
     const undo=el('labUndo') as HTMLButtonElement
     undo.disabled=!dirty&&!past.length
+  }
+  const worked=new Map<number,number>()
+  let shown='',failed={line:0,until:0}
+  function glow(now:number){
+    const {ops}=world.lab!.program,clean=current()===working
+    const on=[...worked].filter(([i,at])=>now-at<240&&ops[i]).map(([i])=>i)
+    const line=clean&&now<failed.until?failed.line:0,key=clean?on.join()+'/'+line:''
+    if(key===shown)return
+    shown=key
+    editor.dispatch({effects:light.of({ran:clean?on.map(i=>ops[i].line):[],failed:line})})
+    for(const card of el('labBlocks').querySelectorAll<HTMLElement>('.block'))card.classList.toggle('ran',on.includes(Number(card.dataset.op)))
   }
   function release(){
     keys.clear()
@@ -357,7 +386,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       const leap=spaceOps.find(op=>op.op==='jump')
       const releaseOnly=spaceOps.every(op=>op.event==='release')
       text('labAction',dash?(dash.event==='release'?'Рывок при отпускании':'Рывок'):leap?(leap.event==='release'?'Прыжок при отпускании':'Прыжок к снаряду'):releaseOnly?'Отпустите':'Навык')
-      status=releaseOnly?'Зажмите Space, прицельтесь и отпустите.':'Код применён. Нажмите Space на поле.'
+      status=leap?.event==='release'?'Удерживайте Space хотя бы '+String(JUMP_WAIT/HZ).replace('.',',')+' с и отпустите.':
+        releaseOnly?'Зажмите Space, прицельтесь и отпустите.':'Код применён. Нажмите Space на поле.'
     }
   }
   function help(show:boolean){
@@ -540,6 +570,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       if(attempt)attempt.step(act)
       else step(world,{0:act})
       queued=spaceQueued=cancelHeld=false
+      for(const i of lab.ran!)worked.set(i,now)
+      if(lab.error&&lab.error!==error)failed={line:Number(/^Строка (\d+)/.exec(lab.error)?.[1]??0),until:now+700}
       record(world);hear(world)
       for(const effect of world.effects){
         if(effect.kind==='hit'&&effect.source===0)damage+=effect.amount??0
@@ -565,12 +597,13 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
         break
       }
     }
+    glow(now)
     if(attempt)showGoal()
     const me=world.heroes[0],energy=me.energy
     const preview=space.hidden?undefined:dashPreview(program,me.p,input,world.shots)
     if(!space.hidden){
-      const cooling=!!preview&&me.dashCool>0
-      text('labReady',!preview?'':cooling?(Math.ceil(me.dashCool*10/HZ)/10).toFixed(1).replace('.',',')+' с':
+      const wait=Math.max(me.dashCool,preview?.wait??0),cooling=!!preview&&wait>0
+      text('labReady',!preview?'':cooling?(Math.ceil(wait*10/HZ)/10).toFixed(1).replace('.',',')+' с':
         preview.length<1?'Стена':'⚡ '+preview.total)
       space.classList.toggle('wait',cooling)
       space.classList.toggle('empty',!!preview&&!cooling&&(preview.length<1||energy<preview.total))
@@ -593,6 +626,11 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     openSample(name:string,source:string){
       const sample=samples.find(([label])=>label===name)
       if(sample)bring(name,sample[1],source)
+    },
+    // The host only passes this program on, so check it like any other data from outside.
+    openProgram(name:string,data:unknown){
+      const program=readProgram(data),text=typeof program==='string'?'':written(program)
+      if(text)bring(name,text,working)
     },
     openKit(kit:Kit){bring(kit.name,kitCode(kit),working)},
     get program(){return program},get title(){return title()},keydown,pointer,release,keyup:(key:string)=>keys.delete(key),

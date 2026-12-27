@@ -1,4 +1,5 @@
-// node probe/duels.mjs [seed] [validation repeats per map] [mutants per generation] [--variety]
+// node probe/duels.mjs [seed] [validation repeats per map] [mutants per generation] [--variety|--no-jump|--jump]
+// --jump searches the additional candidates only. Combine with the same seed --no-jump.
 // Recheck named anchors on identical panels across balance changes:
 // node probe/duels.mjs 90131 32 --fixed PullShort PullVenom Siphon Pull60
 import {Worker,isMainThread,parentPort} from 'node:worker_threads'
@@ -9,11 +10,14 @@ import {kits,examples,shotCost,abilityCost,validKit,HZ} from '../src/abilities.t
 import {angle,distance,along,obstruction,valid,contact} from '../src/map.ts'
 import {readProgram,actionCost,BOUNCE_COST,VERSION,slowCost} from '../src/lab.ts'
 import {compile,samples} from '../src/lab-compiler.ts'
+import {attach,jumper,pearl,tactics} from './jump-pilot.mjs'
 import {print} from '../src/lab-blocks.ts'
 
 const fixed=process.argv[4]==='--fixed'?process.argv.slice(5):undefined
+const jumps=process.argv[5]==='--jump',control=process.argv[5]==='--no-jump'
 const variety=!fixed&&process.argv[5]==='--variety'
 const [seed=2712,repeats=3,batch=20]=process.argv.slice(2,fixed?4:5).map(Number)
+if(jumps&&batch<4)throw Error('Use at least four mutants per generation with --jump')
 if(![seed,repeats,batch].every(Number.isSafeInteger)||repeats<1||batch<1)throw Error('Use integer seed, repeats >= 1 and batch >= 1')
 const list=(n,f)=>Array.from({length:n},(_,i)=>f(i))
 const mean=a=>a.reduce((s,x)=>s+x,0)/a.length
@@ -59,14 +63,16 @@ function scenario(map,held,s,i,j){
   return [seat(a,c,i),seat(b,d,j)]
 }
 
-function pilot({kit,program},{style,seed,cover,start}){
+function pilot({kit,program,jump},{style,seed,cover,start}){
   const [kind,range,lead,error,delay,dodge]=style,rng=random(seed)
   const ops=program?.ops??[],lmb=!!kit||ops.some(o=>o.key==='LMB')
   const cost=kit?shotCost(kit):actionCost(program,lmb?'LMB':'Space')
   const skill=kit?abilityCost(kit):actionCost(program,'Space')
   const speed=kit?.speed??(ops.find(o=>o.key==='LMB'&&o.op==='create')?.speed??540)/HZ
-  const release=ops.some(o=>o.event==='release'&&o.key==='LMB')
+  const release=!jump&&ops.some(o=>o.event==='release'&&o.key==='LMB')
   const history=[],side=rng()<.5?1:-1
+  const play=jump&&jumper(jump,side,cost)
+  let seen
   let last=-100,up=-10,walk=0,aim=0,dash=false,fire=false,cursor,still=false
   return (w,h,enemy)=>{
     const t=w.tick,p=h.p
@@ -77,7 +83,8 @@ function pilot({kit,program},{style,seed,cover,start}){
       contact(s.p,{x:s.p.x+24*(s.p.x-s.prev.x),y:s.p.y+24*(s.p.y-s.prev.y)},p,p,49)<1)
     history.push({target,visible,threat})
     if(t%5===0){
-      const seen=history[Math.max(0,t-delay)],old=history[Math.max(0,t-delay-5)]
+      seen=history[Math.max(0,t-delay)]
+      const old=history[Math.max(0,t-delay-5)]
       const b=seen.target,gap=distance(p,b),dir=angle(p,b),cycle=t%100
       const k=seen.visible&&old.visible&&distance(b,old.target)<32?lead*(delay+gap/speed)/5:0
       const predicted={x:b.x+k*(b.x-old.target.x),y:b.y+k*(b.y-old.target.y)}
@@ -108,8 +115,9 @@ function pilot({kit,program},{style,seed,cover,start}){
       }
     }
     const key=x=>still||Math.abs(x)<.38?0:Math.sign(x)
-    return {x:key(Math.cos(walk)),y:key(Math.sin(walk)),aim,cursor,
+    const input={x:key(Math.cos(walk)),y:key(Math.sin(walk)),aim,cursor,
       fire:lmb&&(kit?fire:t<up),dash:lmb?dash:t<up}
+    return play?play(w,h,seen,input,input.fire):input
   }
 }
 
@@ -118,7 +126,7 @@ let draws=0,timeouts=0,audit,checks=0,stats
 // Durations are maxima of uninterrupted runs in frames. Pilots can spend
 // their own energy too; use the passive walk for drain in isolation.
 const dashCost=abilityCost(kits[0])
-const counters=()=>({slow:0,zero:0,low:0,belowDash:0,slowed:0,frames:0,empty:0})
+const counters=()=>({slow:0,zero:0,low:0,belowDash:0,slowed:0,frames:0,empty:0,jumps:0,cross:0,used:0,draws:0,timeouts:0})
 function duel(pair,seats,reversed=false,watch=-1,escape){
   const w={...arena,codes:{},heroes:[],shots:[],queue:[],crates:[],gems:[]}
   const pilots=pair.map((load,i)=>{
@@ -129,6 +137,7 @@ function duel(pair,seats,reversed=false,watch=-1,escape){
   })
   const [a,b]=w.heroes
   const victim=w.heroes[1-watch]
+  let jumped=false
   let budget=a.energy+b.energy,slow=0,zero=0,low=0,belowDash=0
   while(!a.dead&&!b.dead&&w.tick<(escape?3.5:8)*HZ){
     // Both wallets together: drain is a transfer, never an allowance.
@@ -147,6 +156,12 @@ function duel(pair,seats,reversed=false,watch=-1,escape){
     if(!Number.isFinite(check)||!(total<=budget+1e-6))throw Error(JSON.stringify({pair,seats,t:w.tick,total,budget}))
     budget=total
     if(victim){
+      for(const e of w.effects)if(e.id===watch&&e.kind==='jump'){
+        stats.jumps++
+        if(!jumped)stats.used++
+        jumped=true
+        if(obstruction(e.p,e.end,0)!==Infinity)stats.cross++
+      }
       stats.frames++
       if(victim.slow)stats.slowed++
       if(!victim.energy)stats.empty++
@@ -158,6 +173,10 @@ function duel(pair,seats,reversed=false,watch=-1,escape){
   }
   if(escape)return {hp:victim.hp,energy:victim.energy,steps:w.tick,travel:Math.round(victim.p.x-seats[1].start.x)}
   if(reversed)return b.hp-a.hp
+  if(stats&&victim){
+    if(!a.dead&&!b.dead)stats.timeouts++
+    if(a.hp===b.hp)stats.draws++
+  }
   if(!a.dead&&!b.dead)timeouts++
   // First death, otherwise remaining HP at eight seconds. Equal HP splits the point.
   if(a.hp===b.hp)draws++
@@ -201,7 +220,7 @@ function program(name,source,genes){
   return {name,program:ir,source,genes}
 }
 const ordinary=[...new Set([...kits,...examples])].map(kit=>({name:kit.name,kit}))
-const stock=samples.map(([name,source])=>program(name,source))
+const stock=samples.map(([name,source])=>program(name,source)).filter(l=>!l.program.ops.some(o=>o.op==='jump'))
 
 // Mutate a volley, its fields and its tick handler together. Round-trip through
 // the editor so every result can be pasted straight into Lab.
@@ -214,7 +233,7 @@ const choices={
   poison:[0,0,0,2,4,6,8,12,16,24,40],drain:[0,0,0,0,5,12,20,30,40],
   split:[0,0,0,0,0,2,3,6,12],spread:[0,40,90,180,360]
 }
-function build(name,g){
+function build(name,g,jump){
   const {speed,angle,bounces,force,reach,field:size,mode,turn,burst,dash}=g
   const energy=Math.min(g.energy,(angle?50:100)-bounces*BOUNCE_COST)
   const ops=[]
@@ -233,9 +252,10 @@ function build(name,g){
   if(g.poison)ops.push({...hit,op:'poison',amount:g.poison})
   if(g.drain)ops.push({...hit,op:'drain',amount:g.drain})
   if(g.split)ops.push({...hit,op:'split',count:g.split,spread:g.spread})
+  if(jump)attach(ops,jump)
   const ir=readProgram({version:VERSION,ops:ops.map(o=>({...o,line:1}))})
   if(typeof ir==='string')throw Error(ir)
-  return program(name,print(ir.ops),{...g,energy})
+  return {...program(name,print(ir.ops),{...g,energy}),jump}
 }
 const base={speed:900,energy:100,angle:0,bounces:0,force:0,reach:220,field:0,mode:'reflect',turn:0,burst:0,dash:0,
   slow:0,time:1000,poison:0,drain:0,split:0,spread:40}
@@ -271,7 +291,7 @@ const hits=[
 const hasHit=load=>load.program?.ops.some(o=>o.event==='hit')
 const controls=[50,60,75].map(energy=>build('Pull'+energy,{...base,...pull,energy}))
 // Keep later challengers outside the breeding pool to preserve the mutation stream.
-const rechecks=[...controls,...hits,
+export const rechecks=[...controls,...hits,
   // M147 and M110 from 62819 13 54, and nearby poison breakpoints.
   build('RushFuse',{...base,energy:60,turn:320,force:-150,burst:75,dash:80}),
   build('SplitFuse',{...base,energy:60,turn:320,burst:75,dash:80,split:12}),
@@ -332,7 +352,7 @@ async function rank(roster,held,opponents=panel,prior){
   // A panel duel contributes to both rows. Keep mirror matches for a common denominator.
   for(const [i,a] of roster.entries())for(const [j,b] of opponents.entries()){
     if(opponents.indexOf(a)>j&&roster.includes(b))continue
-    for(let k=0;k<n;k+=4)jobs.push({i,j,k,a,b,held,watch:held&&!prior&&hasHit(a)})
+    for(let k=0;k<n;k+=4)jobs.push({i,j,k,a,b,held,watch:!!a.jump||held&&!prior&&hasHit(a)})
   }
   await Promise.all(workers.map(async worker=>{
     while(jobs.length){
@@ -366,7 +386,44 @@ async function rank(roster,held,opponents=panel,prior){
 
 const time=()=>Math.round(performance.now()/1000)+'s'
 const features=['angle','bounces','force','field','slow','poison','drain','split']
+// An independent population keeps the control mutations and the reference
+// panel unchanged. Adapt both the weapon and the jump in each family.
+async function jumpSearch(){
+  const draw=a=>pick(rng,a),weapons=rechecks.filter(l=>['Mirror60','Guard','RushFuse','Pull60'].includes(l.name))
+  const results=[],unique=new Set()
+  for(let gen=0;gen<3;gen++){
+    const next=[]
+    while(next.length<batch){
+      const tactic=tactics[next.length%tactics.length]
+      const best=results.filter(r=>r.load.jump.tactic===tactic&&r.metrics.used).slice(0,3)
+      const parent=best.length&&rng()<.75?draw(best).load:draw(weapons)
+      const g={...parent.genes,dash:0}
+      if(rng()<.5)g.energy=draw([34,45,50,60,65,75])
+      if(rng()<.25)g.speed=draw(choices.speed)
+      const jump=pearl(tactic,draw,parent.jump)
+      if(tactic==='return')g.energy=Math.min(g.energy,90-jump.energy-jump.bounces*BOUNCE_COST)
+      const l=build('J'+(unique.size+1),g,jump)
+      if(unique.has(l.source+tactic))continue
+      unique.add(l.source+tactic)
+      next.push(l)
+    }
+    results.push(...await rank(next,false))
+    results.sort((a,b)=>b.score-a.score)
+    console.log(time(),duels,results[0].load.name)
+  }
+  console.log('Search',duels,{entrants:results.length,draws,timeouts})
+  // Don't select an ordinary gun masquerading as a jump. Reserve a place
+  // for the other binding if it was actually used on the training maps.
+  return tactics.flatMap(t=>{
+    const group=results.filter(r=>r.load.jump.tactic===t&&r.metrics.used).map(r=>r.load)
+    const top=group.slice(0,4),other=group.find(l=>l.jump.trigger!==top[0].jump.trigger)
+    if(other&&!top.includes(other))top[3]=other
+    return top
+  })
+}
+
 async function search(){
+  if(jumps)return jumpSearch()
   const pool=[...new Set([...panel,...ordinary,...stock,...controls,...hits])]
   let parents=initial,results=[]
   for(let gen=0;gen<3;gen++){
@@ -412,9 +469,11 @@ async function main(){
   const validation=await rank(finalists,true)
   console.log(time(),duels,'duels',finalists.length,'validated',
     {heldOut:duels-searched,perEntry:2*panel.length*valCases.length,draws,timeouts})
-  if(variety){
-    for(const {load,score,ci} of validation)
-      console.log(load.name,(100*score).toFixed(1),'±'+(100*ci).toFixed(1),load.genes?JSON.stringify(load.genes):load.kit?'kit':'sample')
+  if(variety||control||jumps){
+    if(jumps)console.log('After genes: duels with jump, jumps, through solid, draws, timeouts')
+    for(const {load,score,ci,metrics} of validation)
+      console.log(load.name,(100*score).toFixed(1),'±'+(100*ci).toFixed(1),load.genes?JSON.stringify(load.genes):load.kit?'kit':'sample',
+        ...(load.jump?[JSON.stringify(load.jump),metrics.used,metrics.jumps,metrics.cross,metrics.draws,metrics.timeouts]:[]))
     console.log(checks,'extra ID checks, mismatch:',!!audit)
     return
   }

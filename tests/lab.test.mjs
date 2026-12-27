@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {compile,starter,samples,LabError} from '../src/lab-compiler.ts'
 import {idle,MAX_SHOTS} from '../src/abilities.ts'
 import {FUSE} from '../src/lab.ts'
-import {createLab,create,step} from '../src/world.ts'
+import {createBattle,createLab,create,step} from '../src/world.ts'
 
 const setup=(source=starter)=>createLab(compile(source))
 const frame=(w,fire=true,cursor={x:304,y:40},aim=0)=>step(w,{0:{...idle,aim,fire,cursor}})
@@ -254,4 +254,45 @@ on.tick(p => { if (p.age >= 600) p.burst() })`)),start=pulse.heroes[0].p
   }
   assert.ok(Math.abs(blast.i-36-FUSE)<=1)
   assert.ok(Math.hypot(blast.p.x-start.x,blast.p.y-start.y)<3&&pulse.heroes[0].p.x>start.x+150)
+})
+
+test('the range names the commands that worked in a step, other battles do not collect them',()=>{
+  const code=`let a, b
+on.press("LMB", () => {
+  a = projectile.create({speed: 300, energy: 40})
+  b.stop()
+})
+on.hold("LMB", () => a.turnToward(input.cursor, 180))
+on.tick(p => {
+  if (p.age >= 100) p.stop()
+  if (p.near(40)) p.burst()
+})
+on.release("LMB", () => a.split(8, 360))
+on.press("Space", () => {
+  self.dash("aim", 80)
+  b = projectile.create({speed: 300, energy: 100})
+})
+on.hit(p => p.slow(20, 500))`
+  const w=createLab(compile(code)),lines=()=>w.lab.ran.map(i=>w.lab.program.ops[i].line)
+  const go=(input={})=>{step(w,{0:{...idle,cursor:{x:0,y:300},...input}});return lines()}
+  for(const h of w.heroes)if(h.id)h.dead=1e6
+  // Nothing to stop yet, so that command is not in the list.
+  assert.deepEqual(go({fire:true}),[3])
+  assert.deepEqual(go({fire:true}),[6])
+  for(let i=0;i<4;i++)go({fire:true})
+  assert.deepEqual(go({fire:true}),[6,8],'the timer has come')
+  assert.deepEqual(go({fire:true}),[6],'an object that stands is not stopped again')
+  assert.deepEqual(go(),[11])
+  assert.deepEqual(go(),[])
+  // A refused event did nothing at all.
+  assert.deepEqual(go({dash:true}),[])
+  assert.match(w.lab.error,/Строка 14/)
+  const hit=createLab(compile(code.replace('  if (p.near(40)) p.burst()\n','')))
+  hit.heroes[0].p=hit.heroes[0].prev={x:hit.heroes[1].p.x-60,y:hit.heroes[1].p.y}
+  let seen=false
+  for(let i=0;i<20&&!seen;i++){step(hit,{0:{...idle,fire:i<9,cursor:hit.heroes[1].p}});seen=hit.lab.ran.some(i=>hit.lab.program.ops[i].event==='hit')}
+  assert.ok(seen,'the handler of a hit is named too')
+  const battle=createBattle(compile(code))
+  step(battle,{0:{...idle,fire:true}})
+  assert.equal(battle.codes[0].ran,undefined)
 })
