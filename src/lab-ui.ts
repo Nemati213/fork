@@ -12,6 +12,7 @@ import {createLab,step} from './world.ts'
 import {draw,record,aim,labCursor,mouse,resetCamera} from './view.ts'
 import {hear,unlock} from './audio.ts'
 import {keep,loadShelf,storeShelf} from './programs.ts'
+import {blockEditor} from './lab-blocks-ui.ts'
 import type {Program} from './lab.ts'
 
 const el=(id:string)=>document.getElementById(id)!
@@ -56,7 +57,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   const select=el('labSample') as HTMLSelectElement
   // Own programs come first. A value starts with its list: m for mine, s for samples.
   const current=()=>editor.state.doc.toString()
-  let chosen='',writing=0,sliding=false
+  let chosen='',writing=0,sliding=false,blocks=false,before=''
   function menu(){
     const group=(label:string,names:string[],letter:string)=>{
       const node=document.createElement('optgroup')
@@ -107,6 +108,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
         if(!update.docChanged)return
         compileError=''
         pick();knobs();remember();refresh()
+        if(blocks&&!sliding)showBlocks()
       })
     ]
   })
@@ -115,7 +117,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     if(sliding)return
     let params:ReturnType<typeof paramsOf>=[]
     try{params=paramsOf(current())}catch{ /* the status line reports errors on apply */ }
-    el('labKnobs').hidden=!params.length
+    // In the blocks each of these sliders is already next to its command.
+    el('labKnobs').hidden=blocks||!params.length
     el('labKnobs').replaceChildren(...params.map(({name,value,min,max})=>{
       const row=document.createElement('label'),range=document.createElement('input'),out=document.createElement('b')
       Object.assign(range,{type:'range',min:String(min),max:String(max),step:'1',value:String(value)})
@@ -130,17 +133,60 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
         sliding=false
         out.textContent=range.value
         // A slider acts at once. Edits of the code itself still wait for Apply.
-        if(clean){
-          working=current()
-          program=world.lab!.program=compile(working)
-          status=name+' = '+range.value+'. Уже действует.'
-          remember();refresh()
-        }
+        if(clean)live(name+' = '+range.value+'. Уже действует.')
+        if(blocks)showBlocks()
       }
       range.onchange=()=>field.focus({preventScroll:true})
       row.append(name,range,out)
       return row
     }))
+  }
+  function live(message:string){
+    working=current()
+    program=world.lab!.program=compile(working)
+    gestures()
+    status=message
+    remember();refresh()
+  }
+  const board=blockEditor(el('labBlocks'),current,(source,phase,whole)=>{
+    if(phase==='settle'){
+      if(before&&before!==working&&current()===working)previous=before
+      before=''
+      refresh()
+      return
+    }
+    const clean=current()===working,old=working
+    // Rewriting everything drops what the program does not need. Say so once.
+    const lost=whole&&/\/\/|\/\*|\bparam\(/.test(current())
+    sliding=phase==='slide'
+    editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:source}})
+    sliding=false
+    if(!clean)return
+    if(phase==='slide')before||=old
+    else previous=old
+    live(lost?'Код записан заново, без комментариев и param. «Откатить» вернёт прежний.':'Блоки изменены. Уже действует.')
+  },reason=>{status=reason;refresh();text('labMessage',message=reason);until=performance.now()+2500})
+  function showBlocks(){
+    try{board.render()}
+    catch(e){
+      if(!(e instanceof LabError))throw e
+      // Only a program with a mistake has no blocks. Its line is shown in the code.
+      view(false);complain(e)
+    }
+  }
+  function view(next:boolean){
+    blocks=next
+    el('labAsCode').setAttribute('aria-pressed',String(!blocks))
+    el('labAsBlocks').setAttribute('aria-pressed',String(blocks))
+    help(false);knobs()
+    if(blocks)showBlocks()
+  }
+  function complain(e:InstanceType<typeof LabError>){
+    compileError='Строка '+e.line+' · '+e.message
+    const {from,to}=editor.state.doc.line(Math.min(e.line,editor.state.doc.lines))
+    editor.dispatch({selection:{anchor:from,head:to},scrollIntoView:true})
+    editor.focus()
+    refresh()
   }
   function refresh(){
     const dirty=editor.state.doc.toString()!==working
@@ -168,6 +214,11 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     showBot()
     damage=acc=until=0
     resetCamera(world.heroes[0].p)
+    gestures()
+    refresh()
+  }
+  // Tell the player which buttons this program uses.
+  function gestures(){
     status='Код применён. Зажмите ЛКМ на поле.'
     const mouseOps=program.ops.filter(op=>op.key!=='Space')
     const spaceOps=program.ops.filter(op=>op.key==='Space'&&op.event!=='tick')
@@ -194,13 +245,13 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       text('labAction',dash?(dash.event==='release'?'Рывок при отпускании':'Рывок'):releaseOnly?'Отпустите':'Навык')
       status=releaseOnly?'Зажмите Space, прицельтесь и отпустите.':'Код применён. Нажмите Space на поле.'
     }
-    refresh()
   }
   function help(show:boolean){
     el('labHelp').setAttribute('aria-expanded',String(show))
     el('labDocs').hidden=!show
-    el('labEditor').hidden=show
-    if(!show)editor.requestMeasure()
+    el('labEditor').hidden=show||blocks
+    el('labBlocks').hidden=show||!blocks
+    if(!show&&!blocks)editor.requestMeasure()
   }
   function setSource(source:string){
     help(false)
@@ -212,11 +263,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     try{program=compile(source)}
     catch(e){
       if(!(e instanceof LabError))throw e
-      compileError='Строка '+e.line+' · '+e.message
-      const {from,to}=editor.state.doc.line(Math.min(e.line,editor.state.doc.lines))
-      editor.dispatch({selection:{anchor:from,head:to},scrollIntoView:true})
-      editor.focus()
-      refresh()
+      view(false)
+      complain(e)
       return
     }
     compileError=''
@@ -264,6 +312,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     box.close()
     menu();refresh()
   }
+  el('labAsCode').onclick=()=>view(false)
+  el('labAsBlocks').onclick=()=>view(true)
   el('labFight').onclick=()=>{if(apply())fight(program,title())}
   el('labApply').onclick=apply
   space.onpointerdown=e=>{

@@ -1,0 +1,146 @@
+import {add,offered,remove,revise,sameGroup,swap,tunedBy,type Key,type Kind,type Op} from './lab-blocks.ts'
+import {compile} from './lab-compiler.ts'
+import {dashDirections} from './abilities.ts'
+import {limits,type LabKey,type Trigger} from './lab.ts'
+
+const names:Record<Kind,string>={create:'Запустить снаряд',dash:'Рывок героя',turn:'Повернуть',split:'Разделить на осколки',
+  stop:'Остановить',burst:'Взорвать',field:'Включить поле',shoot:'Выстрелить из объекта'}
+const hues:Record<Kind,string>={create:'#ffc176',dash:'#20c9b0',turn:'#74d7ec',split:'#c099ff',stop:'#8fa6c8',
+  burst:'#ff8b7a',field:'#99e4ba',shoot:'#eea3d8'}
+const events:[string,Trigger,LabKey?][]=[
+  ['ЛКМ нажата','press','LMB'],['ЛКМ удерживается','hold','LMB'],['ЛКМ отпущена','release','LMB'],
+  ['Space нажат','press','Space'],['Space удерживается','hold','Space'],['Space отпущен','release','Space'],
+  ['Каждый шаг, все снаряды','tick'],['Каждый шаг, снаряды ЛКМ','tick','LMB'],['Каждый шаг, снаряды Space','tick','Space']]
+const directions={move:'По ходу движения',aim:'К прицелу',back:'Назад от прицела',left:'Влево от прицела',right:'Вправо от прицела'}
+const targets={cursor:'К курсору',nearest:'К ближайшему противнику',incoming:'К чужому выстрелу',home:'К своему герою'}
+const modes={absorb:'Поглощает выстрелы',reflect:'Отражает выстрелы'}
+const guards={always:'Каждый шаг',after:'Спустя время',near:'Когда цель рядом',both:'Спустя время, если цель рядом'}
+const sliders:[Key,string,keyof typeof limits,string][]=[
+  ['after','Через','after',' мс'],['near','Цель ближе','radius',''],
+  ['speed','Скорость','speed',''],['energy','Энергия','energy',''],['range','Дальность','range',''],
+  ['nearest','Радиус поиска','radius',''],['rate','Поворот','rate','°/с'],['count','Осколки','count',''],['spread','Разлёт','spread','°'],
+  ['size','Радиус','size',''],['power','Сила','power',''],['interval','Пауза','interval',' мс']]
+
+// The text stays the only source of truth: a block edit asks for new text, and
+// the owner calls render() after every change of the document.
+export function blockEditor(host:HTMLElement,source:()=>string,
+  write:(text:string,phase:'step'|'slide'|'settle',whole:boolean)=>void,refuse:(reason:string)=>void){
+  let when=0
+  function change(next:Op[]|string,phase:'step'|'slide'='step'){
+    const result=typeof next==='string'?next:revise(source(),next)
+    if(typeof result==='string'){refuse(result);return false}
+    write(result.source,phase,result.whole)
+    return true
+  }
+  function button(title:string,sign:string,id:string,act:()=>void,off=false){
+    const node=document.createElement('button')
+    node.type='button'
+    node.title=title;node.textContent=sign;node.disabled=off;node.dataset.id=id
+    node.setAttribute('aria-label',title)
+    node.onclick=act
+    return node
+  }
+  function choice(title:string,items:Record<string,string>,value:string,id:string,pick:(key:string)=>void){
+    const node=document.createElement('select')
+    node.setAttribute('aria-label',title)
+    node.dataset.id=id
+    node.append(...Object.entries(items).map(([key,label])=>new Option(label,key,false,key===value)))
+    node.onchange=()=>pick(node.value)
+    return node
+  }
+  function slider(ops:Op[],index:number,key:Key,title:string,limit:keyof typeof limits,unit:string){
+    const value=(ops[index] as Record<string,unknown>)[key] as number
+    const own=tunedBy(source(),ops,index,key),[min,max]=own?[own.min,own.max]:limits[limit]
+    const row=document.createElement('label'),range=document.createElement('input'),out=document.createElement('b')
+    Object.assign(range,{type:'range',min:String(min),max:String(max),step:'1',value:String(value)})
+    range.dataset.id=index+':'+key
+    range.setAttribute('aria-label',names[ops[index].op]+', '+title.toLowerCase())
+    if(own)row.title='Автор разрешил от '+min+' до '+max
+    out.textContent=value+unit
+    range.oninput=()=>{
+      // The line numbers may be old after earlier steps of the same slide.
+      const now=compile(source()).ops
+      if(change(now.map((op,i)=>i===index?{...op,[key]:Number(range.value)} as Op:op),'slide'))out.textContent=range.value+unit
+    }
+    range.onchange=()=>write(source(),'settle',false)
+    row.append(title,range,out)
+    return row
+  }
+  function card(ops:Op[],index:number,group:number[]){
+    const op=ops[index],place=group.indexOf(index),node=document.createElement('div')
+    const set=(fields:object)=>change(ops.map((o,i)=>i===index?{...o,...fields} as Op:o))
+    node.className='block'
+    node.style.setProperty('--hue',hues[op.op])
+    const head=document.createElement('div'),title=document.createElement('strong')
+    title.textContent=names[op.op]
+    const launches=[...new Set(ops.filter(o=>o.op==='create').map(o=>o.handle))]
+    head.append(title)
+    // Names matter only when there is something to choose from.
+    if(launches.length>1&&op.event!=='tick'&&op.op!=='dash'){
+      if(op.op==='create'){
+        const tag=document.createElement('span')
+        tag.textContent=op.handle
+        head.append(tag)
+      }else head.append(choice('Какой снаряд',Object.fromEntries(launches.map(n=>[n,n])),op.handle,index+':handle',handle=>set({handle})))
+    }
+    const tools=document.createElement('div')
+    const step=(to:number,sign:string,label:string)=>button(label,sign,index+':'+sign,()=>{
+      if(change(swap(ops,index,group[to])))focus(group[to]+':'+sign)
+    },to<0||to>=group.length)
+    tools.append(step(place-1,'↑','Выполнять раньше'),step(place+1,'↓','Выполнять позже'),
+      button('Удалить действие','×',index+':×',()=>{if(change(remove(ops,index)))focus(Math.max(0,index-1)+':×')}))
+    head.append(tools)
+    node.append(head)
+    if(op.event==='tick'){
+      const guard=op.after===undefined?op.near===undefined?'always':'near':op.near===undefined?'after':'both'
+      node.append(choice('Когда выполнять',guards,guard,index+':guard',key=>set({
+        after:key==='after'||key==='both'?op.after??600:undefined,near:key==='near'||key==='both'?op.near??100:undefined})))
+    }
+    if(op.op==='turn'){
+      const target=op.home?'home':op.nearest===undefined?'cursor':op.incoming?'incoming':'nearest'
+      node.append(choice('Куда повернуть',targets,target,index+':target',key=>{
+        const seeks=key==='nearest'||key==='incoming'
+        set({home:key==='home'||undefined,nearest:seeks?op.nearest??200:undefined,incoming:seeks?key==='incoming':undefined})
+      }))
+    }
+    if(op.op==='dash')node.append(choice('Направление рывка',Object.fromEntries(dashDirections.map(d=>[d,directions[d]])),
+      op.direction,index+':direction',direction=>set({direction})))
+    if(op.op==='field')node.append(choice('Что делает поле',modes,op.mode,index+':mode',mode=>set({mode})))
+    for(const [key,label,limit,unit] of sliders)if((op as Record<string,unknown>)[key]!==undefined)
+      node.append(slider(ops,index,key,label,limit,unit))
+    return node
+  }
+  function adder(ops:Op[]){
+    const box=document.createElement('div')
+    box.className='blockAdd'
+    const [,event,key]=events[when]
+    const kinds:Record<string,string>={'':'+ Действие'}
+    for(const kind of offered(event))kinds[kind]=names[kind]
+    box.append(
+      choice('Когда',Object.fromEntries(events.map(([title],i)=>[i,title])),String(when),'when',value=>{when=Number(value);render();focus('when')}),
+      choice('Добавить действие',kinds,'','add',kind=>{
+        if(!change(add(source(),ops,kind as Kind,event,key)))render()
+        focus('add')
+      }))
+    return box
+  }
+  function focus(id:string){
+    const at=(name:string)=>host.querySelector<HTMLButtonElement>(`[data-id="${CSS.escape(name)}"]`),node=at(id)
+    // At the end of a group the same arrow is switched off, keep the keyboard on the card.
+    ;(node?.disabled?at(id.replace(/[↑↓]/,sign=>sign==='↑'?'↓':'↑')):node)?.focus()
+  }
+  function render(){
+    const {ops}=compile(source()),top=host.scrollTop,parts:HTMLElement[]=[]
+    const heads=ops.filter((op,i)=>ops.findIndex(o=>sameGroup(o,op))===i)
+    for(const head of heads){
+      const part=document.createElement('section'),title=document.createElement('h3')
+      title.textContent=events.find(([,event,key])=>event===head.event&&key===head.key)![0]
+      const group=ops.map((_,i)=>i).filter(i=>sameGroup(ops[i],head))
+      part.append(title,...group.map(i=>card(ops,i,group)))
+      parts.push(part)
+    }
+    host.replaceChildren(...parts,adder(ops))
+    host.scrollTop=top
+  }
+  return {render}
+}

@@ -48,14 +48,29 @@
 #lab #labSpace.empty{background:#fff0dd;color:#a55518}
 #lab #labSpace.pressed{box-shadow:inset 0 0 0 2px #20c9b0}
 #labMessage:not(:empty){top:24px;padding:9px 16px;border-radius:14px;background:#223a5af2;color:white;max-width:90%;white-space:normal;width:max-content;text-align:center}
-.labCode{min-width:0;min-height:0;display:grid;grid-template-rows:62px minmax(0,1fr) auto auto;background:#121d30;color:#e3edff;--line:#2b3a51;--raised:#24344e}
+.labCode{min-width:0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:62px minmax(0,1fr) auto auto;background:#121d30;color:#e3edff;--line:#2b3a51;--raised:#24344e}
 .labTools{padding:0 19px;gap:10px;border-bottom:1px solid var(--line);background:#19263c}
-.labJS{border-radius:5px;background:#ffda50;color:#192033;font:900 14px/26px Arial;width:24px;height:24px;text-align:right;padding-right:2px}
-#labSample{min-width:0;background:#19263c;color:#f0f5ff;cursor:pointer;font:900 17px "Nunito Variable",sans-serif;border:none;padding-right:6px}
+.labViews{display:flex;flex:none;padding:3px;gap:2px;border-radius:11px;background:#121d30}
+#lab .labCode .labViews button{padding:6px 11px;border-radius:8px;background:none}
+#lab .labCode .labViews button[aria-pressed=true]{background:#ffda50;color:#192033}
+#labBlocks{height:100%;overflow:auto;padding:16px 18px;scrollbar-color:#405371 transparent}
+#labBlocks section{margin-bottom:18px}
+#labBlocks h3{margin:0 0 8px;font-size:14px;color:#a8bbd7}
+.block{display:grid;gap:7px;padding:9px 12px 10px;margin-bottom:8px;background:#1c2a42;border-radius:11px;border-left:4px solid var(--hue)}
+.block>div{display:flex;align-items:center;gap:9px;min-height:30px}
+.block strong{color:var(--hue);font-size:15px}
+.block span{color:#a8bbd7;font:14px Consolas,monospace}
+.block>div>div{display:flex;gap:4px;margin-left:auto}
+#lab .labCode .block button{width:30px;height:30px;padding:0;border-radius:8px;font-size:16px}
+.block label{display:grid;grid-template-columns:104px minmax(0,1fr) 4.6em;align-items:center;gap:12px;font-size:14px;color:#c3d5f1;height:26px;margin:0}
+.block input{width:100%;margin:0;accent-color:var(--hue)}
+.block b{text-align:right;font-variant-numeric:tabular-nums}
+#labBlocks select{background:#24344e;color:#e3edff;border:1px solid #384c6c;border-radius:8px;padding:6px 8px;font:700 14px "Nunito Variable",sans-serif;min-width:0;cursor:pointer}
+.blockAdd{display:grid;grid-template-columns:1fr 1fr;gap:9px;position:sticky;bottom:-16px;margin:0 -18px -16px;padding:12px 18px;background:#19263c;border-top:1px solid var(--line)}
+#labSample{flex:1;width:0;min-width:0;background:#19263c;color:#f0f5ff;cursor:pointer;font:900 17px "Nunito Variable",sans-serif;border:none;padding-right:6px}
 #lab .labCode button:not(.primary){background:var(--raised);color:#c3d5f1}
 #lab .labCode button:not(.primary):hover{background:#304568}
 #lab .labCode button:disabled{opacity:.55;cursor:default}
-#labSave{margin-left:auto}
 #labHelp{padding:7px 11px;border-radius:9px}
 #lab #labHelp[aria-expanded=true]{background:#2469ce;color:white}
 .labWorkspace,#labEditor,.labCode .cm-editor{height:100%;min-height:0;min-width:0}
@@ -122,6 +137,7 @@
 @media(max-width:480px){
   #labSlow{min-width:58px}
   #lab .labTop button svg{display:none}
-  .labTop .brand{gap:4px;font-size:20px}
+  .labTop .brand{font-size:0}
+  .labTop em{display:none}
   .labTop img{width:24px}
 }
