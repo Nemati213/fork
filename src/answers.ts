@@ -13,13 +13,14 @@ export function kind({ops}:Program){
 }
 
 // probe/answers.mjs, 48 starts both ways. Points out of 100, draws count half.
+// The sniper is good against almost everyone, so he is named only where nothing else is.
 export const choices={
   homing:['Зеркальный щит','Воронка'], // 95/73. Guided shots fly into the mirror.
   cursor:['Зеркальный щит','Воронка','Самонаведение'], // 98/96/88. Catch the rocket before it splits.
-  mine:['Воронка','Самонаведение','Зеркальный щит'], // 77/63/63. Pull the trap setter out of cover.
+  mine:['Снайпер','Воронка','Самонаведение'], // 91/77/63. Shoot the trap setter from outside the pull.
   shield:['Воронка','Зеркальный щит','Дрон-стрелок'], // 95/83/81. A field cannot block the pull.
-  drone:['Воронка','Самонаведение','Узкий веер'], // 97/91/89. Attack the owner while the drone sets up.
-  direct:['Воронка','Самонаведение','Узкий веер'], // 98/95/92. Displace a shooter who cannot steer.
+  drone:['Снайпер','Воронка','Самонаведение'], // 98/97/91. Attack the owner while the drone sets up.
+  direct:['Воронка','Зеркальный щит','Самонаведение'], // 85/83/80. Displace a shooter or send his round back.
   hit:['Зеркальный щит','Воронка','Самонаведение'], // 100/98/97. A reflection cancels hit effects.
   jump:['Зеркальный щит','Самонаведение','Воронка'] // 100/100/99. Reflect the follow-up or track the landing.
 }

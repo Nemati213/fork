@@ -35,6 +35,11 @@ on.press("LMB", () => {
   })
   shot.split(pellets, 60)
 })`],
+  ['Снайпер',`let bolt
+
+on.press("LMB", () => {
+  bolt = projectile.create({ speed: 900, energy: 50 })
+})`],
   ['Мина',`let mine
 
 on.press("LMB", () => {
