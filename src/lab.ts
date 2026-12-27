@@ -295,8 +295,8 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         s.speed=0
         s.life=Math.min(s.life,FUSE)
         s.blast=true
-        delete s.handle
-        delete s.born
+        // It is an ordinary round from now on and neither looks around nor pulls.
+        for(const key of ['handle','born','push','sensor'] as const)delete s[key]
         notice='Взрыв · мощность '+s.power
         if(instance)break
       }else if(op.op==='turn'){
