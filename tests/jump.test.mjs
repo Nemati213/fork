@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {compile,samples,LabError} from '../src/lab-compiler.ts'
 import {HZ,idle,price,SKILL_COOLDOWN} from '../src/abilities.ts'
 import {createBattle,createLab,labState,step} from '../src/world.ts'
-import {berth,dashPreview,JUMP_COST,jumpCost,readProgram,VERSION} from '../src/lab.ts'
+import {berth,dashPreview,JUMP_COST,JUMP_WAIT,jumpCost,readProgram,VERSION} from '../src/lab.ts'
 import {along,distance,valid,walls} from '../src/map.ts'
 import {Room} from '../src/room.ts'
 import {Remote} from '../src/remote.ts'
@@ -41,6 +41,47 @@ test('the hero takes the place of his round, pays for the way and shares the coo
   assert.equal(jumpCost(240),82)
   step(w,{0:{...idle,fire:true}})
   assert.match(w.lab.error,/Рывок заряжается/)
+})
+
+test('a jump needs a quarter second of flight or a quarter second at rest before point-blank fire',()=>{
+  assert.equal(JUMP_WAIT,HZ/4)
+  for(const stop of [false,true])for(const early of [false,true]){
+    // The destination is 42 from the victim. One frame of flight suffices to hit.
+    const code=pearl(stop?900:480,6)+(stop?'\non.tick("Space", p => { if (p.age >= 133) p.stop() })':'')+
+      '\nlet b\non.press("LMB", () => { b = projectile.create({speed: 900, energy: 70}) })'
+    const w=createBattle(compile(code)),[me,foe]=w.heroes
+    w.crates=[];w.gems=[]
+    for(const h of w.heroes)if(h.id>1)h.dead=1e6
+    me.p=me.prev={x:0,y:40}
+    foe.p=foe.prev={x:162,y:40}
+    const hold=(stop?8:0)+JUMP_WAIT-Number(early)
+    run(w,hold,throwing(hold))
+    assert.equal(dashPreview(w.codes[0].program,me.p,idle,w.shots).wait,Number(early))
+    step(w,[{...idle,fire:true},idle])
+    assert.equal(foe.hp,early?100:30)
+    assert.equal(me.p.x,early?0:120)
+    assert.equal(me.dashCool,early?0:SKILL_COOLDOWN)
+    if(early){
+      assert.match(w.codes[0].error,/До прыжка/)
+      assert.ok(w.shots.some(s=>s.handle==='a'))
+      assert.equal(w.codes[0].used,76,'only the independent launch is paid for')
+    }
+  }
+})
+
+test('an early press rolls back its shot and can be retried on the same beacon',()=>{
+  const w=lab(`let a, b
+on.press("LMB", () => { a = projectile.create({speed: 300, energy: 5}); a.stop() })
+on.press("Space", () => { self.jump(a); b = projectile.create({speed: 500, energy: 40}) })`)
+  step(w,[{...idle,fire:true}])
+  step(w,[{...idle,dash:true}])
+  assert.equal(w.lab.used,5)
+  assert.equal(w.shots.length,1)
+  assert.match(w.lab.error,/До прыжка/)
+  run(w,JUMP_WAIT-2,()=>idle)
+  step(w,[{...idle,dash:true}])
+  assert.equal(w.lab.used,5+JUMP_COST+40)
+  assert.equal(w.shots[0].handle,'b')
 })
 
 test('a jump crosses a wall and always ends on free ground',()=>{

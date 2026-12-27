@@ -8,7 +8,7 @@ import {HighlightStyle,syntaxHighlighting,bracketMatching} from '@codemirror/lan
 import {autocompletion,closeBrackets,completionStatus,type CompletionContext} from '@codemirror/autocomplete'
 import {tags} from '@lezer/highlight'
 import {HZ,type Kit} from './abilities.ts'
-import {dashPreview,readProgram} from './lab.ts'
+import {dashPreview,JUMP_WAIT,readProgram} from './lab.ts'
 import {createLab,step} from './world.ts'
 import {draw,record,aim,labCursor,mouse,resetCamera} from './view.ts'
 import {hear,unlock} from './audio.ts'
@@ -386,7 +386,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       const leap=spaceOps.find(op=>op.op==='jump')
       const releaseOnly=spaceOps.every(op=>op.event==='release')
       text('labAction',dash?(dash.event==='release'?'Рывок при отпускании':'Рывок'):leap?(leap.event==='release'?'Прыжок при отпускании':'Прыжок к снаряду'):releaseOnly?'Отпустите':'Навык')
-      status=releaseOnly?'Зажмите Space, прицельтесь и отпустите.':'Код применён. Нажмите Space на поле.'
+      status=leap?.event==='release'?'Удерживайте Space хотя бы '+String(JUMP_WAIT/HZ).replace('.',',')+' с и отпустите.':
+        releaseOnly?'Зажмите Space, прицельтесь и отпустите.':'Код применён. Нажмите Space на поле.'
     }
   }
   function help(show:boolean){
@@ -601,8 +602,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     const me=world.heroes[0],energy=me.energy
     const preview=space.hidden?undefined:dashPreview(program,me.p,input,world.shots)
     if(!space.hidden){
-      const cooling=!!preview&&me.dashCool>0
-      text('labReady',!preview?'':cooling?(Math.ceil(me.dashCool*10/HZ)/10).toFixed(1).replace('.',',')+' с':
+      const wait=Math.max(me.dashCool,preview?.wait??0),cooling=!!preview&&wait>0
+      text('labReady',!preview?'':cooling?(Math.ceil(wait*10/HZ)/10).toFixed(1).replace('.',',')+' с':
         preview.length<1?'Стена':'⚡ '+preview.total)
       space.classList.toggle('wait',cooling)
       space.classList.toggle('empty',!!preview&&!cooling&&(preview.length<1||energy<preview.total))

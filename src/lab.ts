@@ -71,7 +71,11 @@ export const pace=(h:{slow?:Slow})=>h.slow?(100-h.slow[0])/100:1
 export const BODY=9
 // The hero takes the place of his round. Nothing on the way stops or hits him, so it
 // costs more than a dash of the same length. Both share one cooldown.
-export const JUMP_COST=10
+export const JUMP_COST=10,JUMP_WAIT=15
+// Count visible steps before arrival, including a fresh warning when a round
+// stops. Remaining life uses the same clock in prediction and in the preview.
+const lifetime=4*HZ
+export const jumpWait=(s:Shot)=>Math.max(0,JUMP_WAIT-(s.stopLife??lifetime)+s.life)
 export const jumpCost=(length:number)=>price(Math.round(length*1000)/1000)+JUMP_COST
 // A round fits where a hero does not. Look along its course for the nearest free place.
 export function berth({p,aim}:{p:Point,aim:number}){
@@ -200,19 +204,20 @@ function trigger(down:boolean,wasDown:boolean){
 export function dashPreview(program:Program,start:Point,input:Input,shots:Shot[]=[]){
   const action=program.ops.find(op=>(op.op==='dash'||op.op==='jump')&&op.key==='Space')
   if(!action)return
-  let path
+  let path,wait=0
   if(action.op==='dash')path=dashPath(start,input,action.direction,action.range)
   else{
     const shot=shots.find(s=>!s.owner&&s.handle===action.handle),end=shot&&berth(shot)
-    if(!end)return
+    if(!shot||!end)return
     const length=distance(start,end)
     path={end,length,cost:jumpCost(length)}
+    wait=jumpWait(shot)
   }
   let total=path.cost
   for(const op of program.ops){
     if(op.key===action.key&&op.event===action.event&&op.op==='create')total+=launchCost(op)
   }
-  return {...path,total}
+  return {...path,total,wait}
 }
 
 export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number,seen=look(w)){
@@ -330,6 +335,8 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
     if(op.op==='jump'){
       if(dashCool)return fail(line,'Прыжок заряжается')
       if(!s)return fail(line,'Снаряда '+handle+' нет на поле')
+      const wait=jumpWait(s)
+      if(wait)return fail(line,'До прыжка ещё '+(wait/HZ).toFixed(2).replace('.',',')+' с')
       const end=berth(s)
       if(!end)return fail(line,'Рядом со снарядом нет места')
       const cost=jumpCost(distance(position,end))
@@ -358,7 +365,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
       if(s)delete s.handle
       const shot=spawn({aim:aim+(op.angle??0)*rad,power:op.energy,speed:op.speed/HZ,radius:BODY,
         turn:0,bounces:op.bounces??0,blast:false,split:false},position,me.id,w.tick)
-      shot.life=4*HZ
+      shot.life=lifetime
       shot.born=w.tick
       shot.originKey=op.key
       shot.handle=handle
@@ -418,6 +425,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         if(s.power<=cost)return fail(line,'Не хватает энергии на торможение')
         s.power-=cost
         s.speed=0
+        s.stopLife=s.life
         notice='Снаряд остановлен · торможение −'+cost
       }else if(op.op==='burst'){
         if(s.power<=4)return fail(line,'Для взрыва нужно минимум 5 энергии')

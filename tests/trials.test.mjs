@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {idle,HZ} from '../src/abilities.ts'
 import {compile,samples} from '../src/lab-compiler.ts'
 import {Attempt,better,merge,readMarks,trials} from '../src/trials.ts'
+import {jumpWait} from '../src/lab.ts'
 import {angle,obstruction,valid} from '../src/map.ts'
 
 const shot=(speed,energy,more='')=>`let a\non.press("LMB", () => { a = projectile.create({speed: ${speed}, energy: ${energy}${more}}) })`
@@ -83,7 +84,7 @@ const solutions={
       (t,w)=>({dash:!(w.shots[0]?.p.y>60&&w.shots[0].p.x<450),at:round(w.shots[0])})],
     // One click, then the round follows the cursor by itself and waits behind the wall.
     [`let a\non.press("LMB", () => { a = projectile.create({speed: 200, energy: 30}) })\non.tick(p => { p.turnToward(input.cursor, 720); if (p.age >= 2100) p.stop() })\non.press("Space", () => self.jump(a))`,
-      (t,w)=>({fire:t<3,at:round(w.shots[0]),dash:!!w.shots[0]&&!w.shots[0].speed})]
+      (t,w)=>({fire:t<3,at:round(w.shots[0]),dash:!!w.shots[0]&&!w.shots[0].speed&&!jumpWait(w.shots[0])})]
   ]
 }
 
