@@ -49,7 +49,7 @@ const bench=workshop(kit=>{
   if(!online)match.heroes[0].kit=kit
 })
 let started=false,mode='',capture=-1,notice='',expires=0,rankingKey=''
-let reward='',rewardUntil=0
+let reward='',rewardUntil=0,answer='',answerUntil=0
 el('sound').onclick=()=>{
   const on=toggleSound()
   el('sound').setAttribute('aria-pressed',String(on))
@@ -213,7 +213,7 @@ function show(next:string){
 // Nothing of one battle may show up in another.
 function forget(){
   recap.clear();replay.clear()
-  offer.until=0
+  offer.until=answerUntil=0
   replaying=false
 }
 function switchTo(range:boolean){
@@ -389,7 +389,7 @@ function hud(now:number){
   const dock=docks.find(p=>distance(p,me.p)<650)
   if(free)text('district',dock?.name??(Math.abs(me.p.x)<820&&Math.abs(me.p.y)<660?'Центр':Math.abs(me.p.x)>Math.abs(me.p.y)?(me.p.x>0?'Восток':'Запад'):(me.p.y>0?'Юг':'Север')))
   const repairing=free&&dock&&distance(me.p,dock)<=DOCK_RADIUS&&me.hp<100&&!me.dead
-  text('reward',replaying?'▶ Повтор':now<rewardUntil?reward:repairing?(me.hurt?'Ремонт через '+Math.ceil(me.hurt/HZ)+' с':'Идёт ремонт'):
+  text('reward',replaying?'▶ Повтор':now<rewardUntil?reward:now<answerUntil?answer:repairing?(me.hurt?'Ремонт через '+Math.ceil(me.hurt/HZ)+' с':'Идёт ремонт'):
     now<offer.until&&!me.dead?'Enter — открыть код «'+offer.name+'»':'')
   el('back').hidden=!world.range
   board.hidden=world.range
@@ -513,6 +513,10 @@ function rewards(now:number){
     recap.feed(world,id=>names[id],weaponOf)
     // The frame time may be older than the press that caused this step.
     journal.feed(world,performance.now()/1000)
+  }
+  if(world.answered?.tick===world.tick){
+    answer=names[world.answered.id]+' взял «'+world.answered.name+'» против вас'
+    answerUntil=now+4000
   }
   if(world.mode==='free')for(const e of world.effects){
     if(e.kind==='burst'&&e.source===0){

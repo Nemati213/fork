@@ -5,6 +5,8 @@ import {camps, DEFAULT_HEROES, supplies, crystals, collector, spawnNear, updateS
 import {spawn, pathOf, finishStep, BULLET, type Shot} from './flight.ts'
 import {DOSE,DRIP,labStarts,land,look,MAX_POISON,pace,runLab,shove,stronger,type LabState,type Landing,type Program,type Slow} from './lab.ts'
 import {resolveFields} from './lab-fields.ts'
+import {answers} from './answers.ts'
+import {LEARNING} from './bots.ts'
 export {BULLET, SHOT_SPEED, SHOT_LIFE, type Shot} from './flight.ts'
 export { bots } from './bots.ts'
 
@@ -29,8 +31,10 @@ export type World={
   effects:Effect[],gems:(Point & {wait:number})[],control:number,
   // A hero listed in codes acts through a Lab program instead of a kit.
   // lab marks the practice range and is the same object as codes[0].
-  // rivals names the bundled programs of local bots.
-  codes?:Record<number,LabState>,lab?:LabState,rivals?:Record<number,string>,
+  // rivals names the bundled programs of local bots, pool holds everything they may take.
+  codes?:Record<number,LabState>,lab?:LabState,rivals?:Record<number,string>,pool?:Rival[],
+  // The last rival who changed his program because of the player.
+  answered?:{id:number,name:string,tick:number},
   // The range has fixed places. targets and ring only change the picture.
   starts?:Point[],targets?:number[],ring?:Point&{r:number},
   // The hero a replay points at.
@@ -68,6 +72,7 @@ export function createBattle(program:Program,rivals:Rival[]=[]):World{
   // Two chase the zone, three guard different docks. Only local bots get sample names.
   if(rivals.length){
     w.rivals={}
+    w.pool=rivals
     for(const [i,id] of [2,12,4,6,8].entries()){
       const rival=rivals[i%rivals.length]
       w.codes![id]=labState(rival.program)
@@ -75,6 +80,21 @@ export function createBattle(program:Program,rivals:Rival[]=[]):World{
     }
   }
   return w
+}
+
+// A rival beaten by the player returns with a program that works against the player's own,
+// so one trick does not last and there is a reason to change the code again.
+function answer(w:World,h:Hero){
+  if(!w.rivals?.[h.id]||h.killer!==0||w.heroes[0].kills<LEARNING)return
+  const played=Object.values(w.rivals),good=answers(w.codes![0].program)
+  if(good.includes(w.rivals[h.id]))return
+  const next=w.pool!.find(r=>r.name===good.find(name=>!played.includes(name)))
+  if(!next)return
+  w.codes![h.id]=labState(next.program)
+  w.rivals[h.id]=next.name
+  // The old rounds would obey the new program.
+  w.shots=w.shots.filter(s=>s.owner!==h.id)
+  w.answered={id:h.id,name:next.name,tick:w.tick}
 }
 
 export function changeProgram(w:World,program:Program){
@@ -353,6 +373,8 @@ export function step(w:World,inputs:Record<number,Input>){
   if(seen)shove(w,seen)
   impacts(w,remaining)
   if(w.range)return
+  // One step before the return, when nothing of this step looks at the rounds any more.
+  if(w.pool)for(const h of w.heroes)if(h.dead===1)answer(w,h)
   for(const g of w.gems){
     if(g.wait){g.wait--;continue}
     const h=collector(w,g,R+10,o=>o.energy<99)

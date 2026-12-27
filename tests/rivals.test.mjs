@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {compile,starter,rivals} from '../src/lab-compiler.ts'
+import {compile,starter,rivals,samples as bundled} from '../src/lab-compiler.ts'
+import {answers,choices,kind} from '../src/answers.ts'
+import {LEARNING} from '../src/bots.ts'
 import {actionCost,MAX_FIELDS} from '../src/lab.ts'
 import {bots,create,createBattle,changeProgram,labState,step} from '../src/world.ts'
 import {HZ,MAX_SHOTS,slots} from '../src/abilities.ts'
@@ -109,4 +111,89 @@ test('changing the player program leaves opponents, their controls and shots int
   assert.deepEqual(w,expected)
   for(let t=0;t<HZ;t++)step(w,bots(w))
   assert.deepEqual(w.rivals,expected.rivals)
+})
+
+test('every kind of program has answers that differ, compile and are played by the pilot',()=>{
+  const pool=new Map(samples.map(r=>[r.name,r.program])),seen=new Set(bundled.map(([,source])=>kind(compile(source))))
+  assert.deepEqual([...seen].sort(),Object.keys(choices).sort())
+  for(const [group,names] of Object.entries(choices)){
+    assert.ok(names.length>=2&&new Set(names.map(n=>kind(pool.get(n)))).size>=2,group)
+    for(const name of names)assert.ok(pool.has(name),name)
+  }
+  assert.equal(kind(rocket),'cursor')
+  assert.deepEqual(answers(rocket),choices.cursor)
+  // The pilot fires each of them at an enemy who shoots back, and stays inside the quotas.
+  for(const name of new Set(Object.values(choices).flat())){
+    const w=createBattle(rocket,samples),bot=w.heroes[2],foe=w.heroes[1]
+    w.crates=[]
+    for(const h of w.heroes)if(h!==bot&&h!==foe)h.dead=1e6
+    bot.p=bot.prev={x:-120,y:40}
+    foe.p=foe.prev={x:120,y:40}
+    w.codes[2]=labState(pool.get(name))
+    w.rivals[2]=name
+    let shots=0
+    for(let t=0;t<12*HZ;t++){
+      step(w,bots(w))
+      shots+=w.effects.filter(e=>e.kind==='shot'&&e.id===2).length
+      assert.ok(w.shots.filter(s=>s.owner===2).reduce((n,s)=>n+slots(s),0)<=MAX_SHOTS)
+    }
+    assert.ok(shots>2,name+' '+shots)
+  }
+})
+
+test('a rival answers only after a death by an experienced player and never doubles a program',()=>{
+  const fall=(kills,killer,program=rocket)=>{
+    const w=createBattle(program,samples)
+    w.heroes[0].kills=kills
+    const h=w.heroes[2]
+    Object.assign(h,{dead:3,killer,hp:0})
+    w.shots.push({owner:2,p:{...h.p},aim:0,speed:0,power:3,life:200,radius:9,turn:0,bounces:0,split:false,blast:false,born:0,handle:'a'})
+    const before=structuredClone(w.rivals)
+    for(let t=0;t<4;t++)step(w,{})
+    return {w,before,h}
+  }
+  const [first]=answers(rocket)
+  const {w,before,h}=fall(LEARNING,0)
+  assert.equal(before[2],'Мина')
+  assert.equal(w.rivals[2],first)
+  assert.equal(w.codes[2].program,samples.find(r=>r.name===first).program)
+  assert.deepEqual([w.answered.id,w.answered.name],[2,first])
+  assert.ok(!h.dead&&!w.shots.some(s=>s.owner===2),'the old rounds are gone')
+  for(const [kills,killer] of [[LEARNING-1,0],[LEARNING,5]]){
+    const same=fall(kills,killer)
+    assert.deepEqual(same.w.rivals,same.before)
+    assert.equal(same.w.answered,undefined)
+  }
+  // One after another they take different answers, and when all are taken nobody changes.
+  for(const id of [4,6,8,12]){
+    Object.assign(w.heroes[id],{dead:3,killer:0,hp:0})
+    for(let t=0;t<4;t++)step(w,{})
+  }
+  const played=Object.values(w.rivals)
+  assert.equal(new Set(played).size,played.length,played.join())
+  for(const name of answers(rocket))assert.ok(played.includes(name),name)
+  // Another program of the player calls for other answers.
+  changeProgram(w,samples.find(r=>r.name==='Дрон-стрелок').program)
+  assert.notDeepEqual(answers(w.codes[0].program),answers(rocket))
+})
+
+test('battles with answers replay exactly for any order of heroes',()=>{
+  const seek=samples.find(r=>r.name==='Самонаведение').program
+  const play=reverse=>{
+    const w=createBattle(seek,samples),log=[]
+    w.heroes[0].kills=LEARNING
+    for(let t=0;t<60*HZ;t++){
+      // The same small pilot plays for the hero.
+      w.rivals[0]='Самонаведение'
+      const input=bots(w,true)
+      delete w.rivals[0]
+      if(reverse&&t%9===0)w.heroes.reverse()
+      step(w,input)
+      if(w.answered?.tick===w.tick)log.push([t,w.answered.id,w.answered.name])
+    }
+    return [log,w.heroes.map(h=>[h.p,h.hp,h.kills]),w.rivals]
+  }
+  const once=play(false)
+  assert.deepEqual(play(true),once)
+  assert.ok(once[0].length>0,'somebody answered in a minute')
 })
