@@ -11,6 +11,8 @@ import { CRATE_VALUE, KILL_VALUE } from './arena.ts'
 import { Online, hostAddress } from './online.ts'
 import type { Loadout } from './room.ts'
 import { Recap } from './recap.ts'
+import { Journal } from './journal.ts'
+import { copyText } from './copy.ts'
 import { resize, record, draw, aim, labCursor, colors, names, mouse, resetCamera } from './view.ts'
 
 const el=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
@@ -26,7 +28,10 @@ let current=kits[0]
 const sessions:{free:World,round:World,code?:World}={free:create(current),round:create(current,'round')}
 let match=sessions.free,world=match
 let programName='',cancelHeld=false
-const recap=new Recap()
+const recap=new Recap(),journal=new Journal()
+const note=(what:string)=>journal.note(what,performance.now()/1000)
+// The kit at the moment the workshop opened, to tell a look from a change.
+let untouched=''
 function weaponOf(id:number){
   const player=online?.remote?.players.find(p=>online!.remote!.swap(p.id)===id)
   return player?.title??match.heroes.find(h=>h.id===id)?.kit.name??''
@@ -56,6 +61,7 @@ function release(){controls.clear();cancelHeld=true}
 function press(code:string){
   if(panel.open)return
   unlock()
+  if(!started)journal.first('Первое нажатие',performance.now()/1000)
   started=true
   controls.press(code)
 }
@@ -160,8 +166,12 @@ function show(next:string){
   el('info').hidden=editing
   text('heading',editing?'Сборка':over?'Раунд окончен':'Пауза')
   text('resume',over?'Ещё раунд':world.range?'На полигон':editing?'В бой':'Продолжить')
-  if(editing)bench.open(keyName(bindings[4]),keyName(bindings[5]))
-  else{
+  if(editing){
+    note('Мастерская')
+    untouched=JSON.stringify(current)
+    bench.open(keyName(bindings[4]),keyName(bindings[5]))
+  }else{
+    text('journal',journal.report())
     const first=ranking(match)[0]
     const me=match.heroes[0]
     el('modes').hidden=world.range
@@ -200,6 +210,7 @@ function switchTo(range:boolean){
   }
   if(!range&&match.mode==='round'&&match.tick>=ROUND){
     sessions.round=match=create(current,'round')
+    note('Ещё раунд')
   }
   if(!match.codes)match.heroes[0].kit=current
   world=range?create(current,'range'):match
@@ -210,6 +221,7 @@ function switchTo(range:boolean){
 }
 // A program keeps the running battle, so a changed ability meets the same opponents.
 function fight(program:Program,name:string){
+  note('Программа «'+name+'» в бою')
   programName=name
   if(online){
     online.equip({program,title:name})
@@ -241,6 +253,11 @@ function leaveNet(){
   el('netStatus').hidden=true
   match=sessions.free
   switchTo(false)
+}
+el('copyJournal').onclick=async()=>{
+  const done=await copyText(journal.report(),el('journalPanel'))
+  text('copyJournal',done?'Скопировано':'Браузер не разрешил копирование')
+  setTimeout(()=>text('copyJournal','Скопировать'),2500)
 }
 el('netMode').onclick=async()=>{
   if(online){leaveNet();show('pause');return}
@@ -315,7 +332,10 @@ for(const name of ['free','round'] as const){
   }
 }
 function closePanel(){
-  if(mode==='builder')bench.close()
+  if(mode==='builder'){
+    bench.close()
+    if(JSON.stringify(current)!==untouched)note('Сборка изменена')
+  }
   if(online&&!world.range)switchTo(false)
   if(world.mode==='round'&&world.tick>=ROUND)switchTo(false)
   panel.close();capture=-1;release()
@@ -423,6 +443,7 @@ async function route(){
   el<HTMLDialogElement>('saveDialog').close()
   release();lab?.release()
   inLab=open
+  if(open)note('Lab')
   document.title=open?'FORK Lab · JavaScript':'FORK · Арена'
   el('arenaHud').hidden=open
   el('lab').hidden=!open
@@ -445,7 +466,11 @@ async function route(){
 window.onhashchange=route
 void route()
 function rewards(now:number){
-  if(!world.range)recap.feed(world,id=>names[id],weaponOf)
+  if(!world.range){
+    recap.feed(world,id=>names[id],weaponOf)
+    // The frame time may be older than the press that caused this step.
+    journal.feed(world,performance.now()/1000)
+  }
   if(world.mode==='free')for(const e of world.effects){
     if(e.kind==='burst'&&e.source===0){
       reward='Уничтожен '+names[e.id]+'  +'+KILL_VALUE;rewardUntil=now+1250
@@ -480,9 +505,10 @@ function runOnline(game:Online,dt:number,now:number){
   if(error&&(error!==before||world.heroes[0].error)){notice=error;expires=now+1100}
 }
 function frame(now:number){
-  const dt=Math.max(0,Math.min(.15,(now-last)/1000))
+  const passed=Math.max(0,(now-last)/1000),dt=Math.min(.15,passed)
   last=now
   requestAnimationFrame(frame)
+  journal.spend(inLab?'Lab':panel.open?(mode==='builder'?'мастерская':'меню'):world.range?'полигон':started?'бой':'до первого нажатия',Math.min(2,passed))
   if(online?.remote)runOnline(online,dt,now)
   if(inLab){lab!.frame(dt,now);return}
   if(panel.open&&mode==='builder')bench.tick(now)
@@ -508,7 +534,7 @@ function frame(now:number){
         if(me.error){notice=me.error;expires=now+650}
         else if(world.effects.some(e=>e.id===0&&e.kind==='shot'))expires=0
         acc--
-        if(world.mode==='round'&&world.tick===ROUND){show('end');acc=0;break}
+        if(world.mode==='round'&&world.tick===ROUND){note('Раунд доигран');show('end');acc=0;break}
       }
     }else me.aim=aim()
   }

@@ -1,3 +1,4 @@
+import {copyText} from './copy.ts'
 import './lab.css'
 import {EditorView,lineNumbers,highlightActiveLine,keymap,drawSelection} from '@codemirror/view'
 import {EditorState} from '@codemirror/state'
@@ -344,17 +345,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   el('labApply').onclick=apply
   el('labBrief').onclick=async()=>{
     const words=brief(current(),compileError||world.lab!.error)
-    // A page opened by a neighbour's IP is not a secure context and has no clipboard API.
-    const old=()=>{
-      const area=document.createElement('textarea')
-      area.value=words
-      el('labDocs').append(area)
-      area.select()
-      const done=document.execCommand('copy')
-      area.remove()
-      return done
-    }
-    const copied=await(navigator.clipboard?.writeText(words).then(()=>true,old)??old())
+    const copied=await copyText(words,el('labDocs'))
     text('labBrief',copied?'Скопировано. Вставьте в чат с ИИ':'Браузер не разрешил копирование')
     setTimeout(()=>text('labBrief','Скопировать описание для ИИ'),2500)
   }
