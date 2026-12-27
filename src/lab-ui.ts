@@ -13,6 +13,7 @@ import {draw,record,aim,labCursor,mouse,resetCamera} from './view.ts'
 import {hear,unlock} from './audio.ts'
 import {keep,loadShelf,storeShelf} from './programs.ts'
 import {blockEditor} from './lab-blocks-ui.ts'
+import {brief} from './lab-brief.ts'
 import type {Program} from './lab.ts'
 
 const el=(id:string)=>document.getElementById(id)!
@@ -316,6 +317,22 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   el('labAsBlocks').onclick=()=>view(true)
   el('labFight').onclick=()=>{if(apply())fight(program,title())}
   el('labApply').onclick=apply
+  el('labBrief').onclick=async()=>{
+    const words=brief(current(),compileError||world.lab!.error)
+    // A page opened by a neighbour's IP is not a secure context and has no clipboard API.
+    const old=()=>{
+      const area=document.createElement('textarea')
+      area.value=words
+      el('labDocs').append(area)
+      area.select()
+      const done=document.execCommand('copy')
+      area.remove()
+      return done
+    }
+    const copied=await(navigator.clipboard?.writeText(words).then(()=>true,old)??old())
+    text('labBrief',copied?'Скопировано. Вставьте в чат с ИИ':'Браузер не разрешил копирование')
+    setTimeout(()=>text('labBrief','Скопировать описание для ИИ'),2500)
+  }
   space.onpointerdown=e=>{
     if(e.button!==0)return
     e.preventDefault();unlock()

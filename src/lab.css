@@ -85,6 +85,7 @@
 .labCode .cm-tooltip-autocomplete ul li[aria-selected]{background:#286ed6}
 #labDocs{padding:20px 24px;height:100%;overflow:auto;user-select:text}
 #labDocs h3{margin:0 0 20px}
+#labBrief{margin-bottom:10px}
 #labDocs p{color:#bfcee5;margin:6px 0 20px;font-weight:600}
 #labDocs code{color:#80ddff;overflow-wrap:anywhere}
 .labConsole{background:#19263c;border-top:1px solid var(--line);padding:16px 20px 20px}

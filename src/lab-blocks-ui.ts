@@ -26,6 +26,8 @@ const sliders:[Key,string,keyof typeof limits,string][]=[
 export function blockEditor(host:HTMLElement,source:()=>string,
   write:(text:string,phase:'step'|'slide'|'settle',whole:boolean)=>void,refuse:(reason:string)=>void){
   let when=0
+  // A slider does not redraw the cards, so an action must not use the list it was drawn from.
+  const now=()=>compile(source()).ops
   function change(next:Op[]|string,phase:'step'|'slide'='step'){
     const result=typeof next==='string'?next:revise(source(),next)
     if(typeof result==='string'){refuse(result);return false}
@@ -58,9 +60,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     if(own)row.title='Автор разрешил от '+min+' до '+max
     out.textContent=value+unit
     range.oninput=()=>{
-      // The line numbers may be old after earlier steps of the same slide.
-      const now=compile(source()).ops
-      if(change(now.map((op,i)=>i===index?{...op,[key]:Number(range.value)} as Op:op),'slide'))out.textContent=range.value+unit
+      if(change(now().map((op,i)=>i===index?{...op,[key]:Number(range.value)} as Op:op),'slide'))out.textContent=range.value+unit
     }
     range.onchange=()=>write(source(),'settle',false)
     row.append(title,range,out)
@@ -68,7 +68,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
   }
   function card(ops:Op[],index:number,group:number[]){
     const op=ops[index],place=group.indexOf(index),node=document.createElement('div')
-    const set=(fields:object)=>change(ops.map((o,i)=>i===index?{...o,...fields} as Op:o))
+    const set=(fields:object)=>change(now().map((o,i)=>i===index?{...o,...fields} as Op:o))
     node.className='block'
     node.style.setProperty('--hue',hues[op.op])
     const head=document.createElement('div'),title=document.createElement('strong')
@@ -85,10 +85,10 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     }
     const tools=document.createElement('div')
     const step=(to:number,sign:string,label:string)=>button(label,sign,index+':'+sign,()=>{
-      if(change(swap(ops,index,group[to])))focus(group[to]+':'+sign)
+      if(change(swap(now(),index,group[to])))focus(group[to]+':'+sign)
     },to<0||to>=group.length)
     tools.append(step(place-1,'↑','Выполнять раньше'),step(place+1,'↓','Выполнять позже'),
-      button('Удалить действие','×',index+':×',()=>{if(change(remove(ops,index)))focus(Math.max(0,index-1)+':×')}))
+      button('Удалить действие','×',index+':×',()=>{if(change(remove(now(),index)))focus(Math.max(0,index-1)+':×')}))
     head.append(tools)
     node.append(head)
     if(op.event==='tick'){
@@ -110,7 +110,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
       node.append(slider(ops,index,key,label,limit,unit))
     return node
   }
-  function adder(ops:Op[]){
+  function adder(){
     const box=document.createElement('div')
     box.className='blockAdd'
     const [,event,key]=events[when]
@@ -119,7 +119,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     box.append(
       choice('Когда',Object.fromEntries(events.map(([title],i)=>[i,title])),String(when),'when',value=>{when=Number(value);render();focus('when')}),
       choice('Добавить действие',kinds,'','add',kind=>{
-        if(!change(add(source(),ops,kind as Kind,event,key)))render()
+        if(!change(add(source(),now(),kind as Kind,event,key)))render()
         focus('add')
       }))
     return box
@@ -130,7 +130,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     ;(node?.disabled?at(id.replace(/[↑↓]/,sign=>sign==='↑'?'↓':'↑')):node)?.focus()
   }
   function render(){
-    const {ops}=compile(source()),top=host.scrollTop,parts:HTMLElement[]=[]
+    const ops=now(),top=host.scrollTop,parts:HTMLElement[]=[]
     const heads=ops.filter((op,i)=>ops.findIndex(o=>sameGroup(o,op))===i)
     for(const head of heads){
       const part=document.createElement('section'),title=document.createElement('h3')
@@ -139,7 +139,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
       part.append(title,...group.map(i=>card(ops,i,group)))
       parts.push(part)
     }
-    host.replaceChildren(...parts,adder(ops))
+    host.replaceChildren(...parts,adder())
     host.scrollTop=top
   }
   return {render}
