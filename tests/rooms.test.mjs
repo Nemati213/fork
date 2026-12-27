@@ -23,8 +23,8 @@ test('the default world matches every recorded step',()=>{
     room.tick()
     hash.update(JSON.stringify(room.world))
   }
-  // Recorded again when bots stopped attacking one hero together. Nothing but src/bots.ts changed.
-  assert.equal(hash.digest('hex'),'9e37bcccc491773f7846071d710a262c37ccf4fede19353c6736da1fb7c0f917')
+  // Recorded again for program version 8. With the number 7 put back the old hash matched, so the battle is the same.
+  assert.equal(hash.digest('hex'),'6ce85c4d5b13c750352ee6c228d14d4ca6acc040e6b8185dd38ccc39d41f0450')
 })
 
 test('host sizes are explicit and the command line overrides SIZE',()=>{

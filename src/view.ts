@@ -228,6 +228,22 @@ function robot(h:Hero,w:World,t:number,p:Point){
       path([start.x,start.y,end.x,end.y],'',dark[i],3)
     }
   }else shell(c,h.kit,p,a,colors[i],dark[i],shine[i],kick,(t+i*1.25)%4<.1,h.flash>2)
+  if(h.slow){
+    // Ice under the feet, thicker for a stronger slow.
+    circle(x,y,33,'#8fdcff38','#39aee8',1+h.slow[0]/15)
+    c.save();c.translate(x,y);c.rotate(t*.25)
+    for(let j=0;j<6;j++){
+      c.rotate(Math.PI/3)
+      path([-4,-31,0,-41,4,-31],'#dcf5ff','#39aee8',1.8)
+    }
+    c.restore()
+  }
+  if(h.poison)for(let j=0;j<4;j++){
+    const k=(t*.9+j/4)%1
+    c.save();c.globalAlpha=1-k
+    circle(x+19*Math.sin(j*2.3+k*2),y+8-46*k,3+2.5*Math.sin(k*Math.PI),'#8ee34a','#3f8f1c',1.6)
+    c.restore()
+  }
   const pending=w.queue.find(e=>e.owner===i&&e.packets[0]?.orbit!==undefined)
   if(pending||h.kit.action==='orbit'){
     for(const n of [0,1])drawDrone(c,satellite(pending?.anchor??p,n,w.tick),pending?.packets[n]?.aim??a,colors[i])
@@ -239,7 +255,7 @@ function robot(h:Hero,w:World,t:number,p:Point){
   if(!i)path([-8,above-25,8,above-25,0,above-16],colors[i],'white',2)
   const hy=target?40:50
   rect(-28,hy,56,8,4,ink,'white',1.8)
-  rect(-26,hy+2,52*h.hp/100,4,2,i?colors[i]:'#3cde95')
+  rect(-26,hy+2,52*h.hp/100,4,2,h.poison?'#7ccf37':i?colors[i]:'#3cde95')
   c.restore()
 }
 

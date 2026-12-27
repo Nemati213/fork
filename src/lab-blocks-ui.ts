@@ -1,16 +1,18 @@
-import {add,offered,remove,revise,sameGroup,tunedBy,type Edit,type Key,type Kind,type Op} from './lab-blocks.ts'
+import {add,local,offered,remove,revise,sameGroup,tunedBy,type Edit,type Key,type Kind,type Op} from './lab-blocks.ts'
 import {compile} from './lab-compiler.ts'
 import {dashDirections} from './abilities.ts'
 import {limits,type LabKey,type Trigger} from './lab.ts'
 
 const names:Record<Kind,string>={create:'Запустить снаряд',dash:'Рывок героя',turn:'Повернуть',split:'Разделить на осколки',
+  slow:'Замедлить',poison:'Отравить',drain:'Украсть энергию',
   stop:'Остановить',burst:'Взорвать',field:'Включить поле',shoot:'Выстрелить из объекта',push:'Притянуть (−), оттолкнуть (+)'}
 const hues:Record<Kind,string>={create:'#ffc176',dash:'#20c9b0',turn:'#74d7ec',split:'#c099ff',stop:'#8fa6c8',
-  burst:'#ff8b7a',field:'#99e4ba',shoot:'#eea3d8',push:'#9ec6ff'}
+  slow:'#79dbff',poison:'#b5ed78',drain:'#ffcf69',burst:'#ff8b7a',field:'#99e4ba',shoot:'#eea3d8',push:'#9ec6ff'}
 const events:[string,Trigger,LabKey?][]=[
   ['ЛКМ нажата','press','LMB'],['ЛКМ удерживается','hold','LMB'],['ЛКМ отпущена','release','LMB'],
   ['Space нажат','press','Space'],['Space удерживается','hold','Space'],['Space отпущен','release','Space'],
-  ['Каждый шаг, все снаряды','tick'],['Каждый шаг, снаряды ЛКМ','tick','LMB'],['Каждый шаг, снаряды Space','tick','Space']]
+  ['Каждый шаг, все снаряды','tick'],['Каждый шаг, снаряды ЛКМ','tick','LMB'],['Каждый шаг, снаряды Space','tick','Space'],
+  ['Попадание, все снаряды','hit'],['Попадание, снаряды ЛКМ','hit','LMB'],['Попадание, снаряды Space','hit','Space']]
 const directions={move:'По ходу движения',aim:'К прицелу',back:'Назад от прицела',left:'Влево от прицела',right:'Вправо от прицела'}
 const targets={cursor:'К курсору',nearest:'К ближайшему противнику',incoming:'К чужому выстрелу',home:'К своему герою'}
 const modes={absorb:'Поглощает выстрелы',reflect:'Отражает выстрелы'}
@@ -19,6 +21,7 @@ const sliders:[Key,string,keyof typeof limits,string][]=[
   ['after','Через','after',' мс'],['near','Цель ближе','radius',''],
   ['speed','Скорость','speed',''],['energy','Энергия','energy',''],['angle','Угол','angle','°'],['bounces','Отскоки','bounces',''],['range','Дальность','range',''],
   ['nearest','Радиус поиска','radius',''],['rate','Поворот','rate','°/с'],['count','Осколки','count',''],['spread','Разлёт','spread','°'],
+  ['percent','Замедление','percent','%'],['time','Время','time',' мс'],['amount','Энергия','amount',''],
   ['size','Радиус','size',''],['power','Сила','power',''],['interval','Пауза','interval',' мс'],['reach','Радиус','reach',''],['force','Сила','force','']]
 
 // The text stays the only source of truth: a block edit asks for new text, and
@@ -77,7 +80,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     const launches=[...new Set(ops.filter(o=>o.op==='create').map(o=>o.handle))]
     head.append(title)
     // Names matter only when there is something to choose from.
-    if(launches.length>1&&op.event!=='tick'&&op.op!=='dash'){
+    if(launches.length>1&&!local(op.event)&&op.op!=='dash'){
       if(op.op==='create'){
         const tag=document.createElement('span')
         tag.textContent=op.handle
@@ -92,9 +95,10 @@ export function blockEditor(host:HTMLElement,source:()=>string,
       button('Удалить действие','×',index+':×',()=>{if(change(remove(now(),index)))focus(Math.max(0,index-1)+':×')}))
     head.append(tools)
     node.append(head)
-    if(op.event==='tick'){
+    if(local(op.event)){
+      const options=op.event==='hit'?{always:'При каждом попадании',after:'Спустя время'}:guards
       const guard=op.after===undefined?op.near===undefined?'always':'near':op.near===undefined?'after':'both'
-      node.append(choice('Когда выполнять',guards,guard,index+':guard',key=>set({
+      node.append(choice('Когда выполнять',options,guard,index+':guard',key=>set({
         after:key==='after'||key==='both'?now()[index].after??600:undefined,near:key==='near'||key==='both'?now()[index].near??100:undefined})))
     }
     if(op.op==='turn'){

@@ -4,7 +4,7 @@ import {compile,samples} from '../src/lab-compiler.ts'
 import {add,edited,offered,print,remove,revise,tunedBy} from '../src/lab-blocks.ts'
 import {limits} from '../src/lab.ts'
 
-const bare=ops=>JSON.parse(JSON.stringify(ops.map(({line,handle,incoming,...op})=>({...op,...(op.event!=='tick'&&{handle}),...(incoming&&{incoming})}))))
+const bare=ops=>JSON.parse(JSON.stringify(ops.map(({line,handle,incoming,...op})=>({...op,...(op.event!=='tick'&&op.event!=='hit'&&{handle}),...(incoming&&{incoming})}))))
 const same=(source,ops,note=source)=>assert.deepEqual(bare(compile(source).ops),bare(ops),note)
 const sample=name=>samples.find(([n])=>n===name)[1]
 // Edit the text, check that it gives exactly the wanted commands and nothing was lost.
@@ -192,12 +192,36 @@ test('the largest programs are edited without a pause',()=>{
   assert.ok(performance.now()-start<once*12+200)
 })
 
+test('hit cards use the local parameter and start without conditions',()=>{
+  const source=sample('Заморозка').replace('p =>','ball =>').replace('p.slow','ball.slow')
+  const {ops}=compile(source)
+  assert.deepEqual(offered('hit'),['slow','poison','drain','split','burst'])
+  for(const kind of offered('hit')){
+    const edit=add(source,ops,kind,'hit','LMB')
+    assert.equal(edit.add.after,undefined)
+    assert.equal(edit.add.near,undefined)
+    assert.ok(change(source,edit).includes('ball.'+kind+'('))
+  }
+  const timed=set(source,1,{after:500,percent:40,time:1000})
+  assert.ok(timed.includes('if (ball.age >= 500) ball.slow(40, 1000)'))
+  assert.equal(set(timed,1,{after:undefined,percent:50,time:1500}),source)
+})
+
+test('hit edits keep sliders and survive removal of a launch with the same name',()=>{
+  const source=sample('Ядовитый шип')
+  assert.deepEqual(tunedBy(source,2,compile(source).ops[2],'amount'),[8,30])
+  assert.ok(set(source,2,{amount:19}).includes('param(19, 8, 30)'))
+  const ice=sample('Заморозка').replaceAll('ice','p')
+  assert.ok(change(ice,remove(compile(ice).ops,0)).includes('p.slow(50, 1500)'))
+})
+
 test('random block edits always give exactly the asked commands',()=>{
   let seed=7
   const random=n=>((seed=Math.imul(seed,1103515245)+12345&0x7fffffff)>>>12)%n
-  const events=[['press','LMB'],['hold','LMB'],['release','LMB'],['press','Space'],['release','Space'],['tick'],['tick','LMB']]
+  const events=[['press','LMB'],['hold','LMB'],['release','LMB'],['press','Space'],['release','Space'],['tick'],['tick','LMB'],['hit'],['hit','LMB'],['hit','Space']]
   const fields={speed:'speed',energy:'energy',rate:'rate',count:'count',spread:'spread',range:'range',after:'after',near:'radius',
-    nearest:'radius',size:'size',power:'power',interval:'interval',angle:'angle',bounces:'bounces',reach:'reach',force:'force'}
+    nearest:'radius',size:'size',power:'power',interval:'interval',angle:'angle',bounces:'bounces',reach:'reach',force:'force',
+    percent:'percent',time:'time',amount:'amount'}
   let kept=0,total=0
   for(const [name,start] of samples){
     let source='// метка\n'+start
@@ -213,6 +237,7 @@ test('random block edits always give exactly the asked commands',()=>{
         if(j<0)continue
         edit={swap:[i,j]}
       }else if(what===3&&op.event==='tick')edit={set:i,op:{...op,after:random(2)?op.after??600:undefined,near:random(2)?op.near??100:undefined}}
+      else if(what===3&&op.event==='hit')edit={set:i,op:{...op,after:op.after===undefined?600:undefined}}
       else if(what===4&&op.op==='turn'){
         const to=random(4)
         edit={set:i,op:{...op,home:to===0||undefined,nearest:to>1?op.nearest??200:undefined,incoming:to>1?to===2:undefined}}

@@ -6,7 +6,7 @@ import type {Program,LabKey,Trigger} from './lab.ts'
 // wanted commands, and revise() finds the text that compiles to exactly them.
 export type Op=Program['ops'][number]
 const keys=['event','key','op','handle','speed','energy','angle','bounces','rate','nearest','incoming','home','size','mode','power','interval','reach','force',
-  'count','spread','direction','range','after','near'] as const
+  'percent','time','amount','count','spread','direction','range','after','near'] as const
 export type Key=typeof keys[number]
 type Value=string|number|boolean|undefined
 // Options of a launch that may be left out.
@@ -16,8 +16,9 @@ function read(op:Op,key:Key){
   const value=(op as Partial<Record<Key,Value>>)[key]
   return value===false||optional(key)&&!value?undefined:value
 }
-// In on.tick the name is only a parameter of the function, so it never matters.
-const plain=(op:Op)=>JSON.stringify(keys.map(key=>key==='handle'&&op.event==='tick'?null:read(op,key)??null))
+// The handle is local to the handler.
+export const local=(event:Trigger)=>event==='tick'||event==='hit'
+const plain=(op:Op)=>JSON.stringify(keys.map(key=>key==='handle'&&local(op.event)?null:read(op,key)??null))
 const sameOps=(a:Op[],b:Op[])=>a.length===b.length&&a.every((op,i)=>plain(op)===plain(b[i]))
 export const sameGroup=(a:Op,b:Op)=>a.event===b.event&&a.key===b.key
 
@@ -29,6 +30,8 @@ function command(op:Op,name:string){
       const target=op.home?'self':op.nearest===undefined?'input.cursor':`${name}.${op.incoming?'incoming':'nearest'}(${op.nearest})`
       return `${name}.turnToward(${target}, ${op.rate})`
     }
+    case 'slow':return `${name}.slow(${op.percent}, ${op.time})`
+    case 'poison':case 'drain':return `${name}.${op.op}(${op.amount})`
     case 'split':return `${name}.split(${op.count}, ${op.spread})`
     case 'field':return `${name}.field(${op.size}, "${op.mode}")`
     case 'shoot':return `${name}.shoot(${op.power}, ${op.interval})`
@@ -51,14 +54,14 @@ function body(ops:Op[],name:string){
   return lines
 }
 function handler(ops:Op[]){
-  const {event,key,handle}=ops[0],tick=event==='tick'
-  const args=(key?`"${key}", `:'')+(tick?handle:'()')
-  // Each command keeps the variable it works with. A tick has one parameter for all.
-  const lines=tick?body(ops,handle):ops.map(op=>command(op,op.handle))
+  const {event,key,handle}=ops[0],own=local(event)
+  const args=(key?`"${key}", `:'')+(own?handle:'()')
+  // Each command keeps the variable it works with. A projectile handler has one parameter for all.
+  const lines=own?body(ops,handle):ops.map(op=>command(op,op.handle))
   return `on.${event}(${args} => {\n${lines.map(l=>'  '+l).join('\n')}\n})`
 }
 export function print(ops:Op[]){
-  const names=[...new Set(ops.filter(op=>op.event!=='tick'&&op.op!=='dash').map(op=>op.handle))]
+  const names=[...new Set(ops.filter(op=>!local(op.event)&&op.op!=='dash').map(op=>op.handle))]
   const parts=names.length?['let '+names.join(', ')]:[]
   for(let i=0;i<ops.length;){
     let end=i+1
@@ -122,7 +125,8 @@ function outline(source:string){
     }
     if(key==='handle')return {node:expr.callee.object}
     if(op.op==='turn')return key==='rate'?{node:args[1]}:key==='nearest'?{node:args[0].arguments?.[0]}:undefined
-    const order:Partial<Record<Op['op'],Key[]>>={dash:['direction','range'],split:['count','spread'],field:['size','mode'],shoot:['power','interval'],push:['reach','force']}
+    const order:Partial<Record<Op['op'],Key[]>>={dash:['direction','range'],split:['count','spread'],field:['size','mode'],shoot:['power','interval'],push:['reach','force'],
+      slow:['percent','time'],poison:['amount'],drain:['amount']}
     const place=order[op.op]?.indexOf(key)??-1
     return place<0?undefined:{node:args[place]}
   }
@@ -174,7 +178,7 @@ function setCuts(o:Outline,i:number,was:Op,now:Op):Cut[]|undefined{
     return [{from:unit.start,to:unit.end,insert:guarded(name,shared?undefined:written('after'),written('near'),o.text(expr),spaces(unit))}]
   }
   for(const key of keys){
-    if(read(was,key)===read(now,key)||key==='home'||key==='incoming'||target&&key==='nearest'||key==='handle'&&was.event==='tick')continue
+    if(read(was,key)===read(now,key)||key==='home'||key==='incoming'||target&&key==='nearest'||key==='handle'&&local(was.event))continue
     const value=read(now,key)??(optional(key)?0:undefined),place=o.locate(i,was,key),node=place?.node
     if(value===undefined)return
     if(!node&&optional(key)){
@@ -190,14 +194,14 @@ function setCuts(o:Outline,i:number,was:Op,now:Op):Cut[]|undefined{
       insert:(place.name?place.name+': ':'')+(typeof value==='string'&&key!=='handle'?JSON.stringify(value):String(value))})
   }
   // The sensor in the brackets belongs to the same projectile.
-  if(was.op==='turn'&&was.event!=='tick'&&was.handle!==now.handle&&was.nearest!==undefined&&!target){
+  if(was.op==='turn'&&!local(was.event)&&was.handle!==now.handle&&was.nearest!==undefined&&!target){
     const node=expr.arguments[0].callee.object as Tree
     cuts.push({from:node.start,to:node.end,insert:now.handle})
   }
   if(target&&now.op==='turn'){
     const node=expr.arguments[0] as Tree
     cuts.push({from:node.start,to:node.end,insert:now.home?'self':now.nearest===undefined?'input.cursor':
-      `${was.event==='tick'?name:now.handle}.${now.incoming?'incoming':'nearest'}(${written('nearest')})`})
+      `${local(was.event)?name:now.handle}.${now.incoming?'incoming':'nearest'}(${written('nearest')})`})
   }
   return cuts
 }
@@ -226,10 +230,10 @@ function cutsFor(source:string,o:Outline,old:Op[],edit:Edit):Cut[]|undefined{
   const last=old.map(x=>sameGroup(x,op)).lastIndexOf(true)
   if(last<0){
     const end=source.trimEnd().length
-    const handle=op.event==='tick'?['p','it','item'].find(n=>!o.constants.has(n))??op.handle:op.handle
+    const handle=local(op.event)?['p','it','item'].find(n=>!o.constants.has(n))??op.handle:op.handle
     return [...cuts,{from:end,to:source.length,insert:'\n\n'+handler([{...op,handle}])}]
   }
-  const {path,fn}=o.commands[last],name=op.event==='tick'?fn.params[0].name:op.handle
+  const {path,fn}=o.commands[last],name=local(op.event)?fn.params[0].name:op.handle
   if(!path[1])return [...cuts,{from:fn.body.start,to:fn.body.end,insert:`{\n  ${o.text(fn.body)}\n  ${body([op],name).join('\n  ')}\n}`}]
   // A comment at the end of the line belongs to the command before it.
   const at=path[1].end+(/^[ \t]*(\/\/[^\n]*)?(?=\n)/.exec(source.slice(path[1].end))?.[0].length??0)
@@ -270,16 +274,18 @@ export function revise(source:string,edit:Edit):{source:string,lost:boolean}|str
 export type Kind=Op['op']
 // What may be added to an event. Hold repeats every step, so launches stay out of it.
 export const offered=(event:Trigger):Kind[]=>event==='tick'?['turn','stop','burst','split','shoot','push','field']:
+  event==='hit'?['slow','poison','drain','split','burst']:
   event==='hold'?['turn','shoot','push','split','stop','burst','field']:
     ['create','dash','turn','split','stop','burst','field','shoot','push']
 const fresh={
   create:{speed:300,energy:30},dash:{direction:'move',range:150},turn:{rate:180},split:{count:6,spread:60},
+  slow:{percent:40,time:1000},poison:{amount:15},drain:{amount:15},
   stop:{},burst:{},field:{size:45,mode:'absorb'},shoot:{power:8,interval:700},push:{reach:150,force:-150}
 } as const
 export function add(source:string,ops:Op[],kind:Kind,event:Trigger,key?:LabKey):Edit|string{
   const made=ops.filter((op):op is Op & {op:'create'}=>op.op==='create')
   let handle='self'
-  if(event==='tick')handle='p'
+  if(local(event))handle='p'
   else if(kind==='create'){
     const taken=(name:string)=>new RegExp('\\b'+name+'\\b').test(source)
     handle='shot'
@@ -297,5 +303,5 @@ export function add(source:string,ops:Op[],kind:Kind,event:Trigger,key?:LabKey):
 // Commands of a removed launch would have nothing to act on.
 export function remove(ops:Op[],index:number):Edit{
   const gone=ops[index],only=gone.op==='create'&&!ops.some((op,i)=>i!==index&&op.op==='create'&&op.handle===gone.handle)
-  return {cut:ops.map((_,i)=>i).filter(i=>i===index||only&&ops[i].event!=='tick'&&ops[i].handle===gone.handle)}
+  return {cut:ops.map((_,i)=>i).filter(i=>i===index||only&&!local(ops[i].event)&&ops[i].handle===gone.handle)}
 }

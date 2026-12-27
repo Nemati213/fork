@@ -177,11 +177,11 @@ on.press("Space", () => {
 const dose = param(24, 8, 30)
 
 on.press("LMB", () => {
-  thorn = projectile.create({ speed: 460, energy: 34 })
+  thorn = projectile.create({ speed: 420, energy: 34 })
 })
 
 on.tick(p => {
-  p.turnToward(p.nearest(160), 90)
+  p.turnToward(p.nearest(110), 300)
 })
 
 on.hit(p => {

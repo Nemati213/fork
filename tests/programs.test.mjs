@@ -37,7 +37,7 @@ test('every value of a slider must be playable, errors name the param line',()=>
   bad(Array.from({length:7},(_,i)=>`const a${i} = param(1, 0, 2)`).join('\n')+'\n'+starter,7,/Максимум/)
   const {min,max,name}=paramsOf(tuned)[0]
   for(let v=min;v<=max;v++)assert.equal(compile(withParam(tuned,paramsOf(tuned)[0],v)).ops[1].spread,v,name)
-  assert.equal(samples.filter(([,s])=>paramsOf(s).length).length,4)
+  assert.equal(samples.filter(([,s])=>paramsOf(s).length).length,5)
 })
 
 test('the shelf survives damage, keeps names unique and never drops other programs',()=>{
@@ -87,8 +87,8 @@ test('a program from outside is copied field by field and refused with a reason'
   const base=()=>JSON.parse(JSON.stringify(compile(starter)))
   const edit=change=>{const p=base();change(p);return readProgram(p)}
   assert.equal('evil' in edit(p=>{p.ops[0].evil=1;p.extra=1}).ops[0],false)
-  for(const value of [null,5,[],{},{version:6,ops:base().ops},{version:7,ops:[]},{version:7,ops:[null]},{version:7,ops:[{op:'constructor',line:1}]},
-    {version:7,ops:Array(17).fill(base().ops[0])}])assert.equal(typeof readProgram(value),'string')
+  for(const value of [null,5,[],{},{version:7,ops:base().ops},{version:8,ops:[]},{version:8,ops:[null]},{version:8,ops:[{op:'constructor',line:1}]},
+    {version:8,ops:Array(17).fill(base().ops[0])}])assert.equal(typeof readProgram(value),'string')
   assert.match(edit(p=>{p.ops[0].speed=9999}),/Строка 4.*speed/)
   assert.match(edit(p=>{p.ops[0].energy='40'}),/energy/)
   assert.match(edit(p=>{p.ops[1].handle='other'}),/Нет создания снаряда other/)

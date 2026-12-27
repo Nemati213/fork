@@ -1,4 +1,4 @@
-"""Сборщик программ FORK Lab на Python. Выдаёт тот же IR версии 7, что и редактор.
+"""Сборщик программ FORK Lab на Python. Выдаёт тот же IR версии 8, что и редактор.
 
 Запускать только свои файлы. Код выполняется при сборке, в игру попадает JSON.
 """
@@ -47,6 +47,15 @@ class Shot:
 
     def incoming(self, radius):
         return Target(self, radius, True)
+
+    def slow(self, percent, time):
+        self._emit("slow", percent=percent, time=time)
+
+    def poison(self, amount):
+        self._emit("poison", amount=amount)
+
+    def drain(self, amount):
+        self._emit("drain", amount=amount)
 
     def split(self, count, spread):
         self._emit("split", count=count, spread=spread)
@@ -98,8 +107,11 @@ class Program:
         return Shot(self, name or "shot%d" % self._names)
 
     def _guard(self, **change):
-        if self._context.get("event") != "tick":
-            raise ValueError("Условия доступны только в tick")
+        event = self._context.get("event")
+        if event not in ("tick", "hit"):
+            raise ValueError("Условия доступны только в tick и hit")
+        if event == "hit" and "near" in change:
+            raise ValueError("В hit доступно только условие after")
         return _Block(self, **change)
 
     def _emit(self, op, handle, **args):
@@ -114,7 +126,7 @@ class Program:
     def _on(self, event, key):
         def register(handler):
             with _Block(self, event=event, **({} if key is None else {"key": key})):
-                handler(*([Shot(self, "p")] if event == "tick" else []))
+                handler(*([Shot(self, "p")] if event in ("tick", "hit") else []))
             return handler
         return register
 
@@ -130,8 +142,11 @@ class Program:
     def tick(self, key=None):
         return self._on("tick", key)
 
+    def hit(self, key=None):
+        return self._on("hit", key)
+
     def dash(self, direction, distance):
         self._emit("dash", "self", direction=direction, range=distance)
 
     def json(self):
-        return json.dumps({"version": 7, "ops": self._ops}, separators=(",", ":"))
+        return json.dumps({"version": 8, "ops": self._ops}, separators=(",", ":"))

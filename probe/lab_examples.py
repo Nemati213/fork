@@ -158,7 +158,60 @@ def dash_and_mine():
     return game
 
 
+def freeze():
+    game = Program()
+
+    @game.press("LMB")
+    def launch():
+        game.shot("ice").create(speed=620, energy=30)
+
+    @game.hit("LMB")
+    def chill(p):
+        p.slow(50, 1500)
+
+    @game.press("Space")
+    def throw():
+        game.shot("spear").create(speed=420, energy=45)
+
+    return game
+
+
+def thorn():
+    game = Program()
+
+    @game.press("LMB")
+    def launch():
+        game.shot("thorn").create(speed=420, energy=34)
+
+    @game.tick()
+    def steer(p):
+        p.turn_toward(p.nearest(110), 300)
+
+    @game.hit()
+    def poison(p):
+        p.poison(24)
+
+    return game
+
+
+def leech():
+    game = Program()
+
+    @game.press("LMB")
+    def launch():
+        game.shot("leech").create(speed=540, energy=30)
+
+    @game.hit()
+    def steal(p):
+        p.drain(18)
+
+    return game
+
+
 EXAMPLES = {
+    "Заморозка": freeze,
+    "Ядовитый шип": thorn,
+    "Кража энергии": leech,
     "Управляемая ракета": guided_rocket,
     "Мина": mine,
     "Перехватчик": interceptor,

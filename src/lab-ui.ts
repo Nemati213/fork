@@ -27,11 +27,12 @@ function complete(ctx:CompletionContext){
   if(!token&&!ctx.explicit)return null
   const source=ctx.state.doc.toString()
   const names=Array.from(source.matchAll(/\blet\s+(\w+(?:\s*,\s*\w+)*)/g),m=>m[1].split(/\s*,\s*/)).flat()
-  const params=Array.from(source.matchAll(/on\.tick\s*\(\s*(?:["'](?:Space|LMB)["']\s*,\s*)?\(?\s*(\w+)/g),m=>m[1])
-  const entries=['on.press','on.hold','on.release','on.tick','projectile.create','input.cursor','self.dash','speed','energy','angle','bounces',
-    ...params.flatMap(p=>[p+'.age',p+'.near']),
-    ...new Set([...names,...params].flatMap(n=>['turnToward','split','stop','nearest','incoming','burst','shoot','field','push'].map(key=>n+'.'+key)))]
-  return {from:token?.from??ctx.pos,options:entries.map(label=>({label,type:label.includes('.')?'method':'property'}))}
+  const params=Array.from(source.matchAll(/on\.(tick|hit)\s*\(\s*(?:["'](?:Space|LMB)["']\s*,\s*)?\(?\s*(\w+)/g),m=>[m[1],m[2]])
+  const ticks=params.filter(([event])=>event==='tick').map(([,name])=>name)
+  const entries=['on.press','on.hold','on.release','on.tick','on.hit','projectile.create','input.cursor','self.dash','speed','energy','angle','bounces',
+    ...params.flatMap(([event,p])=>(event==='hit'?['age','slow','poison','drain','split','burst']:['age','near']).map(key=>p+'.'+key)),
+    ...[...names,...ticks].flatMap(n=>['turnToward','split','stop','nearest','incoming','burst','shoot','field','push'].map(key=>n+'.'+key))]
+  return {from:token?.from??ctx.pos,options:[...new Set(entries)].map(label=>({label,type:label.includes('.')?'method':'property'}))}
 }
 const syntax=HighlightStyle.define([
   {tag:tags.keyword,color:'#c099ff'},{tag:tags.string,color:'#99e4ba'},
@@ -425,7 +426,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
         if(!lab.error)status=message||'Код применён'
         refresh()
       }
-      if(world.effects.some(e=>e.kind==='hit'&&e.source===0||e.kind==='wall'&&!e.id)&&!world.shots.length&&!lab.error&&
+      if(last===lab.notice&&world.effects.some(e=>e.kind==='hit'&&e.source===0||e.kind==='wall'&&!e.id)&&!world.shots.length&&!lab.error&&
         !world.effects.some(e=>e.kind==='split')&&last.startsWith('Запуск')){
         status=world.effects.some(e=>e.kind==='hit'&&e.source===0)?'Попадание · общий урон '+damage:'Снаряд попал в стену'
         refresh()
