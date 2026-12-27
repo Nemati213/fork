@@ -38,6 +38,17 @@ function steer(from:Point,to:Point){
   return angle(from,next)
 }
 
+// Only the hero closest to a target attacks it. Three bots used to open fire on a
+// newcomer at once and the first life lasted 1.5 seconds. Another hero takes over
+// when the closest one leaves or dies.
+const taken=(w:World,h:Hero,o:Hero)=>{
+  const mine=distance(h.p,o.p)
+  return w.heroes.some(b=>b!==h&&b!==o&&!b.dead&&distance(b.p,o.p)<mine)
+}
+// In the free battle bots shoot slower and wider at anyone who has not won this many
+// fights yet. A 90 second round is too short for that, it would stay easy to the end.
+const LEARNING=3
+
 function intent(w:World,h:Hero):Input{
   const {p,id}=h
   const phase=w.tick*.014+id*2.094
@@ -45,7 +56,8 @@ function intent(w:World,h:Hero):Input{
   const home=docks[Math.floor((id-4)/2)%docks.length]??docks[0]
   const targets=w.heroes.filter(o=>o!==h&&!o.dead&&!o.shield&&distance(o.p,p)<585&&
     obstruction(p,o.p,8)===Infinity).sort((a,b)=>distance(a.p,p)-distance(b.p,p)||a.id-b.id)
-  const enemy=targets[0]
+  const enemy=targets.find(o=>!taken(w,h,o))
+  const ease=enemy&&w.mode==='free'?Math.max(0,1-enemy.kills/LEARNING):0
   const gap=enemy?distance(p,enemy.p):Infinity
   const supply=nearest(p,w.crates.filter(b=>!b.wait||(b.loot&&(h.hp<100||h.energy<99))),capture?240:640)
   const heal=h.hp<46&&w.mode==='free'?nearest(p,docks,710):undefined
@@ -62,13 +74,13 @@ function intent(w:World,h:Hero):Input{
   if(heal)goal=along(heal,phase*1.7,66)
   const box=supply&&!supply.wait&&distance(supply,p)<320&&obstruction(p,supply,8)===Infinity?supply:null
   const target=enemy?.p??box
-  const aim=target?angle(p,target)+(enemy ? .105*Math.sin(phase*3):0):angle(p,goal)
+  const aim=target?angle(p,target)+(enemy ? (.105+.08*ease)*Math.sin(phase*3):0):angle(p,goal)
   const threat=!h.dashCool&&h.energy>60&&w.tick%23===id%23&&w.shots.some(s=>
     s.owner!==id&&contact(s.p,along(s.p,s.aim,127),p,p,R+6)<1)
   const walk=threat?aim+Math.PI/2:steer(p,goal)
   const pace=Math.min(.48+(id%4)*.045,distance(p,goal)/5)
   return {aim,x:Math.cos(walk)*pace,y:Math.sin(walk)*pace,dash:threat,
-    fire:!!target&&(w.tick+id*13)%(40+(id%5)*4)===0}
+    fire:!!target&&(w.tick+id*13)%Math.round((40+(id%5)*4)*(1+.6*ease))===0}
 }
 
 // A network room also drives hero 0 while no player holds that seat.

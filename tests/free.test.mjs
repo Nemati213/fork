@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {create,step,bots,ROUND,ranking} from '../src/world.ts'
 import {CRATE_HP,REFILL} from '../src/arena.ts'
 import {idle, HZ} from '../src/abilities.ts'
-import {docks,valid} from '../src/map.ts'
+import {distance,docks,valid} from '../src/map.ts'
 
 const shot=(p,owner,power)=>({owner,p,aim:0,power,life:5})
 test('free play continues past 90 seconds, with all spawns and resources accessible',()=>{
@@ -78,4 +78,48 @@ test('free arena input replay is independent of iteration order',()=>{
     step(b,{0:player,...bots(b)})
     if(i%60===59)assert.deepEqual(a,b)
   }
+})
+test('only the closest bot attacks a hero, and the next one takes over',()=>{
+  const w=create(),[me,near,far]=w.heroes
+  for(const h of w.heroes.slice(3))h.dead=9999
+  // Open ground. Both bots see the hero, and the hero stands between them.
+  me.p={x:-20,y:40};near.p={x:120,y:40};far.p={x:-180,y:40}
+  const aimed=id=>{
+    let n=0
+    for(w.tick=0;w.tick<400;w.tick++){
+      const i=bots(w)[id],to=Math.atan2(me.p.y-w.heroes[id].p.y,me.p.x-w.heroes[id].p.x)
+      n+=+(i?.fire&&Math.cos(i.aim-to)>.9)
+    }
+    return n
+  }
+  assert.ok(aimed(1)>0)
+  assert.equal(aimed(2),0)
+  near.dead=9999
+  assert.ok(aimed(2)>0)
+})
+test('bots go easy on a hero without wins in the free battle only',()=>{
+  const volleys=(mode,kills)=>{
+    const w=create(undefined,mode),[me,bot]=w.heroes
+    for(const h of w.heroes.slice(2))h.dead=9999
+    me.p={x:-20,y:40};bot.p={x:120,y:40};me.kills=kills
+    let n=0,wide=0
+    for(w.tick=0;w.tick<2000;w.tick++){
+      const i=bots(w)[1]
+      n+=+i.fire
+      wide=Math.max(wide,Math.abs(Math.abs(i.aim)-Math.PI))
+    }
+    return {n,wide}
+  }
+  const first=volleys('free',0),later=volleys('free',3)
+  assert.ok(later.n>first.n*1.4&&first.wide>later.wide*1.5)
+  assert.deepEqual(volleys('round',0),later)
+})
+test('a newcomer who only stands and shoots gets time to look around',()=>{
+  const w=create(),me=w.heroes[0]
+  let t=0
+  for(;!me.dead&&t<HZ*60;t++){
+    const foe=w.heroes.filter(h=>h!==me&&!h.dead).sort((a,b)=>distance(a.p,me.p)-distance(b.p,me.p))[0]
+    step(w,{0:{...idle,aim:Math.atan2(foe.p.y-me.p.y,foe.p.x-me.p.x)+.2*Math.sin(t),fire:t%HZ===0},...bots(w)})
+  }
+  assert.ok(t>HZ*6,'died after '+t/HZ+' s')
 })

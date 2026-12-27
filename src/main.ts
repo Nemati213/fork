@@ -146,6 +146,7 @@ function keyButtons(){
   }))
   el('shoot').querySelector('kbd')!.textContent=keyName(bindings[4])+' / '+keyName(bindings[6])
   el('dash').querySelector('kbd')!.textContent=keyName(bindings[5])
+  text('fireKey',keyName(bindings[4]))
   text('arrows',[8,7,9,10].map(i=>keyName(bindings[i])).join(' '))
   el('hint').querySelector('kbd')!.textContent=bindings.slice(0,4).map(keyName).join('')
 }
@@ -380,6 +381,7 @@ function hud(now:number){
   el('dash').classList.toggle('pressed',me.dashCool>SKILL_COOLDOWN-6)
   el('dash').classList.toggle('empty',me.energy<skill)
   el('hint').hidden=started||world.range
+  text('hintTab',code?'Изменить код':'Мастерская')
   text('feedback',me.dead?names[me.killer]+' уничтожил вас · Возрождение через '+Math.ceil(me.dead/HZ)+' с'+(code?' · Tab — изменить код':'')+(recap.text?'\n'+recap.text:''):now<expires?notice:'')
   if(world.range)return
   const order=ranking(world)

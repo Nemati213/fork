@@ -10,7 +10,7 @@ import {Room,MAX_QUEUE} from '../src/room.ts'
 import {Remote} from '../src/remote.ts'
 import {host,roomSize,snapshots} from '../host/main.mjs'
 
-test('the default world matches every step recorded before large rooms, on 3db4c1f',()=>{
+test('the default world matches every recorded step',()=>{
   const room=new Room(),hash=createHash('sha256')
   for(let id=0;id<8;id++)room.join('P'+id,id%2?{kit:examples[id%examples.length]}:
     {program:compile(samples[id][1]),title:samples[id][0]},'t'+id)
@@ -23,7 +23,8 @@ test('the default world matches every step recorded before large rooms, on 3db4c
     room.tick()
     hash.update(JSON.stringify(room.world))
   }
-  assert.equal(hash.digest('hex'),'a91c295e4760b83dc7d03a65cd275ae6c9529ab10cfcef4b0a167f18d61537d1')
+  // Recorded again when bots stopped attacking one hero together. Nothing but src/bots.ts changed.
+  assert.equal(hash.digest('hex'),'9e37bcccc491773f7846071d710a262c37ccf4fede19353c6736da1fb7c0f917')
 })
 
 test('host sizes are explicit and the command line overrides SIZE',()=>{

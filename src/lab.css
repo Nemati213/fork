@@ -52,7 +52,7 @@
 .labTools{padding:0 19px;gap:10px;border-bottom:1px solid var(--line);background:#19263c}
 .labViews{display:flex;flex:none;padding:3px;gap:2px;border-radius:11px;background:#121d30}
 #lab .labCode .labViews button{padding:6px 11px;border-radius:8px;background:none}
-#lab .labCode .labViews button[aria-pressed=true]{background:#ffda50;color:#192033}
+#lab .labCode .labViews button[aria-pressed=true],#lab .labCode .labViews button[aria-pressed=true]:hover{background:#ffda50;color:#192033}
 #labBlocks{height:100%;overflow:auto;padding:16px 18px;scrollbar-color:#405371 transparent}
 #labBlocks section{margin-bottom:18px}
 #labBlocks h3{margin:0 0 8px;font-size:14px;color:#a8bbd7}
