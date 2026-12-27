@@ -112,6 +112,9 @@ class Program:
             raise ValueError("Условия доступны только в tick и hit")
         if event == "hit" and "near" in change:
             raise ValueError("В hit доступно только условие after")
+        # Второе такое же условие молча заменило бы первое.
+        if any(key in self._context for key in change):
+            raise ValueError("Условие уже задано снаружи")
         return _Block(self, **change)
 
     def _emit(self, op, handle, **args):

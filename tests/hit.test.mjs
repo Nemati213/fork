@@ -216,6 +216,70 @@ on.hit("Space", p => { if (p.age >= 200) p.slow(30, 500) })`
   assert.equal(w.heroes[1].slow,undefined)
 })
 
+test('a round keeps its effects after the death of its author',()=>{
+  const outcome=dead=>{
+    const w=arena({0:dart('p.slow(60, 2000); p.drain(5)',{speed:300,energy:60})},{0:{x:-100,y:40},1:{x:60,y:40}})
+    step(w,{0:fire})
+    w.heroes[0].dead=dead
+    until(w,{},met)
+    const {hp,slow,energy}=w.heroes[1]
+    return {hp,slow,energy}
+  }
+  assert.equal(outcome(0).hp,100-(60-24-5))
+  assert.deepEqual(outcome(500),outcome(0))
+})
+
+test('the kill belongs to a hit, not to stronger poison in the same step',()=>{
+  const w=arena({0:dart('p.poison(10)'),2:dart('p.poison(1)')},{0:{x:-145,y:140},1:{x:0,y:40},2:{x:-90,y:40}}),foe=w.heroes[1]
+  while(w.tick%DRIP!==DRIP-1)step(w,{})
+  foe.hp=6
+  foe.poison=[[0,60]]
+  w.shots.push({owner:2,p:{x:-10,y:40},aim:0,power:1,life:50,radius:5,speed:9,turn:0,bounces:0,split:false,blast:false})
+  step(w,{})
+  assert.ok(foe.dead)
+  assert.equal(foe.killer,2)
+  assert.deepEqual([w.heroes[0].kills,w.heroes[2].kills],[0,1])
+  assert.deepEqual(w.effects.find(e=>e.kind==='hit').parts,[[0,5],[2,1]])
+})
+
+test('a round absorbed in the same step frees its place for the fragments',()=>{
+  const code=`let a, b
+on.press("LMB", () => {
+  a = projectile.create({speed: 600, energy: 40})
+  b = projectile.create({speed: 600, energy: 1, angle: 180})
+})
+on.hit(p => p.split(36, 0))`
+  const wall='let s\non.press("LMB", () => { s = projectile.create({speed: 80, energy: 90}); s.stop(); s.field(60, "absorb") })'
+  const w=arena({0:code,2:wall},{0:{x:0,y:40},1:{x:50,y:40},2:{x:-85,y:40}})
+  step(w,{2:fire})
+  until(w,{0:fire,2:fire},met)
+  assert.equal(w.codes[2].blocked,1)
+  assert.equal(w.codes[0].error,'')
+  assert.equal(w.heroes[1].hp,99)
+  assert.equal(w.shots.filter(s=>s.owner===0).length,MAX_SHOTS)
+})
+
+test('the author of a round sees it split in the target once',()=>{
+  const room=new Room(),load={program:compile(dart('p.split(2, 0)',{energy:30})),title:'x'}
+  const wire=v=>JSON.parse(JSON.stringify(v)),MS=1000/HZ
+  const seats=[room.join('A',load,'a'),room.join('B',load,'b')],view=new Remote(1,wire(load))
+  room.tick()
+  for(const h of room.world.heroes){
+    if(h.id>1)h.dead=1e7
+    else{h.p=h.prev={...row[1-h.id]};h.shield=0}
+  }
+  const seen=[]
+  for(let t=1;t<60;t++){
+    room.receive(seats[1],wire([view.tick({...idle,fire:t===5,cursor:{x:20,y:40}})]))
+    room.tick()
+    if(t%2===0)view.receive(wire(room.snapshot(seats[1])),t*MS)
+    seen.push(...view.effects(t*MS).filter(e=>e.kind==='split'))
+  }
+  assert.equal(room.hero(0).hp,90)
+  // On this screen the author is hero 0 and the target has taken number 1.
+  assert.deepEqual(seen.map(({id,source})=>[id,source]),[[0,1]])
+})
+
 test('the compiler and outside data accept only what a hit can do',()=>{
   for(const [body,reason] of [['p.stop()',/on\.hit доступны/],['p.push(100, 100)',/on\.hit доступны/],['p.slow(5, 500)',/percent/],['p.slow(40, 100)',/time/],
     ['p.poison(41)',/amount/],['p.drain(0)',/amount/],['if (p.near(50)) p.burst()',/рядом/],['a = projectile.create({speed: 100, energy: 5})',/нельзя создавать/],

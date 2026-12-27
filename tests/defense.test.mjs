@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {idle,MAX_SHOTS} from '../src/abilities.ts'
 import {compile,samples,LabError} from '../src/lab-compiler.ts'
-import {createLab,step} from '../src/world.ts'
+import {create,createLab,labState,step} from '../src/world.ts'
 
 const source=name=>samples.find(([label])=>label===name)[1]
 const mirror=source('Зеркальный щит'),barrier=source('Защитный барьер')
@@ -157,4 +157,22 @@ test('a shield covers less at speed and opens again after a stop',()=>{
   assert.equal(blocked(900,60),false)
   // 90 * 250 / 900 = 25 and the round itself is 7 wide.
   assert.equal(blocked(900,20),true)
+})
+
+test('a full room of shields in one point does not stop the host',()=>{
+  const w={...create(undefined,'free',32),codes:{}},program=compile(mirror)
+  w.crates=[];w.gems=[]
+  for(const h of w.heroes){
+    h.p=h.prev={x:0,y:40}
+    h.shield=5
+    w.codes[h.id]=labState(program)
+    for(let i=0;i<MAX_SHOTS;i++)w.shots.push(enemy((i*7+h.id)%13,40+(i*5+h.id)%11,{owner:h.id,aim:i,life:100,radius:9,
+      ...(i<8?{power:100,speed:0,field:{radius:110,mode:i%2?'reflect':'absorb',line:1}}:{power:1,speed:5})}))
+  }
+  const start=performance.now()
+  step(w,{})
+  const ms=performance.now()-start
+  assert.ok(w.effects.filter(e=>e.kind==='block').length>500)
+  // It took more than ten seconds with a sorted list and takes about half a second now.
+  assert.ok(ms<4000,Math.round(ms)+' ms')
 })

@@ -53,6 +53,35 @@ function meeting(round:Motion,field:Motion,r:number){
   return Infinity
 }
 
+type Contact={field:Motion,round:Motion,t:number,gap:number,order:number}
+// Contacts wait in a binary heap. Every reflection adds hundreds of them when fields
+// overlap, so a sorted list would stop a crowded room for seconds. The earliest comes
+// first, of equal ones the closer: a round may start its step inside several fields.
+const sooner=(a:Contact,b:Contact)=>(a.t-b.t||a.gap-b.gap||a.order-b.order)<0
+function put(heap:Contact[],c:Contact){
+  let i=heap.length
+  while(i){
+    const up=i-1>>1
+    if(!sooner(c,heap[up]))break
+    heap[i]=heap[up]
+    i=up
+  }
+  heap[i]=c
+}
+function earliest(heap:Contact[]){
+  const first=heap[0],last=heap.pop()!
+  if(!heap.length)return first
+  let i=0
+  for(let child=1;child<heap.length;child=2*i+1){
+    if(child+1<heap.length&&sooner(heap[child+1],heap[child]))child++
+    if(!sooner(heap[child],last))break
+    heap[i]=heap[child]
+    i=child
+  }
+  heap[i]=last
+  return first
+}
+
 // Resolve contacts in time order. Absorbed rounds and depleted fields have
 // zero power until the shared impacts pass removes them. Reflected rounds use
 // only the remaining fraction of this step, with their new owner.
@@ -64,31 +93,26 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
   const take=(id:number,n:number)=>{used[id]=(used[id]??0)+n}
   for(const s of w.shots)take(s.owner,slots(s))
   for(const e of w.queue)for(const p of e.packets)take(e.owner,slots(p))
-  type Contact={field:Motion,round:Motion,t:number}
-  const contacts:Contact[]=[],late:Contact[]=[]
-  function meet(a:Candidate,b:Candidate):Contact|undefined{
+  const contacts:Contact[]=[]
+  let order=0
+  function meet(a:Candidate,b:Candidate){
     const emitter=a.s,bullet=b.s
     if(bullet.owner===emitter.owner||!emitter.field)return
     // Even around corners neither object travels further than its speed.
     // Only trace paths and test bodies for pairs within that bound.
     const r=emitter.field.radius*calm(emitter.speed)+bullet.radius,reach=r+bullet.speed+emitter.speed+1
     const x=bullet.p.x-emitter.p.x,y=bullet.p.y-emitter.p.y
-    if(x*x+y*y>reach*reach)return
+    const gap=x*x+y*y
+    if(gap>reach*reach)return
     const field=a.path??=motion(w,emitter,a.old)
     const round=b.path??=motion(w,bullet,b.old,b.start)
     const t=meeting(round,field,r)
-    if(t<round.until&&t<field.until)return {field,round,t}
+    if(t<round.until&&t<field.until)put(contacts,{field,round,t,gap,order:order++})
   }
-  for(const field of fields)for(const round of rounds){
-    const c=meet(field,round)
-    if(c)contacts.push(c)
-  }
-  contacts.sort((a,b)=>a.t-b.t)
+  for(const field of fields)for(const round of rounds)meet(field,round)
   const reflected=new Map<Shot,number>()
-  // Hundreds of fields can overlap, so the sorted list is only read. Contacts after
-  // a reflection wait in a short second list, its end holds the earliest one.
-  for(let i=0;i<contacts.length||late.length;){
-    const {field,round,t}=late.length&&!(contacts[i]?.t<=late[late.length-1].t)?late.pop()!:contacts[i++]
+  while(contacts.length){
+    const {field,round,t}=earliest(contacts)
     if(field.gone||round.gone)continue
     const emitter=field.s,bullet=round.s,lab=codes[emitter.owner]
     // An emitter can itself be caught by a hostile field earlier in this step.
@@ -126,13 +150,7 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
       // The old path ends here. Only fields on the way back can catch the round now.
       round.gone=true
       const back={s:bullet,old:w.shots.indexOf(bullet)<oldCount,start:t}
-      for(const other of fields){
-        const c=meet(other,back)
-        if(!c)continue
-        let place=late.length
-        while(place&&late[place-1].t<=c.t)place--
-        late.splice(place,0,c)
-      }
+      for(const other of fields)meet(other,back)
       lab.notice='Отражено · −'+price+' энергии щита'
     }else{
       bullet.power=0

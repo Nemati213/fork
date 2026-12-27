@@ -103,7 +103,8 @@ export class Remote{
     if(this.history.length>60)this.history.shift()
     // The fastest packet shows the server clock best. Forget it slowly.
     this.clock=Math.max(this.clock-.05,snap.t*MS-now)
-    for(const effect of snap.effects)if(effect.id!==this.me||!predicted.includes(effect.kind))
+    // A round that splits in its target names it as the source. The client cannot foresee that.
+    for(const effect of snap.effects)if(effect.id!==this.me||!predicted.includes(effect.kind)||effect.source!==undefined)
       this.due.push({t:snap.t,effect:{...effect,id:swap(effect.id),...(effect.source===undefined?{}:{source:swap(effect.source)}),
         ...(effect.parts?{parts:effect.parts.map(([id,n])=>[swap(id),n] as [number,number])}:{})}})
   }

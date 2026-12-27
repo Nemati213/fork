@@ -110,15 +110,16 @@ function impacts(w:World,oldCount:number){
   // A program may turn a part of the damage into something else.
   function program(s:Shot,h:Hero,p:Point,aim:number){
     const lab=s.born===undefined?undefined:w.codes?.[s.owner],{owner}=s
-    if(!lab||w.heroes[owner]?.dead)return
-    const used=held.get(owner)??w.shots.reduce((n,b)=>n+(b.owner===owner?slots(b):0),0)+
+    if(!lab)return
+    // A round absorbed in this step has no power and holds no place.
+    const used=held.get(owner)??w.shots.reduce((n,b)=>n+(b.owner===owner&&b.power?slots(b):0),0)+
       w.queue.reduce((n,e)=>n+(e.owner===owner?e.packets.reduce((m,b)=>m+slots(b),0):0),0)
     const hit=land(w,lab,s,h.id,p,aim,used)
     if(!hit)return
     held.set(owner,used-1+hit.shards.length)
     s.power=hit.power
     s.blast=hit.blast
-    if(hit.shards.length)w.effects.push({kind:'split',id:owner,p})
+    if(hit.shards.length)w.effects.push({kind:'split',id:owner,p,source:h.id})
     landings.push({h,owner,hit})
     return hit.shards
   }
@@ -134,7 +135,9 @@ function impacts(w:World,oldCount:number){
       if(box!==direct&&!box.wait&&distance(p,box)<=BLAST+CRATE_RADIUS&&obstruction(p,box,0)===Infinity)targets.push(box)
     }
     // A blast shares the original damage budget, even in a dense cluster.
-    const n=targets.length
+    // The remainder goes to the closest targets, not to the smallest numbers.
+    const n=targets.length,far=(v:Target)=>v===direct?-1:distance(p,'id' in v?v.p:v)
+    if(s.power%n)targets.sort((a,b)=>far(a)-far(b))
     targets.forEach((v,j)=>hurt(v,s.owner,Math.floor(s.power/n)+Number(j<s.power%n)))
   }
   if(w.tick%DRIP===0)for(const h of w.heroes){
@@ -147,13 +150,14 @@ function impacts(w:World,oldCount:number){
     h.poison=h.poison.map(([owner,left]):[number,number]=>[owner,left-DOSE]).filter(([,left])=>left>0)
     if(!h.poison.length)delete h.poison
   }
+  const dripped=new Map([...damage].map(([h,hits])=>[h,new Map(hits)]))
   flight: for(const [i,s] of w.shots.entries()){
     if(reflected&&!s.power)continue
     const radius=s.radius??BULLET
     const parts=pathOf(s,reflected?.get(s))
     for(const part of parts){
       const {a,b,from,to}=part
-      let time=part.wall?1:Infinity,victim:Target|undefined
+      let time=part.wall?1:Infinity,near=0,victim:Target|undefined
       // Test swept bounds before interpolating both ends of a ricochet.
       const reach=radius+R,left=Math.min(a.x,b.x)-reach,right=Math.max(a.x,b.x)+reach
       const top=Math.min(a.y,b.y)-reach,bottom=Math.max(a.y,b.y)+reach
@@ -162,8 +166,11 @@ function impacts(w:World,oldCount:number){
         const {p,prev}=h
         if(p.x<left&&prev.x<left||p.x>right&&prev.x>right||
           p.y<top&&prev.y<top||p.y>bottom&&prev.y>bottom)continue
-        const t=contact(a,b,i<oldCount?pointAt(h,from):p,i<oldCount?pointAt(h,to):p,reach)
-        if(t<time){time=t;victim=h}
+        const start=i<oldCount?pointAt(h,from):p,t=contact(a,b,start,i<oldCount?pointAt(h,to):p,reach)
+        if(t>time||t===time&&!victim)continue
+        // A round fired in a crowd starts inside two bodies. The closer one takes it.
+        const d=distance(a,start)
+        if(t<time||d<near){time=t;near=d;victim=h}
       }
       for(const crate of w.crates){
         if(crate.wait||Math.abs(crate.x-a.x)>26+radius+CRATE_RADIUS||
@@ -206,7 +213,9 @@ function impacts(w:World,oldCount:number){
     w.effects.push({kind:'hit',id:h.id,p:h.p,amount,source:hits.has(0)?0:credit(hits),parts:[...hits]})
     if(!h.hp){
       h.dead=w.range?32:108
-      h.killer=credit(hits)
+      // Poison never kills, so the kill belongs to the hits of this step.
+      const drips=dripped.get(h)
+      h.killer=credit(new Map([...hits].map(([id,n])=>[id,n-(drips?.get(id)??0)])))
       heal(h)
       const killer=w.heroes[h.killer]
       killer.kills++

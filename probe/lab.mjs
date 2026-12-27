@@ -30,3 +30,14 @@ for(const [name,data] of Object.entries(built)){
   assert.deepEqual(play(python),play(js),name)
   console.log('ok',name,'·',js.ops.length,'команд, 30 секунд боя совпали')
 }
+// A second age condition would silently replace the first one.
+const nested=`from fork_lab import Program
+game = Program()
+@game.hit()
+def hit(p):
+    with p.after(1000):
+        with p.after(100):
+            p.poison(10)
+`
+assert.throws(()=>execFileSync(process.env.PYTHON??'python',['-B','-c',nested],
+  {cwd:fileURLToPath(new URL('.',import.meta.url)),encoding:'utf8',stdio:'pipe',env:{...process.env,PYTHONUTF8:'1'}}),/Условие уже задано снаружи/)

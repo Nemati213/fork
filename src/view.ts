@@ -440,23 +440,26 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
       c.restore()
     }
     if(s.field){
-      const {x,y}=head,{mode}=s.field,radius=Math.max(10,s.field.radius*calm(s.speed))
+      const {x,y}=head,{mode}=s.field,radius=s.field.radius*calm(s.speed),edge=Math.max(10,radius)*.71
       const color=mode==='reflect'?'#2677f0':'#079e97'
-      circle(x,y,radius,color+'1c','#ffffffd9',6)
-      circle(x,y,radius,'',color,3)
-      c.save();c.translate(x,y);c.rotate(t*.7)
-      c.setLineDash([6,8])
-      circle(0,0,radius-6,'',color+'b0',2)
-      c.setLineDash([])
-      for(let j=0;j<6;j++){
-        c.rotate(Math.PI/3)
-        const tip=mode==='reflect'?radius+6:radius-6
-        path([-6,-radius,0,-tip,6,-radius],color,color,2)
+      // A shield smaller than the object itself is hidden behind it.
+      if(radius>10){
+        circle(x,y,radius,color+'1c','#ffffffd9',6)
+        circle(x,y,radius,'',color,3)
+        c.save();c.translate(x,y);c.rotate(t*.7)
+        c.setLineDash([6,8])
+        circle(0,0,radius-6,'',color+'b0',2)
+        c.setLineDash([])
+        for(let j=0;j<6;j++){
+          c.rotate(Math.PI/3)
+          const tip=mode==='reflect'?radius+6:radius-6
+          path([-6,-radius,0,-tip,6,-radius],color,color,2)
+        }
+        c.restore()
       }
-      c.restore()
       circle(x,y,10,color,'white',2)
       circle(x,y,4,'white')
-      label(String(s.power),x+radius*.71,y-radius*.71,17,color)
+      label(String(s.power),x+edge,y-edge,17,color)
       continue
     }
     if(s.nextShot!==undefined){
