@@ -141,3 +141,20 @@ test('armed replays are deterministic with all four defensive and drone examples
     if(code!==drone)assert.ok(a.lab.blocked>0)
   }
 })
+
+test('a shield covers less at speed and opens again after a stop',()=>{
+  // The round passes 60 units beside the center of a field with radius 90.
+  const blocked=(speed,side)=>{
+    const w=defense()
+    w.shots[0].p={x:-145,y:-60}
+    w.shots[0].speed=speed/60
+    w.shots.push(enemy(-145,-60+side,{speed:10}))
+    step(w,{})
+    return w.lab.blocked>0
+  }
+  assert.equal(blocked(0,60),true)
+  assert.equal(blocked(250,60),true)
+  assert.equal(blocked(900,60),false)
+  // 90 * 250 / 900 = 25 and the round itself is 7 wide.
+  assert.equal(blocked(900,20),true)
+})

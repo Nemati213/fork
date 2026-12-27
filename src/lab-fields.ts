@@ -3,7 +3,7 @@ import {CRATE_RADIUS} from './arena.ts'
 import {angle,contact,obstruction,R,type Point} from './map.ts'
 import {pathOf,type Segment,type Shot} from './flight.ts'
 import type {World} from './world.ts'
-import type {LabState} from './lab.ts'
+import {calm,type LabState} from './lab.ts'
 
 type Leg=Segment & {bounces:number}
 type Motion={s:Shot,legs:Leg[],until:number,gone?:boolean}
@@ -71,7 +71,7 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
     if(bullet.owner===emitter.owner||!emitter.field)return
     // Even around corners neither object travels further than its speed.
     // Only trace paths and test bodies for pairs within that bound.
-    const r=emitter.field.radius+bullet.radius,reach=r+bullet.speed+emitter.speed+1
+    const r=emitter.field.radius*calm(emitter.speed)+bullet.radius,reach=r+bullet.speed+emitter.speed+1
     const x=bullet.p.x-emitter.p.x,y=bullet.p.y-emitter.p.y
     if(x*x+y*y>reach*reach)return
     const field=a.path??=motion(w,emitter,a.old)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {compile} from '../src/lab-compiler.ts'
 import {idle,HZ} from '../src/abilities.ts'
 import {createBattle,labState,step} from '../src/world.ts'
-import {actionCost,PUSH_LIMIT} from '../src/lab.ts'
+import {actionCost,calm,CALM,PUSH_LIMIT} from '../src/lab.ts'
 import {valid} from '../src/map.ts'
 
 const well=(force=-170,energy=60)=>`let a
@@ -117,4 +117,31 @@ test('bounces are paid at launch, used one by one and refused without energy',()
   assert.ok(two.i>none.i)
   assert.equal(actionCost(compile(code(5)),'LMB'),45)
   assert.throws(()=>compile(code(6)),/bounces/)
+})
+
+test('a fast object pulls weaker and pays only for the way it really made',()=>{
+  const pulled=speed=>{
+    const w=arena(well(-180,60),{0:{x:-145,y:40},1:{x:0,y:40}})
+    step(w,{0:fire})
+    const [s]=w.shots,{power}=s
+    s.pushed=0
+    let way=0
+    for(let i=0;i<12;i++){
+      // Hold it at one distance, only its speed differs.
+      Object.assign(s,{p:{x:-145,y:40},aim:-Math.PI/2,speed:speed/HZ})
+      w.shots=[s]
+      const {x}=w.heroes[1].p
+      step(w,{0:fire})
+      way+=x-w.heroes[1].p.x
+      Object.assign(s,{power:w.shots[0].power,pushed:w.shots[0].pushed})
+    }
+    return {way,cost:power-s.power}
+  }
+  assert.equal(calm(0),1)
+  assert.ok(Math.abs(calm(CALM/HZ)-1)<1e-9)
+  for(const speed of [0,CALM,500,900]){
+    const {way,cost}=pulled(speed),share=Math.min(1,CALM/Math.max(1,speed))
+    assert.ok(Math.abs(way-12*3*share)<1e-6,speed+' '+way)
+    assert.equal(cost,Math.floor(way/20+1e-8))
+  }
 })

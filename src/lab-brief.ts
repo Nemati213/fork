@@ -1,6 +1,6 @@
 import {dashDirections,HZ,MAX_SHOTS,SKILL_COOLDOWN} from './abilities.ts'
 import {MAX_PARAMS,samples} from './lab-compiler.ts'
-import {BOUNCE_COST,DOSE,DRIP,FUSE,GRIP,limits,MAX_OPS,MAX_POISON,PUSH_UNITS,SLOW_UNITS,venom} from './lab.ts'
+import {BOUNCE_COST,CALM,DOSE,DRIP,FUSE,GRIP,limits,MAX_OPS,MAX_POISON,PUSH_UNITS,SLOW_UNITS,venom} from './lab.ts'
 
 const from=(key:keyof typeof limits)=>limits[key].join(limits[key][0]<0?'…':'–')
 const shown=['Управляемая ракета','Рывок и мина','Дрон-стрелок']
@@ -47,7 +47,7 @@ if (p.age >= 600) { … } — возраст снаряда в мс, ${from('aft
 if (p.near(100)) p.burst() — только в on.tick, видимый противник ближе ${from('radius')}. Внутри near ровно одна команда. near можно вложить в age, наоборот нельзя.
 
 ЭНЕРГИЯ
-Запас героя 100, растёт на 15 в секунду. Снаряд платит из своей энергии: 1 за каждые 30° поворота, 1 за 15 запросов nearest, incoming и near, 1 за каждые начатые 300 единиц скорости при stop, 4 за burst, 1 за каждые начатые 20 единиц радиуса field, 1 за каждые ${PUSH_UNITS} единиц пути, на которые push сдвинул противника. Быстрый снаряд поворачивает хуже: не больше ${GRIP} / скорость градусов/с.
+Запас героя 100, растёт на 15 в секунду. Снаряд платит из своей энергии: 1 за каждые 30° поворота, 1 за 15 запросов nearest, incoming и near, 1 за каждые начатые 300 единиц скорости при stop, 4 за burst, 1 за каждые начатые 20 единиц радиуса field, 1 за каждые ${PUSH_UNITS} единиц пути, на которые push сдвинул противника. Быстрый снаряд поворачивает хуже: не больше ${GRIP} / скорость градусов/с. Выше ${CALM} единиц/с сила push и радиус field уменьшаются во столько раз, во сколько скорость больше ${CALM}. Для щита и притяжения снаряд лучше остановить.
 Не больше ${MAX_OPS} команд, ${MAX_SHOTS} снарядов в полёте и 8192 символов.
 
 ПРИМЕРЫ

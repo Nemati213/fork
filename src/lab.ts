@@ -37,6 +37,10 @@ export const GRIP=60000
 // fast round into one with a 116 unit body, and no other program had an answer.
 // Touching a hero is an ordinary hit and needs no fuse.
 export const FUSE=9
+// Speed takes strength too. Above CALM units per second the pull and the shield shrink
+// in proportion, or one round could strike, drag its target and cover itself at once.
+export const CALM=250
+export const calm=(speed:number)=>Math.min(1,CALM/(speed*HZ))
 export const turnRate=(rate:number,speed:number)=>speed*HZ*rate>GRIP?GRIP/(speed*HZ):rate
 
 // A bounce costs the hero as much as in a kit. A push takes 1 energy of the object for
@@ -341,7 +345,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         notice='Выстрел объекта · −'+op.power+' энергии'
       }else if(op.op==='push'){
         s.push={reach:op.reach,force:op.force}
-        const step=Math.abs(op.force)/HZ
+        const step=Math.abs(op.force)/HZ*calm(s.speed)
         let way=s.pushed??0
         for(const h of seen.heroes){
           const d=distance(s.p,h.p)

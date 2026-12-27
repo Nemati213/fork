@@ -4,7 +4,7 @@ import {ZONE,BULLET,type World,type Hero,type Effect} from './world.ts'
 import {BLAST,volley,type Kit} from './abilities.ts'
 import {satellite,spawn,traceShot} from './flight.ts'
 import {shell,drawDrone} from './shell.ts'
-import {FUSE,type dashPreview} from './lab.ts'
+import {calm,FUSE,type dashPreview} from './lab.ts'
 
 export const colors=['#358aff','#ff5366','#a16aff','#ff9e32','#00ba96','#f057a2','#796aff','#14b7d4','#eb6c44','#90bc21','#e54748','#c250ee','#efa719',
   '#0083a8','#c02f75','#339843','#924bdb','#ff876f','#3471c4','#9d7421','#3fd1ba','#a94334','#7e91bb',
@@ -429,18 +429,18 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     }
     if(s.push){
       const {reach,force}=s.push
-      circle(head.x,head.y,reach,'#7a52e010','#7a52e080',2)
+      circle(head.x,head.y,reach,'#7a52e010','#7a52e080',2*calm(s.speed))
       c.save()
       // Rings run inwards for a pull and outwards for a push.
       for(let j=0;j<3;j++){
         const k=(t*.8+j/3)%1
-        c.globalAlpha=.55*Math.sin(k*Math.PI)
+        c.globalAlpha=.55*calm(s.speed)*Math.sin(k*Math.PI)
         circle(head.x,head.y,reach*(force<0?1-k:k),'','#7a52e0',3)
       }
       c.restore()
     }
     if(s.field){
-      const {x,y}=head,{radius,mode}=s.field
+      const {x,y}=head,{mode}=s.field,radius=Math.max(10,s.field.radius*calm(s.speed))
       const color=mode==='reflect'?'#2677f0':'#079e97'
       circle(x,y,radius,color+'1c','#ffffffd9',6)
       circle(x,y,radius,'',color,3)
