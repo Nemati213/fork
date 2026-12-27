@@ -189,6 +189,11 @@ function setCuts(o:Outline,i:number,was:Op,now:Op):Cut[]|undefined{
     else cuts.push({from:node.start,to:node.end,
       insert:(place.name?place.name+': ':'')+(typeof value==='string'&&key!=='handle'?JSON.stringify(value):String(value))})
   }
+  // The sensor in the brackets belongs to the same projectile.
+  if(was.op==='turn'&&was.event!=='tick'&&was.handle!==now.handle&&was.nearest!==undefined&&!target){
+    const node=expr.arguments[0].callee.object as Tree
+    cuts.push({from:node.start,to:node.end,insert:now.handle})
+  }
   if(target&&now.op==='turn'){
     const node=expr.arguments[0] as Tree
     cuts.push({from:node.start,to:node.end,insert:now.home?'self':now.nearest===undefined?'input.cursor':

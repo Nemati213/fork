@@ -183,6 +183,10 @@ on.press("LMB", () => { a = projectile.create({speed: 80, energy: 100}); a.stop(
     room.leave(seat)
     assert.equal(room.join('А',wire(load),'t2','t'),seat)
     assert.equal(own(),1)
+    // A new name of the same program changes nothing either.
+    room.join('А',{program,title:'Капкан'},'t2','t')
+    assert.equal(own(),1)
+    assert.equal(room.players().find(p=>p.id===seat.id).title,'Капкан')
     room.join('А',kit,'t3','t')
     assert.equal(own(),0)
   }
@@ -203,7 +207,28 @@ test('a round shown ahead of time bounces instead of entering the wall',()=>{
     const s=remote.view(now)?.shots.find(s=>s.owner===remote.swap(5))
     if(!s)continue
     seen++
-    assert.ok(valid(s.p,8.9),JSON.stringify(s.p))
+    assert.ok(valid(s.p,8.9)&&valid(s.prev,8.9),JSON.stringify([s.p,s.prev]))
   }
   assert.ok(seen>5)
+})
+
+test('a tap in the very first step counts in every room, a foreign bomb goes out in time',()=>{
+  const program=compile(`let a
+on.press("LMB", () => { a = projectile.create({speed: 80, energy: 40}); a.burst() })`)
+  for(const size of [undefined,16,32]){
+    const room=new Room(size),seat=room.join('А',{program,title:'Бомба'},'a'),viewer=room.join('Б',kit,'b'),remote=new Remote(viewer.id,kit)
+    let last
+    for(let seq=1;seq<=6;seq++){
+      room.receive(seat,[{...idle,seq,fire:seq===1}])
+      room.tick()
+      if(seq===1)assert.equal(room.world.shots.filter(s=>s.owner===seat.id).length,1,String(size))
+      last=room.snapshot(viewer)
+      if(seq===2||seq===6)remote.receive(wire(last),seq*1000/60)
+    }
+    const bomb=now=>remote.view(now)?.shots.find(s=>s.owner===remote.swap(seat.id))
+    const shown=[]
+    for(let now=0;now<400;now+=5)if(bomb(now))shown.push(bomb(now).life)
+    assert.ok(shown.length&&Math.min(...shown)>0)
+    assert.ok(shown[0]>shown.at(-1))
+  }
 })

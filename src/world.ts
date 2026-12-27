@@ -239,16 +239,18 @@ export function step(w:World,inputs:Record<number,Input>){
   }
   let remaining=oldCount
   const seen=w.codes&&look(w)
-  if(w.codes)for(const h of w.heroes){
-    const code=w.codes[h.id],player=inputs[h.id]??idle
-    // A hero that returns at the end of this step has not seen the button yet.
-    if(code&&validInput(player)&&!returning.includes(h))remaining=runLab(w,code,h,player,remaining,seen)??remaining
+  const program=(h:Hero)=>{
+    const code=w.codes?.[h.id],player=inputs[h.id]??idle
+    if(code&&validInput(player))remaining=runLab(w,code,h,player,remaining,seen)??remaining
   }
-  if(seen)shove(w,seen)
+  for(const h of w.heroes)if(!returning.includes(h))program(h)
+  // A button pressed in the very step of the return counts, as in a small room.
   for(const h of returning){
     h.dead=0
     respawn(w,h)
+    program(h)
   }
+  if(seen)shove(w,seen)
   impacts(w,remaining)
   if(w.range)return
   for(const g of w.gems){

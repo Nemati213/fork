@@ -61,6 +61,8 @@ export function readLoadout(raw:unknown):Loadout|string{
   }
   return 'Недопустимая сборка'
 }
+// A new title is the same weapon.
+const same=(a:Loadout,b:Loadout)=>JSON.stringify({...a,title:''})===JSON.stringify({...b,title:''})
 export function cleanName(raw:unknown,fallback:string){
   const name=typeof raw==='string'?raw.normalize().replace(/[\p{C}\s]+/gu,' ').trim().slice(0,16).trim():''
   return name||fallback
@@ -94,8 +96,10 @@ export class Room{
     Object.assign(seat,{online:true,queue:[],newest:0,ack:0,last:idle,effects:[],stocked:'',starved:0})
     seat.name=cleanName(name,'Игрок '+(seat.id+1))
     // The same weapon after a lost connection keeps the objects that were paid for.
-    if(returning!==undefined&&seat.loadout!==loadout&&JSON.stringify(seat.loadout)===JSON.stringify(loadout))this.changed=true
-    else this.equip(seat,loadout)
+    if(returning!==undefined&&seat.loadout!==loadout&&same(seat.loadout,loadout)){
+      seat.loadout=loadout
+      this.changed=true
+    }else this.equip(seat,loadout)
     return seat
   }
   equip(seat:Seat,loadout:Loadout){

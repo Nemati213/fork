@@ -131,6 +131,7 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
       lab.notice='Отражено · −'+price+' энергии щита'
     }else{
       bullet.power=0
+      take(bullet.owner,-slots(bullet))
       lab.notice='Поглощено · −'+price+' энергии поля'
     }
     w.effects.push({kind:'block',id:emitter.owner,p:point})

@@ -1,5 +1,5 @@
 import {HZ,type Input} from './abilities.ts'
-import {along,distance,type Point} from './map.ts'
+import {distance,travel,type Point} from './map.ts'
 import {pathOf,type Shot} from './flight.ts'
 import {create,labState,step,type Effect,type Hero,type World} from './world.ts'
 import type {Loadout,Player,Sent,Snapshot,WireSnapshot} from './room.ts'
@@ -138,11 +138,17 @@ export class Remote{
       heroes.push({...me,id:swap(id),kit:player?.kit??me.kit,p,prev:p,aim:from[3]+turn*g,hp,score,kills,dead,shield,flash,error:'',killer:-1})
     }
     const ahead=Math.max(0,Math.min(DELAY,time-a.snap.t))
-    const shots=a.snap.shots.map(s=>{
+    const shots=a.snap.shots.map(raw=>{
+      const s={...raw,owner:swap(raw.owner!),turn:0,life:raw.life!-Math.floor(ahead)} as Shot,speed=s.speed??0
       // Look ahead by the same rules, or a round would enter the wall before it bounces.
-      const speed=s.speed??0,p=ahead&&speed?pathOf({...s,speed:speed*ahead,turn:0} as Shot).at(-1)!.b:s.p!
-      return {...s,owner:swap(s.owner!),p,prev:along(p,s.aim!+Math.PI,speed)} as Shot
-    })
+      if(ahead&&speed){
+        const flying={...s,speed:speed*ahead}
+        s.p=pathOf(flying).at(-1)!.b
+        s.aim=flying.aim
+      }
+      if(speed)s.prev=travel(s.p,s.aim+Math.PI,speed,s.radius)
+      return s
+    }).filter(s=>s.life>0)
     const {zone,control}=last.snap,{crates,gems}=this.supplies
     return {mode:'free',range:false,tick:Math.floor(time),heroes:heroes.sort((x,y)=>x.id-y.id),shots:[...shots,...mini.shots],
       queue:mini.queue,zone,crates,gems,effects:[],control:control<0?control:swap(control),...(mini.codes?{codes:mini.codes}:{})}

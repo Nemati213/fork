@@ -32,6 +32,7 @@ const rad=Math.PI/180
 export const GRIP=60000
 // A burst goes off 0.15 s after the command. Without the pause a sensor turns any
 // fast round into one with a 116 unit body, and no other program had an answer.
+// Touching a hero is an ordinary hit and needs no fuse.
 export const FUSE=9
 export const turnRate=(rate:number,speed:number)=>speed*HZ*rate>GRIP?GRIP/(speed*HZ):rate
 
@@ -131,10 +132,11 @@ function scan(seen:Seen,s:Shot,radius:number,incoming=false){
 
 // Pushes of all objects add up first, so their order changes nothing.
 export function shove(w:World,{moves}:Seen){
+  const dashed=new Set(w.effects.filter(e=>e.kind==='dash').map(e=>e.id))
   for(const h of w.heroes){
     const m=moves.get(h.id)
     // Hits are checked along prev → p, so nothing may bend the line of a dash.
-    if(!m||!m.x&&!m.y||distance(h.prev,h.p)>2*PUSH_LIMIT)continue
+    if(!m||!m.x&&!m.y||dashed.has(h.id))continue
     h.p=travel(h.p,Math.atan2(m.y,m.x),Math.min(PUSH_LIMIT,Math.hypot(m.x,m.y)))
   }
 }
@@ -293,7 +295,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         if(s.power<=4)return fail(line,'Для взрыва нужно минимум 5 энергии')
         s.power-=4
         s.speed=0
-        s.life=Math.min(s.life,FUSE)
+        s.life=FUSE
         s.blast=true
         // It is an ordinary round from now on and neither looks around nor pulls.
         for(const key of ['handle','born','push','sensor'] as const)delete s[key]

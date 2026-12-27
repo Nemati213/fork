@@ -281,3 +281,16 @@ test('hundreds of overlapping fields stay within a moment',()=>{
   console.log('104 поля и 364 снаряда в одной точке:',time.toFixed(0),'мс')
   assert.ok(time<500,String(time))
 })
+
+test('the fourth mirror swallows a round and frees its place at once',()=>{
+  const w=mirrors([0,1]),mirror={field:{radius:40,mode:'reflect',line:1}}
+  // Hero 0 fills all 36 places, one of them with a round that has met three mirrors.
+  w.shots=[still(0,{x:-300,y:0},{...mirror}),still(1,{x:300,y:0},{field:{...mirror.field}}),still(0,{x:250,y:0},{speed:15,power:5,echo:3}),
+    ...Array.from({length:MAX_SHOTS-2},(_,i)=>still(0,{x:-600,y:-300+i},{power:1})),
+    still(1,{x:-250,y:0},{speed:9,aim:Math.PI,power:5,radius:5})]
+  step(w,{})
+  assert.equal(w.codes[0].error,'')
+  assert.equal(w.shots.filter(s=>s.owner===0).length,MAX_SHOTS)
+  assert.equal(w.codes[0].blocked,5)
+  assert.equal(w.codes[1].blocked,5)
+})

@@ -113,6 +113,17 @@ on.tick(p => {
   assert.match(set(both,2,{near:undefined}),/\n {2}if \(p\.age >= wait\) p\.burst\(\)\n/)
 })
 
+test('a command moves to another projectile together with its sensor',()=>{
+  const source=`let a, b
+on.press("LMB", () => {
+  a = projectile.create({speed: 300, energy: 20})
+  b = projectile.create({speed: 300, energy: 20, angle: 20})
+})
+on.hold("LMB", () => { a.turnToward(a.nearest(200), 180) })`
+  assert.equal(set(source,2,{handle:'b'}),source.replace('a.turnToward(a.nearest','b.turnToward(b.nearest'))
+  assert.match(set(source,2,{handle:'b',nearest:undefined,incoming:undefined}),/b\.turnToward\(input\.cursor, 180\)/)
+})
+
 test('equal neighbours are told apart',()=>{
   const source=sample('Управляемая ракета').replace('  rocket.turnToward(input.cursor, 180)','  rocket.turnToward(input.cursor, 180)\n  rocket.turnToward(input.cursor, r)')
     .replace('let rocket','let rocket\nconst r = param(180, 120, 240)')
