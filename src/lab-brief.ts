@@ -1,7 +1,7 @@
 import {dashDirections,HZ,MAX_SHOTS,SKILL_COOLDOWN} from './abilities.ts'
 import {MAX_PARAMS,samples} from './lab-compiler.ts'
 import {R} from './map.ts'
-import {BODY,BOUNCE_COST,CALM,JUMP_COST,DOSE,DRIP,FUSE,GRIP,limits,MAX_OPS,MAX_POISON,PUSH_UNITS,SLOW_UNITS,venom} from './lab.ts'
+import {BODY,BOUNCE_COST,CALM,JUMP_COST,JUMP_WAIT,DOSE,DRIP,FUSE,GRIP,limits,MAX_OPS,MAX_POISON,PUSH_UNITS,SLOW_UNITS,venom} from './lab.ts'
 
 const from=(key:keyof typeof limits)=>limits[key].join(limits[key][0]<0?'…':'–')
 const shown=['Управляемая ракета','Рывок и мина','Дрон-стрелок']
@@ -28,7 +28,7 @@ on.hit(p => { … }) — прямое попадание своего снаря
 КОМАНДЫ ВНЕ on.hit
 rocket = projectile.create({ speed: 220, energy: 40 }) — запуск из центра героя по прицелу. Радиус снаряда ${BODY}, героев и мишеней ${R}. speed ${from('speed')} единиц/с, energy ${from('energy')} из запаса героя, это и урон. Живёт до 4 с. По желанию ещё angle: 30 — отклонение от прицела на ${from('angle')} градусов, минус влево, и bounces: 2 — отскоки от стен, ${from('bounces')}, каждый стоит герою ещё ${BOUNCE_COST} энергии. Чтобы управлять несколькими снарядами, запустите каждый под своим именем. В on.tick создавать нельзя.
 self.dash("move", 160) — рывок героя на ${from('range')}, только в press и release. Направления: ${dashDirections.join(', ')}. Цена — квадрат пути / 800, перезарядка ${SKILL_COOLDOWN/HZ} с.
-self.jump(rocket) — герой мгновенно оказывается на месте своего снаряда, снаряд исчезает. Только в press и release. Стены и выстрелы по пути не мешают. Цена — квадрат расстояния / 800 и ещё ${JUMP_COST}, перезарядка общая с рывком. Если снаряда уже нет, прыжка не будет.
+self.jump(rocket) — герой мгновенно оказывается на месте своего снаряда, снаряд исчезает. Только в press и release. Стены и выстрелы по пути не мешают. Цена — квадрат расстояния / 800 и ещё ${JUMP_COST}, перезарядка общая с рывком. После запуска и после остановки нужно выждать ${JUMP_WAIT/HZ} с. Ранний прыжок или потеря снаряда отменяет событие.
 rocket.turnToward(input.cursor, 180) — поворот к курсору, ${from('rate')} градусов/с. Вместо input.cursor можно self (вернуться к герою), rocket.nearest(200) (ближайший видимый противник) или rocket.incoming(200) (чужой выстрел), радиус ${from('radius')}.
 rocket.split(8, 360) — ${limits.count.join('–')} осколков в угле ${from('spread')}, остаток энергии делится между ними. Осколки больше не управляются.
 rocket.stop() — остановить, повторный вызов бесплатный. rocket.burst() — остановиться и через ${FUSE/HZ} с взорваться, урон делится между целями рядом.

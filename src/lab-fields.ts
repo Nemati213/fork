@@ -144,7 +144,7 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
       take(bullet.owner,-slots(bullet))
       bullet.owner=emitter.owner
       // A returned object is a plain round. Its author's program stays with the author.
-      for(const key of ['handle','born','originKey','nextShot','sensor','scans','turned','steered','push','pushed','field','skip'] as const)delete bullet[key]
+      for(const key of ['handle','born','stopLife','originKey','nextShot','sensor','scans','turned','steered','push','pushed','field','skip'] as const)delete bullet[key]
       reflected.set(bullet,t)
       take(bullet.owner,slots(bullet))
       // The old path ends here. Only fields on the way back can catch the round now.

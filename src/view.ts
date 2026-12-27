@@ -1,7 +1,7 @@
 import {angle, along, distance, X,Y, walls, docks, DOCK_RADIUS, type Point, type Wall} from './map.ts'
 import {CRATE_HP,type Supply} from './arena.ts'
 import {ZONE,BULLET,type World,type Hero,type Effect} from './world.ts'
-import {BLAST,volley,type Kit} from './abilities.ts'
+import {BLAST,HZ,volley,type Kit} from './abilities.ts'
 import {satellite,spawn,traceShot} from './flight.ts'
 import {shell,drawDrone} from './shell.ts'
 import {calm,FUSE,type dashPreview} from './lab.ts'
@@ -410,14 +410,14 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     circle(e.anchor.x,e.anchor.y,7,colors[e.owner],'white',2)
   }
   if(dash&&!me.dead&&dash.length>=1){
-    const tone=me.dashCool?'#7489a3':me.energy<dash.total?'#e56e23':'#079e91'
+    const tone=me.dashCool||dash.wait?'#7489a3':me.energy<dash.total?'#e56e23':'#079e91'
     const {x,y}=dash.end
     c.save()
     c.setLineDash([9,7])
     path([me.p.x,me.p.y,x,y],'',tone+'ae',3)
     circle(x,y,24,tone+'19',tone,2.5)
     c.restore()
-    label('↯ '+dash.cost,x,y+5,16,tone)
+    label(dash.wait?(dash.wait/HZ).toFixed(2).replace('.',',')+' с':'↯ '+dash.cost,x,y+5,16,tone)
   }
   for(const s of w.shots){
     if(!visible(s.p,Math.max(65,s.field?.radius??0,s.push?.reach??0)))continue
