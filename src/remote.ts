@@ -2,7 +2,7 @@ import {HZ,type Input} from './abilities.ts'
 import {along,distance,type Point} from './map.ts'
 import type {Shot} from './flight.ts'
 import {create,labState,step,type Effect,type Hero,type World} from './world.ts'
-import type {Loadout,Player,Sent,Snapshot} from './room.ts'
+import type {Loadout,Player,Sent,Snapshot,WireSnapshot} from './room.ts'
 
 // The player's side of a network match. Own hero and own rounds run ahead on
 // unconfirmed input, everyone else is shown a little in the past.
@@ -61,9 +61,23 @@ export class Remote{
     this.local.push(...this.mini.effects.filter(e=>predicted.includes(e.kind)))
     return sent
   }
-  receive(snap:Snapshot,now:number){
-    if(this.history.length&&snap.t<=this.history[this.history.length-1].snap.t)return
+  receive(packet:WireSnapshot,now:number){
+    if(this.history.length&&packet.t<=this.history[this.history.length-1].snap.t)return
+    const shots=packet.shots.map(s=>{
+      if(!Array.isArray(s))return s
+      const [owner,x,y,aim,speed,radius,power,life,bounces,blast,field,born,nextShot]=s
+      return {owner,p:{x,y},aim,speed,radius,power,life,bounces,blast,
+        field:field??undefined,born:born??undefined,nextShot:nextShot??undefined}
+    })
+    const snap={...packet,shots}
     if(snap.supplies)this.supplies=snap.supplies
+    if(snap.stock){
+      const {crates,gems}=this.supplies
+      this.supplies={
+        crates:snap.stock.crates.map(([hp,wait,loot],i)=>({...crates[i],hp,wait,loot})),
+        gems:snap.stock.gems.map((wait,i)=>({...gems[i],wait}))
+      }
+    }
     if(snap.ack>=this.since)this.reconcile(snap)
     this.remember(snap,now)
   }

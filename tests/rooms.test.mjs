@@ -1,0 +1,153 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {once} from 'node:events'
+import {WebSocket} from 'ws'
+import {createHash} from 'node:crypto'
+import {examples,idle,MAX_SHOTS,MAX_EVENTS,slots} from '../src/abilities.ts'
+import {compile,samples} from '../src/lab-compiler.ts'
+import {R,valid,distance} from '../src/map.ts'
+import {Room,MAX_QUEUE} from '../src/room.ts'
+import {Remote} from '../src/remote.ts'
+import {host,roomSize,snapshots} from '../host/main.mjs'
+
+test('the default world matches every step recorded on 66c4ce0',()=>{
+  const room=new Room(),hash=createHash('sha256')
+  for(let id=0;id<8;id++)room.join('P'+id,id%2?{kit:examples[id%examples.length]}:
+    {program:compile(samples[id][1]),title:samples[id][0]},'t'+id)
+  for(let seq=1;seq<=1800;seq++){
+    for(const [id,seat] of room.seats){
+      const aim=seq/25+id
+      room.receive(seat,[{...idle,seq,aim,x:Math.cos(aim),y:Math.sin(seq/43+id),
+        fire:(seq+id*7)%50<25,dash:(seq+id*11)%120<3,cursor:{x:300,y:-100}}])
+    }
+    room.tick()
+    hash.update(JSON.stringify(room.world))
+  }
+  assert.equal(hash.digest('hex'),'142016099480ee487dea77965d3a856ba30310363a08b1ac06a81c96f629c9f8')
+})
+
+test('host sizes are explicit and the command line overrides SIZE',()=>{
+  assert.equal(roomSize([]),undefined)
+  assert.equal(roomSize([],'16'),16)
+  assert.equal(roomSize(['--size=32']),32)
+  assert.throws(()=>roomSize(['--size=8']),/16.*32/)
+  assert.throws(()=>roomSize(['--size','16','--size','32']),/16.*32/)
+  assert.equal(roomSize(['--size','32'],'16'),32)
+  for(const value of ['','0','8','13','16.5','33','32x','--lan']){
+    assert.throws(()=>roomSize([],value),/16.*32/)
+    assert.throws(()=>roomSize(['--size',value]),/16.*32/)
+  }
+  assert.throws(()=>roomSize(['--size'],'16'),/16.*32/)
+})
+
+function clearSpawns(heroes){
+  for(const h of heroes){
+    assert.ok(!h.dead&&valid(h.p))
+    for(const o of heroes)if(o!==h)assert.ok(distance(o.p,h.p)>=2*R)
+  }
+}
+const wire=value=>JSON.parse(JSON.stringify(value))
+const kit={kit:examples[3]}
+for(const size of [16,32]){
+  test(size+' live sockets fill the host and a token reclaims the last seat',{timeout:15000},async t=>{
+    const game=host({size})
+    await once(game.http.listen(0,'127.0.0.1'),'listening')
+    t.after(()=>game.close())
+    const url='ws://127.0.0.1:'+game.http.address().port+'/ws'
+    async function join(token){
+      const socket=new WebSocket(url,{origin:'http://127.0.0.1'})
+      await once(socket,'open')
+      socket.send(JSON.stringify({type:'join',loadout:kit,token}))
+      const [data]=await once(socket,'message')
+      return {socket,...JSON.parse(data)}
+    }
+    let last
+    for(let i=0;i<size;i++){
+      last=await join()
+      assert.equal(last.id,i)
+    }
+    assert.ok(last.players.every(p=>p.human))
+    assert.equal((await join()).type,'error')
+    last.socket.close()
+    await once(last.socket,'close')
+    const back=await join(last.token)
+    assert.equal(back.id,size-1)
+    const snap=await new Promise(resolve=>back.socket.on('message',data=>{
+      const m=JSON.parse(data)
+      if(m.type==='snap')resolve(m.snap)
+    }))
+    assert.equal(snap.me.id,size-1)
+    assert.equal(snap.others.length,size-1)
+  })
+
+  test(size+' seats, separate spawns and a reserved place on return',()=>{
+    const r=new Room(size)
+    assert.equal(r.world.heroes.length,size)
+    clearSpawns(r.world.heroes)
+    assert.ok(r.players().every(p=>!p.human))
+    for(let i=0;i<size;i++)assert.equal(r.join('P'+i,kit,'t'+i).id,i)
+    assert.ok(r.players().every(p=>p.human))
+    assert.equal(r.join('extra',kit,'x'),undefined)
+    for(let t=0;t<50;t++){
+      for(const h of r.world.heroes){
+        h.p={x:0,y:0}
+        h.dead=1
+      }
+      r.tick()
+      clearSpawns(r.world.heroes)
+    }
+    const last=r.seats.get(size-1)
+    r.hero(last.id).score=123
+    r.leave(last)
+    r.tick()
+    assert.equal(r.players()[last.id].human,false)
+    assert.equal(r.join('extra',kit,'x','wrong'),undefined)
+    assert.equal(r.join('back',kit,'new',last.token),last)
+    assert.equal(r.hero(last.id).score,123)
+  })
+
+  test(size+' players keep quotas and identical results in reverse order',()=>{
+    const a=new Room(size),b=new Room(size)
+    const loads=samples.map(([title,source])=>({title,program:compile(source)}))
+    for(let i=0;i<size;i++)for(const r of [a,b]){
+      const load=i%2?loads[(i-1)/2%loads.length]:{kit:examples[(i/2)%examples.length]}
+      r.join('P'+i,load,'t'+i)
+    }
+    b.seats=new Map([...b.seats].reverse())
+    const last=a.seats.get(size-1),remote=new Remote(last.id,last.loadout)
+    remote.players=a.players()
+    for(let t=1;t<=360;t++){
+      b.world.heroes.reverse()
+      for(const r of [a,b]){
+        for(const [id,s] of r.seats){
+          const aim=t/11+id
+          r.receive(s,Array.from({length:t%60?1:12},(_,i)=>({...idle,seq:12*t+i,aim,x:Math.cos(aim),y:Math.sin(aim),
+            fire:(t+id)%41<23,dash:(t+id)%91===0,cursor:{x:200,y:50}})))
+          assert.ok(s.queue.length<=MAX_QUEUE)
+        }
+        r.tick()
+      }
+      const w=a.world
+      const used=Array(size).fill(0),events=Array(size).fill(0)
+      for(const s of w.shots)used[s.owner]+=slots(s)
+      for(const e of w.queue){
+        events[e.owner]++
+        for(const p of e.packets)used[e.owner]+=slots(p)
+      }
+      assert.ok(used.every(n=>n<=MAX_SHOTS)&&events.every(n=>n<=MAX_EVENTS))
+      assert.ok(w.heroes.every(h=>h.energy>=0&&h.energy<=100))
+      if(t%12!==1)continue
+      assert.deepEqual(w,b.world)
+      const {snap}=JSON.parse(snapshots(a)(last))
+      const now=t*1000/60
+      remote.receive(snap,now)
+      if(snap.stock||snap.supplies)assert.deepEqual(remote.supplies,wire({crates:w.crates,gems:w.gems}))
+      const shots=a.frame().shots.filter(s=>s.owner!==last.id)
+      assert.deepEqual(wire(remote.history.at(-1).snap.shots),wire(shots))
+      const view=remote.view(now)
+      assert.deepEqual(view.heroes.map(h=>h.id),w.heroes.map(h=>h.id))
+      assert.deepEqual(remote.mini.heroes[0].p,a.hero(last.id).p)
+      assert.ok(view.shots.every(s=>Number.isFinite(s.p.x)&&s.owner>=0&&s.owner<size))
+    }
+  })
+}

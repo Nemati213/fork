@@ -9,15 +9,47 @@ import {networkInterfaces} from 'node:os'
 import {extname,join,normalize,sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {WebSocketServer} from 'ws'
-import {Room,readLoadout,SNAPSHOT_TICKS} from '../src/room.ts'
+import {Room,readLoadout,packShot,SEATS,SNAPSHOT_TICKS} from '../src/room.ts'
 import {HZ} from '../src/abilities.ts'
 
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml',
   '.woff2':'font/woff2','.wav':'audio/wav'}
 const DIST=fileURLToPath(new URL('../dist/',import.meta.url))
 
-export function host({lag=0,jitter=0,dist=DIST}={}){
-  const room=new Room(),links=new Map()
+export function roomSize(args,env){
+  const flags=args.filter(a=>a==='--size'||a.startsWith('--size='))
+  if(!flags.length&&env===undefined)return
+  const flag=flags[0],value=flag==='--size'?args[args.indexOf(flag)+1]:flag?.slice(7)??env
+  if(flags.length<=1&&(value==='16'||value==='32'))return Number(value)
+  throw new Error('Размер комнаты должен быть 16 или 32. Пример: npm run host -- --size 32')
+}
+
+export function snapshots(room){
+  const large=room.capacity>SEATS,phase=room.world.tick%SNAPSHOT_TICKS
+  let frame,rows,stock
+  return seat=>{
+    // Spread large broadcasts over adjacent steps without changing each client's rate.
+    if(phase!==(large?seat.id%SNAPSHOT_TICKS:0))return
+    const first=!seat.stocked
+    const snap=room.snapshot(seat,frame??=room.frame())
+    if(!large)return JSON.stringify({type:'snap',snap})
+    // Serialize each public round once. Private state still goes through JSON.stringify.
+    rows??=frame.shots.map(s=>JSON.stringify(packShot(s)))
+    const shots=rows.filter((_,i)=>frame.shots[i].owner!==seat.id)
+    // Positions are static and a reconnect always gets the full map.
+    if(!first&&snap.supplies){
+      const {crates,gems}=snap.supplies
+      stock??={crates:crates.map(c=>[c.hp,c.wait,c.loot]),gems:gems.map(g=>g.wait)}
+      snap.stock=stock
+      delete snap.supplies
+    }
+    const rest=JSON.stringify({...snap,shots:undefined})
+    return '{"type":"snap","snap":{"shots":['+shots.join(',')+'],'+rest.slice(1)+'}'
+  }
+}
+
+export function host({lag=0,jitter=0,dist=DIST,size}={}){
+  const room=new Room(size),links=new Map()
   const http=createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff')
     const path=decode(req.url),file=path&&normalize(join(dist,path==='/'?'index.html':path))
@@ -109,9 +141,12 @@ export function host({lag=0,jitter=0,dist=DIST}={}){
       if(!room.seats.size)continue
       room.tick()
       if(room.changed)crowd()
-      if(room.world.tick%SNAPSHOT_TICKS===0)for(const link of links.values()){
+      const encode=snapshots(room)
+      for(const link of links.values()){
         // A connection that cannot keep up skips frames and does not pile them up.
-        if(link.seat&&link.socket.bufferedAmount<262144)tell(link,{type:'snap',snap:room.snapshot(link.seat)})
+        if(!link.seat||link.socket.readyState!==1||link.socket.bufferedAmount>=262144)continue
+        const text=encode(link.seat)
+        if(text)link.send(text)
       }
     }
   },4)
@@ -125,13 +160,20 @@ export function host({lag=0,jitter=0,dist=DIST}={}){
 
 if(process.argv[1]===fileURLToPath(import.meta.url)){
   const lan=process.argv.includes('--lan'),port=Number(process.env.PORT??8790)
-  const {http}=host({lag:Number(process.env.LAG??0),jitter:Number(process.env.JITTER??0)})
+  let size
+  try{size=roomSize(process.argv,process.env.SIZE)}
+  catch(e){
+    console.error(e.message)
+    process.exit(1)
+  }
+  const {http,room}=host({size,lag:Number(process.env.LAG??0),jitter:Number(process.env.JITTER??0)})
   http.on('error',e=>{
     console.error(e.code==='EADDRINUSE'?'Порт '+port+' занят. Закройте другой хост или задайте PORT.':e.message)
     process.exit(1)
   })
   http.listen(port,lan?'0.0.0.0':'127.0.0.1',()=>{
     console.log('FORK на этом компьютере  http://localhost:'+port)
+    console.log('Героев:',room.world.heroes.length,'· мест для игроков:',room.capacity)
     if(lan)for(const net of Object.values(networkInterfaces()).flat())
       if(net.family==='IPv4'&&!net.internal)console.log('Для соседей по сети     http://'+net.address+':'+port)
   })

@@ -42,7 +42,7 @@ function intent(w:World,h:Hero):Input{
   const {p,id}=h
   const phase=w.tick*.014+id*2.094
   const capture=w.mode==='round'||id<=3||id===12
-  const home=docks[Math.floor((id-4)/2)]??docks[0]
+  const home=docks[Math.floor((id-4)/2)%docks.length]??docks[0]
   const targets=w.heroes.filter(o=>o!==h&&!o.dead&&!o.shield&&distance(o.p,p)<585&&
     obstruction(p,o.p,8)===Infinity).sort((a,b)=>distance(a.p,p)-distance(b.p,p)||a.id-b.id)
   const enemy=targets[0]
@@ -63,7 +63,7 @@ function intent(w:World,h:Hero):Input{
   const box=supply&&!supply.wait&&distance(supply,p)<320&&obstruction(p,supply,8)===Infinity?supply:null
   const target=enemy?.p??box
   const aim=target?angle(p,target)+(enemy ? .105*Math.sin(phase*3):0):angle(p,goal)
-  const threat=!h.dashCool&&h.energy>60&&w.tick%23===id&&w.shots.some(s=>
+  const threat=!h.dashCool&&h.energy>60&&w.tick%23===id%23&&w.shots.some(s=>
     s.owner!==id&&contact(s.p,along(s.p,s.aim,127),p,p,R+6)<1)
   const walk=threat?aim+Math.PI/2:steer(p,goal)
   const pace=Math.min(.48+(id%4)*.045,distance(p,goal)/5)
@@ -72,10 +72,10 @@ function intent(w:World,h:Hero):Input{
 }
 
 // A network room also drives hero 0 while no player holds that seat.
-export function bots(w:World,all=false):Record<number,Input>{
+export function bots(w:World,all=false,seats?:ReadonlyMap<number,{online:boolean}>):Record<number,Input>{
   const result:Record<number,Input>={}
   for(const h of w.heroes){
-    if(!h.id&&!all||h.dead)continue
+    if(!h.id&&!all||h.dead||seats?.get(h.id)?.online)continue
     if(w.range){
       const offset=40+Math.sin(w.tick*.018)*118-h.p.y
       result[h.id]={...idle,y:Math.sign(offset)*Math.min(1,Math.abs(offset)/4.7),aim:Math.PI}
