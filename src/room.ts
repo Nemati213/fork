@@ -17,17 +17,44 @@ export type Snapshot={
   // Supplies change rarely. They are sent when they do and with the first snapshot.
   supplies?:Pick<World,'crates'|'gems'>,effects:Effect[]
 }
-// Only remote rounds use the short form. Prediction needs complete own rounds.
-type PackedShot=[number,number,number,number,number,number,number,number,number,boolean,Shot['field']?,number?,number?,Shot['push']?]
-export function packShot(s:ReturnType<Room['frame']>['shots'][number]):PackedShot{
-  const row:PackedShot=[s.owner,s.p.x,s.p.y,s.aim,s.speed,s.radius,s.power,s.life,s.bounces,s.blast]
-  if(s.field||s.born!==undefined||s.nextShot!==undefined)row.push(s.field,s.born,s.nextShot)
-  // Only a well uses the last place.
-  if(s.push)row[13]=s.push
-  return row
+// Public rounds only. Coordinates already have one decimal place and all
+// speeds are whole units per second. Keep angles at full precision.
+const STRIDE=20
+type Extra=[number,Shot['field'],number?,number?,Shot['push']?]
+export function packShots(shots:ReturnType<Room['frame']>['shots']){
+  const data=new DataView(new ArrayBuffer(shots.length*STRIDE)),extra:Extra[]=[]
+  shots.forEach((s,i)=>{
+    const n=i*STRIDE
+    data.setInt16(n,Math.round(s.p.x*10))
+    data.setInt16(n+2,Math.round(s.p.y*10))
+    data.setFloat64(n+4,s.aim)
+    data.setUint16(n+12,Math.round(s.speed*HZ))
+    data.setUint8(n+14,s.owner)
+    data.setUint8(n+15,s.radius)
+    data.setUint8(n+16,s.power)
+    data.setUint8(n+17,s.life)
+    data.setUint8(n+18,s.bounces)
+    data.setUint8(n+19,Number(s.blast))
+    if(s.field||s.born!==undefined||s.nextShot!==undefined||s.push)extra.push([i,s.field,s.born,s.nextShot,s.push])
+  })
+  return {bytes:data.buffer,extra}
+}
+type PackedShots={data:string,extra:Extra[]}
+export function unpackShots({data,extra}:PackedShots){
+  const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0)),view=new DataView(bytes.buffer)
+  const shots:Partial<Shot>[]=[]
+  for(let n=0;n<bytes.length;n+=STRIDE){
+    shots.push({p:{x:view.getInt16(n)/10,y:view.getInt16(n+2)/10},aim:view.getFloat64(n+4),
+      speed:view.getUint16(n+12)/HZ,owner:view.getUint8(n+14),radius:view.getUint8(n+15),
+      power:view.getUint8(n+16),life:view.getUint8(n+17),bounces:view.getUint8(n+18),blast:!!view.getUint8(n+19)})
+  }
+  for(const [i,field,born,nextShot,push] of extra){
+    Object.assign(shots[i],{field:field??undefined,born:born??undefined,nextShot:nextShot??undefined,push:push??undefined})
+  }
+  return shots
 }
 export type WireSnapshot=Omit<Snapshot,'shots'>&{
-  shots:(Partial<Shot>|PackedShot)[],stock?:{crates:[number,number,boolean][],gems:number[]}
+  shots:Partial<Shot>[]|PackedShots,stock?:{crates:[number,number,boolean][],gems:number[]}
 }
 
 type Seat={
@@ -199,15 +226,18 @@ export class Room{
     return {stock,heroes,shots}
   }
   snapshot(seat:Seat,frame=this.frame()):Snapshot{
+    const {heroes,shots,stock}=frame
+    return {...this.privateSnapshot(seat,stock),others:heroes.filter(row=>row[0]!==seat.id),shots:shots.filter(s=>s.owner!==seat.id)}
+  }
+  privateSnapshot(seat:Seat,stock:string){
     const w=this.world,{id}=seat,{kit:_,...me}=this.hero(id),code=w.codes![id]
     const effects=seat.effects
     seat.effects=[]
-    const {stock,heroes,shots}=frame,fresh=stock!==seat.stocked
+    const fresh=stock!==seat.stocked
     seat.stocked=stock
     return {
       t:w.tick,ack:seat.ack,me,queue:w.queue.filter(e=>e.owner===id),own:w.shots.filter(s=>s.owner===id),effects,
       ...(code?{code:{down:code.down,spaceDown:code.spaceDown,error:code.error,notice:code.notice,blocked:code.blocked,spent:code.spent}}:{}),
-      others:heroes.filter(row=>row[0]!==id),shots:shots.filter(s=>s.owner!==id),
       zone:w.zone,control:w.control,...(fresh?{supplies:{crates:w.crates,gems:w.gems}}:{})
     }
   }

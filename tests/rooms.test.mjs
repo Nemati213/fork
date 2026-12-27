@@ -153,6 +153,55 @@ for(const size of [16,32]){
   })
 }
 
+test('a shared 32-seat frame restores public rounds and keeps prediction private',()=>{
+  const room=new Room(32),w=room.world
+  const a=room.join('A',kit,'a')
+  room.join('B',kit,'b')
+  const b=room.join('C',kit,'c')
+  const shot={owner:a.id,p:{x:-1984.34,y:1481.47},aim:-Math.PI,speed:26,radius:13,power:60,life:44,
+    turn:0,bounces:2,blast:true,split:false}
+  w.shots=[shot,{...shot,owner:b.id,p:{x:1987.654,y:-1480.9},speed:899/60,life:239,power:100,blast:false,
+    radius:9,bounces:5,handle:'private',born:0,nextShot:37,field:{radius:110,mode:'reflect',line:9},push:{reach:220,force:-200}},
+    {...shot,owner:31,speed:0,bounces:0,born:0}]
+  const encode=snapshots(room)
+  for(const seat of [b,a]){
+    const {snap}=JSON.parse(encode(seat)),remote=new Remote(seat.id,kit)
+    remote.receive(snap,0)
+    const actual=remote.history[0].snap,expected=wire(room.snapshot(seat))
+    assert.deepEqual(wire(actual.shots),expected.shots)
+    assert.deepEqual(actual.others,expected.others)
+    assert.deepEqual(actual.own,expected.own)
+    assert.deepEqual(remote.mini.shots,expected.own.map(s=>({...s,owner:0})))
+    assert.equal(JSON.stringify(snap.shots).includes('private'),false)
+  }
+})
+
+test('a distant incoming round stays in view history while the player closes the gap',()=>{
+  const room=new Room(32),seat=room.join('A',kit,'a'),w=room.world,remote=new Remote(seat.id,kit)
+  for(const h of w.heroes)h.dead=h.id===seat.id?0:1000
+  w.crates=[]
+  w.gems=[]
+  room.hero(seat.id).p={x:-1700,y:1400}
+  w.shots=[{owner:31,p:{x:1700,y:1400},aim:Math.PI,speed:15,radius:9,power:30,life:240,
+    turn:0,bounces:0,blast:false,split:false,born:0}]
+  const down=[]
+  let gap
+  for(let t=1;t<=170;t++){
+    room.receive(seat,[remote.tick({...idle,x:1})])
+    room.tick()
+    const text=snapshots(room)(seat)
+    if(text)down.push(JSON.parse(text).snap)
+    const now=t*1000/60
+    if(down[0]?.t<=t-4)remote.receive(down.shift(),now)
+    const view=remote.view(now)
+    if(t<6)continue
+    assert.equal(view.shots.length,1)
+    gap=distance(view.heroes[0].p,view.shots[0].p)
+    if(t===6)assert.ok(gap>3200)
+  }
+  assert.ok(gap<300)
+})
+
 test('a packed well reaches the other player with its reach and force',()=>{
   const room=new Room(16),program=compile(`let a
 on.press("LMB", () => { a = projectile.create({speed: 80, energy: 60}); a.stop() })

@@ -38,11 +38,7 @@ function at(m:Motion,t:number){
   const {a,b,from,to}=legAt(m,t)
   return to>from?mix(a,b,Math.max(0,Math.min(1,(t-from)/(to-from)))):b
 }
-function meeting(round:Motion,field:Motion){
-  const r=field.s.field!.radius+round.s.radius,p=round.legs[0].a,q=field.legs[0].a
-  // Nobody travels further than the speed, even around corners.
-  const reach=r+round.s.speed+field.s.speed+1,x=p.x-q.x,y=p.y-q.y
-  if(x*x+y*y>reach*reach)return Infinity
+function meeting(round:Motion,field:Motion,r:number){
   if(round.legs.length===1&&field.legs.length===1){
     const [a]=round.legs,[b]=field.legs
     if(!a.from&&!b.from&&a.to===1&&b.to===1)return contact(a.a,a.b,b.a,b.b,r)
@@ -62,16 +58,25 @@ function meeting(round:Motion,field:Motion){
 // only the remaining fraction of this step, with their new owner.
 export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:number){
   if(!w.shots.some(s=>s.field))return
-  const rounds=w.shots.map((s,i)=>motion(w,s,i<oldCount)),fields=rounds.filter(m=>m.s.field)
+  type Candidate={s:Shot,old:boolean,start?:number,path?:Motion}
+  const rounds=w.shots.map((s,i)=>({s,old:i<oldCount})),fields=rounds.filter(m=>m.s.field)
   const used:Record<number,number>={}
   const take=(id:number,n:number)=>{used[id]=(used[id]??0)+n}
   for(const s of w.shots)take(s.owner,slots(s))
   for(const e of w.queue)for(const p of e.packets)take(e.owner,slots(p))
   type Contact={field:Motion,round:Motion,t:number}
   const contacts:Contact[]=[],late:Contact[]=[]
-  function meet(field:Motion,round:Motion):Contact|undefined{
-    if(round.s.owner===field.s.owner||!field.s.field)return
-    const t=meeting(round,field)
+  function meet(a:Candidate,b:Candidate):Contact|undefined{
+    const emitter=a.s,bullet=b.s
+    if(bullet.owner===emitter.owner||!emitter.field)return
+    // Even around corners neither object travels further than its speed.
+    // Only trace paths and test bodies for pairs within that bound.
+    const r=emitter.field.radius+bullet.radius,reach=r+bullet.speed+emitter.speed+1
+    const x=bullet.p.x-emitter.p.x,y=bullet.p.y-emitter.p.y
+    if(x*x+y*y>reach*reach)return
+    const field=a.path??=motion(w,emitter,a.old)
+    const round=b.path??=motion(w,bullet,b.old,b.start)
+    const t=meeting(round,field,r)
     if(t<round.until&&t<field.until)return {field,round,t}
   }
   for(const field of fields)for(const round of rounds){
@@ -120,7 +125,7 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
       take(bullet.owner,slots(bullet))
       // The old path ends here. Only fields on the way back can catch the round now.
       round.gone=true
-      const back=motion(w,bullet,w.shots.indexOf(bullet)<oldCount,t)
+      const back={s:bullet,old:w.shots.indexOf(bullet)<oldCount,start:t}
       for(const other of fields){
         const c=meet(other,back)
         if(!c)continue

@@ -9,7 +9,7 @@ import {networkInterfaces} from 'node:os'
 import {extname,join,normalize,sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {WebSocketServer} from 'ws'
-import {Room,readLoadout,packShot,SEATS,SNAPSHOT_TICKS} from '../src/room.ts'
+import {Room,readLoadout,packShots,SEATS,SNAPSHOT_TICKS} from '../src/room.ts'
 import {HZ} from '../src/abilities.ts'
 
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml',
@@ -26,16 +26,21 @@ export function roomSize(args,env){
 
 export function snapshots(room){
   const large=room.capacity>SEATS,phase=room.world.tick%SNAPSHOT_TICKS
-  let frame,rows,stock
+  let frame,heroes,shots,stock
   return seat=>{
     // Spread large broadcasts over adjacent steps without changing each client's rate.
     if(phase!==(large?seat.id%SNAPSHOT_TICKS:0))return
     const first=!seat.stocked
-    const snap=room.snapshot(seat,frame??=room.frame())
-    if(!large)return JSON.stringify({type:'snap',snap})
-    // Serialize each public round once. Private state still goes through JSON.stringify.
-    rows??=frame.shots.map(s=>JSON.stringify(packShot(s)))
-    const shots=rows.filter((_,i)=>frame.shots[i].owner!==seat.id)
+    frame??=room.frame()
+    if(!large)return JSON.stringify({type:'snap',snap:room.snapshot(seat,frame)})
+    // One complete public view for this step, even on very wide screens.
+    if(!shots){
+      const {bytes,extra}=packShots(frame.shots)
+      shots=JSON.stringify({data:Buffer.from(bytes).toString('base64'),extra})
+      heroes=frame.heroes.map(row=>JSON.stringify(row))
+    }
+    const others=heroes.filter((_,i)=>frame.heroes[i][0]!==seat.id)
+    const snap=room.privateSnapshot(seat,frame.stock)
     // Positions are static and a reconnect always gets the full map.
     if(!first&&snap.supplies){
       const {crates,gems}=snap.supplies
@@ -43,8 +48,7 @@ export function snapshots(room){
       snap.stock=stock
       delete snap.supplies
     }
-    const rest=JSON.stringify({...snap,shots:undefined})
-    return '{"type":"snap","snap":{"shots":['+shots.join(',')+'],'+rest.slice(1)+'}'
+    return '{"type":"snap","snap":{"shots":'+shots+',"others":['+others.join(',')+'],'+JSON.stringify(snap).slice(1)+'}'
   }
 }
 

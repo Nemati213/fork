@@ -202,10 +202,18 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
   let dashCool=me.dashCool
   let position=!dashCool&&active.some(op=>op.op==='dash')?me.prev:me.p
   const instance=target?{...target}:undefined
-  const shots=target?w.shots.map(s=>s===target?instance!:s):w.shots.map(s=>({...s}))
+  const shots=w.shots.slice()
   const effects:Effect[]=[],moves:[number,Point][]=[]
   const reserved=w.queue.filter(e=>e.owner===me.id).flatMap(e=>e.packets).reduce((n,s)=>n+slots(s),0)
-  let used=shots.reduce((n,s)=>s.owner===me.id?n+slots(s):n,reserved)
+  // Only this owner's objects can change. A tick can edit just its own instance.
+  let used=reserved
+  for(let i=0;i<shots.length;i++){
+    const s=shots[i]
+    if(s.owner!==me.id)continue
+    used+=slots(s)
+    if(!target)shots[i]={...s}
+    else if(s===target)shots[i]=instance!
+  }
   for(const op of active){
     const {line,handle}=op,issue=checkOp(op)
     if(issue)return fail(line,issue)
