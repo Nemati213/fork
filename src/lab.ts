@@ -49,7 +49,7 @@ export const BOUNCE_COST=3,PUSH_UNITS=20,PUSH_LIMIT=3.5
 // A hit pays for its effects with its own damage. A slow costs 1 energy for every
 // 5000 percent-milliseconds, 8 for 40% during a second. Every 2 energy of poison
 // become 3 damage, but slowly: each attacker drips DOSE every DRIP steps, so more
-// poison lasts longer and never hurts faster.
+// poison lasts longer, never hurts faster and leaves the last point of health.
 export const SLOW_UNITS=5000,DRIP=15,DOSE=5,MAX_POISON=60
 export const slowCost=(op:{percent:number,time:number})=>Math.ceil(op.percent*op.time/SLOW_UNITS)
 export const venom=(amount:number)=>Math.floor(amount*3/2)

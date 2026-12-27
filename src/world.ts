@@ -139,8 +139,11 @@ function impacts(w:World,oldCount:number){
   }
   if(w.tick%DRIP===0)for(const h of w.heroes){
     if(!h.poison||h.dead)continue
+    // Poison weakens but never kills. The last point needs a hit, or 6 more damage would
+    // turn every homing round of 100 energy into a kill with one touch.
+    const share=Math.floor((h.hp-1)/h.poison.length)
     // A player's own client knows no attackers and waits for the server.
-    for(const [owner,left] of h.poison)if(w.heroes[owner])hurt(h,owner,Math.min(left,DOSE))
+    for(const [owner,left] of h.poison)if(w.heroes[owner])hurt(h,owner,Math.min(left,DOSE,share))
     h.poison=h.poison.map(([owner,left]):[number,number]=>[owner,left-DOSE]).filter(([,left])=>left>0)
     if(!h.poison.length)delete h.poison
   }

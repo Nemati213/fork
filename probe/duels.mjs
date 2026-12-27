@@ -1,15 +1,18 @@
 // node probe/duels.mjs [seed] [validation repeats per map] [mutants per generation]
+// Recheck named anchors on identical panels across balance changes:
+// node probe/duels.mjs 90131 32 --fixed PullShort PullVenom Siphon Pull60
 import {Worker,isMainThread,parentPort} from 'node:worker_threads'
 import {availableParallelism} from 'node:os'
 import {once} from 'node:events'
 import {create,labState,step,REGEN} from '../src/world.ts'
 import {kits,examples,shotCost,abilityCost,validKit,HZ} from '../src/abilities.ts'
 import {angle,distance,along,obstruction,valid,contact} from '../src/map.ts'
-import {readProgram,actionCost,BOUNCE_COST,VERSION} from '../src/lab.ts'
+import {readProgram,actionCost,BOUNCE_COST,VERSION,slowCost} from '../src/lab.ts'
 import {compile,samples} from '../src/lab-compiler.ts'
 import {print} from '../src/lab-blocks.ts'
 
-const [seed=2712,repeats=5,batch=28]=process.argv.slice(2).map(Number)
+const fixed=process.argv[4]==='--fixed'?process.argv.slice(5):undefined
+const [seed=2712,repeats=3,batch=20]=process.argv.slice(2,fixed?4:5).map(Number)
 if(![seed,repeats,batch].every(Number.isSafeInteger)||repeats<1||batch<1)throw Error('Use integer seed, repeats >= 1 and batch >= 1')
 const list=(n,f)=>Array.from({length:n},(_,i)=>f(i))
 const mean=a=>a.reduce((s,x)=>s+x,0)/a.length
@@ -110,29 +113,49 @@ function pilot({kit,program},{style,seed,cover,start}){
 }
 
 const arena=create(kits[0],'free',2)
-let draws=0,timeouts=0,audit,checks=0
-function duel(pair,seats,reversed=false){
+let draws=0,timeouts=0,audit,checks=0,stats
+// Durations are maxima of uninterrupted runs in frames. Pilots can spend
+// their own energy too; use the passive walk for drain in isolation.
+const dashCost=abilityCost(kits[0])
+const counters=()=>({slow:0,zero:0,low:0,belowDash:0,slowed:0,frames:0,empty:0})
+function duel(pair,seats,reversed=false,watch=-1,escape){
   const w={...arena,codes:{},heroes:[],shots:[],queue:[],crates:[],gems:[]}
   const pilots=pair.map((load,i)=>{
     const p=seats[i].start
     w.heroes.push({...arena.heroes[i],p,prev:p,kit:load.kit??kits[0]})
     if(load.program)w.codes[i]=labState(load.program)
-    return pilot(load,seats[i])
+    return escape?.[i]??pilot(load,seats[i])
   })
   const [a,b]=w.heroes
-  let budget=200
-  while(!a.dead&&!b.dead&&w.tick<8*HZ){
+  const victim=w.heroes[1-watch]
+  let budget=a.energy+b.energy,slow=0,zero=0,low=0,belowDash=0
+  while(!a.dead&&!b.dead&&w.tick<(escape?3.5:8)*HZ){
+    // Both wallets together: drain is a transfer, never an allowance.
+    // Also check wallets alone so a vanished projectile can't hide a refund.
+    const wallets=Math.min(100,a.energy+REGEN)+Math.min(100,b.energy+REGEN)
+    budget+=wallets-(a.energy+b.energy)
     step(w,[pilots[0](w,a,b),pilots[1](w,b,a)])
     let total=a.energy+b.energy
+    if(total>wallets+1e-6||a.energy<0||b.energy<0||a.energy>100||b.energy>100)throw Error('Invalid energy transfer at '+w.tick)
     let check=total+a.hp+b.hp+a.p.x+a.p.y+b.p.x+b.p.y
     for(const s of w.shots){
       total+=s.power
       check+=s.p.x+s.p.y+s.aim+s.power
     }
     for(const e of w.queue)for(const s of e.packets)total+=s.power
-    if(!Number.isFinite(check)||!(total<=budget+2*REGEN+1e-6))throw Error(JSON.stringify({pair,seats,t:w.tick,total,budget}))
+    if(!Number.isFinite(check)||!(total<=budget+1e-6))throw Error(JSON.stringify({pair,seats,t:w.tick,total,budget}))
     budget=total
+    if(victim){
+      stats.frames++
+      if(victim.slow)stats.slowed++
+      if(!victim.energy)stats.empty++
+      stats.slow=Math.max(stats.slow,slow=victim.slow?slow+1:0)
+      stats.zero=Math.max(stats.zero,zero=victim.energy===0?zero+1:0)
+      stats.low=Math.max(stats.low,low=victim.energy<10?low+1:0)
+      stats.belowDash=Math.max(stats.belowDash,belowDash=victim.energy<dashCost?belowDash+1:0)
+    }
   }
+  if(escape)return {hp:victim.hp,energy:victim.energy,steps:w.tick,travel:Math.round(victim.p.x-seats[1].start.x)}
   if(reversed)return b.hp-a.hp
   if(!a.dead&&!b.dead)timeouts++
   // First death, otherwise remaining HP at eight seconds. Equal HP splits the point.
@@ -140,13 +163,35 @@ function duel(pair,seats,reversed=false){
   return a.hp-b.hp
 }
 function match(a,b,seats,verify){
-  const first=duel([a,b],seats),second=duel([b,a],seats)
+  const first=duel([a,b],seats,false,stats?0:-1),second=duel([b,a],seats,false,stats?1:-1)
   // Swap IDs only, preserving positions, pilots and equipment.
   if(verify){
     const reversed=duel([b,a],[seats[1],seats[0]],true)
     if(reversed!==first)audit={a,b,seats,first,reversed}
   }
   return .5+(Math.sign(first)-Math.sign(second))/4
+}
+
+// Unobstructed lane, full HP and energy. Chase and aim straight ahead,
+// firing as soon as affordable (same ten-frame minimum as a pilot).
+// The target spends nothing except one optional dash after first contact.
+function escapeTest(load,gap,dash){
+  const seats=[-900,-900+gap].map(x=>({start:{x,y:165}}))
+  const cost=actionCost(load.program,'LMB')
+  let last=-10,dashed=false
+  const chase=(w,h,target)=>{
+    const fire=h.energy>=cost&&w.tick-last>=10
+    if(fire)last=w.tick
+    return {x:Number(target.p.x-h.p.x>100),y:0,aim:0,fire,dash:false}
+  }
+  const flee=(_,h)=>{
+    const use=dash&&!dashed&&h.hp<100&&h.energy>=dashCost
+    if(use)dashed=true
+    return {x:1,y:0,aim:0,fire:false,dash:use}
+  }
+  stats=counters()
+  const result=duel([load,ordinary[0]],seats,false,0,[chase,flee])
+  return {...result,dashed,slow:stats.slow,zero:stats.zero,low:stats.low,belowDash:stats.belowDash}
 }
 
 function program(name,source,genes){
@@ -163,7 +208,10 @@ const choices={
   speed:[300,450,500,630,750,850,900,900],energy:[20,34,40,50,60,75,90,100],
   angle:[0,0,3,6,10,16,30,55],bounces:[0,0,0,1,2,4],force:[0,0,-200,-150,160,200],
   reach:[80,150,220],field:[0,0,0,20,40,80,110],mode:['absorb','reflect'],
-  turn:[0,0,180,320],burst:[0,0,0,55,72,90,106],dash:[0,0,80,120]
+  turn:[0,0,180,320],burst:[0,0,0,55,72,90,106],dash:[0,0,80,120],
+  slow:[0,0,0,10,30,50,60],time:[200,500,800,1000,1500,2000],
+  poison:[0,0,0,2,4,6,8,12,16,24,40],drain:[0,0,0,0,5,12,20,30,40],
+  split:[0,0,0,0,0,2,3,6,12],spread:[0,40,90,180,360]
 }
 function build(name,g){
   const {speed,angle,bounces,force,reach,field:size,mode,turn,burst,dash}=g
@@ -179,11 +227,17 @@ function build(name,g){
   if(force)ops.push({...tick,op:'push',force,reach})
   if(burst)ops.push({...tick,op:'burst',near:burst})
   if(dash)ops.push({event:'press',key:'Space',handle:'self',op:'dash',direction:'move',range:dash})
+  const hit={event:'hit',handle:'p'}
+  if(g.slow)ops.push({...hit,op:'slow',percent:g.slow,time:g.time})
+  if(g.poison)ops.push({...hit,op:'poison',amount:g.poison})
+  if(g.drain)ops.push({...hit,op:'drain',amount:g.drain})
+  if(g.split)ops.push({...hit,op:'split',count:g.split,spread:g.spread})
   const ir=readProgram({version:VERSION,ops:ops.map(o=>({...o,line:1}))})
   if(typeof ir==='string')throw Error(ir)
-  return program(name,print(ir.ops),g)
+  return program(name,print(ir.ops),{...g,energy})
 }
-const base={speed:900,energy:100,angle:0,bounces:0,force:0,reach:220,field:0,mode:'reflect',turn:0,burst:0,dash:0}
+const base={speed:900,energy:100,angle:0,bounces:0,force:0,reach:220,field:0,mode:'reflect',turn:0,burst:0,dash:0,
+  slow:0,time:1000,poison:0,drain:0,split:0,spread:40}
 const anchors=[
   ['Slug',{}],['Rapid',{energy:50,dash:80}],['Seek500',{speed:500,turn:320,energy:60}],
   ['Seek900',{turn:320,energy:60}],['Fuse',{burst:75,energy:60}],['Mirror',{field:80}],
@@ -196,13 +250,47 @@ const anchors=[
 const rail={kit:{...kits[0],name:'Rail',count:1,speed:26,power:50,cooldown:12,range:80},name:'Rail'}
 if(!validKit(rail.kit))throw Error('Invalid kit')
 const panel=[ordinary[0],rail,...anchors]
-const rng=random(seed^0x1534cd),seen=new Set(anchors.map(x=>x.source))
+const pull={turn:320,force:-200}
+const effects=[
+  ['Frost',{energy:50,slow:60,time:1500}],['Venom',{poison:8}],
+  ['Leech',{energy:46,drain:40}],['Shards',{split:3}]
+]
+const hits=[
+  ...effects,...effects.map(([n,g])=>['Pull'+n,{...pull,...g}]),
+  ['PullSix',{...pull,poison:6}],['PullTen',{...pull,poison:10}],
+  ['PullShort',{...pull,reach:150,poison:6}],['SeekSix',{turn:320,poison:6}],
+  ['SiphonLight',{...pull,energy:60,drain:10}],['SiphonHeavy',{...pull,energy:60,drain:40}],
+  ['Freeze',{...pull,energy:34,slow:60,time:2000}],
+  ['Siphon',{...pull,energy:60,drain:24}],
+  ['SeekVenom',{turn:320,poison:8}],['SeekDose',{turn:320,energy:50,poison:14}],
+  ['PullDose',{...pull,energy:50,poison:14}],['PullLight',{...pull,poison:4}],
+  ['TwinVenom',{...pull,angle:3,poison:10}],['TwinFrost',{...pull,angle:6,slow:60}],
+  ['TwinLeech',{...pull,angle:3,drain:24}],['Mix',{...pull,energy:50,slow:50,time:800,drain:10,poison:8}]
+].map(([n,g])=>build(n,{...base,...g}))
+const hasHit=load=>load.program?.ops.some(o=>o.event==='hit')
+const controls=[50,60,75].map(energy=>build('Pull'+energy,{...base,...pull,energy}))
+// Keep later challengers outside the breeding pool to preserve the mutation stream.
+const rechecks=[...controls,...hits,
+  // M147 and M110 from 62819 13 54, and nearby poison breakpoints.
+  build('RushFuse',{...base,energy:60,turn:320,force:-150,burst:75,dash:80}),
+  build('SplitFuse',{...base,energy:60,turn:320,burst:75,dash:80,split:12}),
+  build('Guard',{...base,...pull,energy:60,field:40,mode:'absorb',dash:80}),
+  build('Mirror60',{...base,...pull,energy:60,field:80,dash:80}),
+  ...[80,150].map(reach=>build('Bare'+reach,{...base,...pull,reach})),
+  ...[5,8,9,10,12].map(poison=>build('Short'+poison,{...base,...pull,reach:150,poison})),
+  ...[3,4,5,6,8,10].map(poison=>build('Close'+poison,{...base,...pull,reach:80,poison}))]
+const initial=[...anchors,...controls,...hits]
+const rng=random(seed^0x1534cd),seen=new Set(initial.map(x=>x.source))
 function mutants(parents,n){
   const result=[]
   while(result.length<n){
     const g={...pick(rng,parents).genes},fresh=rng()<.25
     for(const [key,values] of Object.entries(choices))if(fresh||rng()<.22)g[key]=pick(rng,values)
-    const m=build('M'+(seen.size-anchors.length+1),g)
+    const m=build('M'+(seen.size-initial.length+1),g)
+    // Need at least one point left for direct damage. Actual flight costs
+    // can still make a particular landing fall back to an ordinary hit.
+    const slow=g.slow?slowCost({percent:g.slow,time:g.time}):0
+    if(slow+g.poison+g.drain+g.split>=m.genes.energy)continue
     if(seen.has(m.source))continue
     seen.add(m.source)
     result.push(m)
@@ -236,19 +324,24 @@ export function challenge(source,opponent,first,count){
   return {rates,duels:2*blocks.length*group.length,score:mean(blocks),ci:interval(blocks,test.length)}
 }
 
-async function rank(roster,held){
+async function rank(roster,held,opponents=panel,prior){
   const cases=held?valCases:trainCases,n=cases.length,jobs=[]
-  const scores=roster.map(()=>panel.map(()=>Array(n).fill(.5)))
+  const scores=roster.map(()=>opponents.map(()=>Array(n).fill(.5)))
+  const metrics=roster.map(counters)
   // A panel duel contributes to both rows. Keep mirror matches for a common denominator.
-  for(const [i,a] of roster.entries())for(const [j,b] of panel.entries()){
-    if(panel.indexOf(a)>j)continue
-    for(let k=0;k<n;k+=4)jobs.push({i,j,k,a,b,held})
+  for(const [i,a] of roster.entries())for(const [j,b] of opponents.entries()){
+    if(opponents.indexOf(a)>j&&roster.includes(b))continue
+    for(let k=0;k<n;k+=4)jobs.push({i,j,k,a,b,held,watch:held&&!prior&&hasHit(a)})
   }
   await Promise.all(workers.map(async worker=>{
     while(jobs.length){
       const job=jobs.pop(),{i,j,k,a,b}=job
       worker.postMessage(job)
-      const [{values,tied,limit,issue}]=await once(worker,'message')
+      const [{values,tied,limit,issue,metrics:part}]=await once(worker,'message')
+      if(part)for(const [key,value] of Object.entries(part)){
+        const m=metrics[i]
+        m[key]=['slow','zero','low','belowDash'].includes(key)?Math.max(m[key],value):m[key]+value
+      }
       if(issue&&!audit)console.log('ID mismatch',JSON.stringify(issue))
       audit??=issue
       if(!k)checks++
@@ -257,62 +350,91 @@ async function rank(roster,held){
       duels+=2*values.length
       values.forEach((v,l)=>{
         scores[i][j][k+l]=v
-        if(panel.includes(a))scores[roster.indexOf(b)][panel.indexOf(a)][k+l]=1-v
+        if(opponents.includes(a)&&roster.includes(b))scores[roster.indexOf(b)][opponents.indexOf(a)][k+l]=1-v
       })
     }
   }))
   return roster.map((load,i)=>{
-    const row=scores[i],rates=row.map(mean)
+    const row=[...(prior?.find(r=>r.load===load).row??[]),...scores[i]],rates=row.map(mean)
     // Cluster by scenario, keeping the swap and every opponent together.
     const blocks=list(n,k=>mean(row.map(r=>r[k])))
     const score=mean(blocks),ci=interval(blocks,held&&repeats>1?test.length:1)
-    return {load,score,ci,rates}
+    return {load,score,ci,rates,row,metrics:metrics[i]}
   }).sort((a,b)=>b.score-a.score)
 }
 
-async function main(){
-  const time=()=>Math.round(performance.now()/1000)+'s'
-  console.log({seed,repeats,batch,workers:workers.length,training:trainCases.length,validation:valCases.length})
-  const pool=[...new Set([...panel,...ordinary,...stock])]
-  let parents=anchors,results=[]
+const time=()=>Math.round(performance.now()/1000)+'s'
+const features=['angle','bounces','force','field','slow','poison','drain','split']
+async function search(){
+  const pool=[...new Set([...panel,...ordinary,...stock,...controls,...hits])]
+  let parents=initial,results=[]
   for(let gen=0;gen<3;gen++){
     const next=mutants(parents,batch)
     results.push(...await rank(gen?next:[...pool,...next],false))
     results.sort((a,b)=>b.score-a.score)
-    parents=results.filter(r=>r.load.genes).slice(0,10).map(r=>r.load)
+    parents=[true,false].flatMap(hit=>results.filter(r=>r.load.genes&&hasHit(r.load)===hit).slice(0,6).map(r=>r.load))
     console.log(time(),duels,parents.map(p=>p.name).join(' '))
   }
-  const features=['angle','bounces','force','field']
   const mutantsOnly=results.filter(r=>!pool.includes(r.load))
   console.log('Mutants by feature',features.map(k=>[k,mutantsOnly.filter(r=>r.load.genes[k]).length]),
-    'all four',mutantsOnly.filter(r=>features.every(k=>r.load.genes[k])).length)
-  const top=mutantsOnly.slice(0,10)
+    'with hit',mutantsOnly.filter(r=>hasHit(r.load)).length)
+  const top=[true,false].flatMap(hit=>mutantsOnly.filter(r=>hasHit(r.load)===hit).slice(0,6))
   const leaders=features.flatMap(key=>
     results.filter(r=>r.load.genes?.[key]).slice(0,2))
-  const finalists=[...new Set([...pool,...[...top,...leaders].map(r=>r.load)])]
-  console.log('Search',duels,{draws,timeouts})
+  // Keep the full original panel, all kits, explicit controls and hit probes.
+  // Shortlist the other editor examples on training cases only.
+  const samplesBest=results.filter(r=>stock.includes(r.load)&&!hasHit(r.load)).slice(0,2)
+  const landmarks=rechecks.filter(l=>['Close4','Close6','Short8','RushFuse','Guard','Mirror60'].includes(l.name))
+    .map(l=>mutantsOnly.find(r=>r.load.source===l.source)?.load??l)
+  const finalists=[...new Set([...panel,...ordinary,...controls,...hits,...landmarks,...stock.filter(hasHit),
+    ...[...samplesBest,...top,...leaders].map(r=>r.load)])]
+  console.log('Search',duels,{entrants:results.length,draws,timeouts})
+  return finalists
+}
+
+async function main(){
+  console.log({seed,repeats,batch:fixed??batch,workers:workers.length,training:fixed?0:trainCases.length,validation:valCases.length})
+  const selected=fixed?.map(name=>rechecks.find(l=>l.name===name))
+  if(selected&&(!selected.length||selected.includes(undefined)||new Set(selected).size!==selected.length))
+    throw Error('Use distinct extra opponents from '+rechecks.map(l=>l.name).join(' '))
+  const finalists=selected?[...selected,rail]:await search()
   const searched=duels
   draws=timeouts=0
   const validation=await rank(finalists,true)
-  console.log(time(),duels,'duels',results.length,'entrants',finalists.length,'validated',
+  console.log(time(),duels,'duels',finalists.length,'validated',
     {heldOut:duels-searched,perEntry:2*panel.length*valCases.length,draws,timeouts})
-  console.log(checks,'extra ID checks, mismatch:',!!audit)
+  const newBest=validation.filter(r=>hasHit(r.load)).slice(0,5).map(r=>r.load)
+  const compare=selected?finalists:[...new Set([...newBest,...validation.filter(r=>!hasHit(r.load)).slice(0,5).map(r=>r.load),
+    validation.find(r=>r.load.kit).load])]
+  const extra=selected??[...newBest,...compare.filter(l=>!hasHit(l)&&!panel.includes(l)).slice(0,2)]
+  const extended=await rank(compare,true,extra,validation)
+  console.log(time(),duels,checks,'extra ID checks, mismatch:',!!audit)
   console.log('Score %, 95% lower/upper, opponent scores:',panel.map(p=>p.name).join(' '))
   const pct=x=>(100*x).toFixed(1)
   for(const {load,score,ci,rates} of validation)
     console.log(load.name,pct(score),pct(score-ci),pct(score+ci),rates.map(pct).join(' '),
       load.genes?features.filter(k=>load.genes[k]).join('+'):'')
-  for(const {load} of validation.filter(r=>r.load.program).slice(0,8))
+  console.log('Extended panel: original plus',extra.map(l=>l.name).join(' '),'(extra columns only)')
+  for(const {load,score,ci,rates} of extended)
+    console.log(load.name,pct(score),pct(score-ci),pct(score+ci),rates.slice(panel.length).map(pct).join(' '))
+  for(const {load,metrics} of validation.filter(r=>hasHit(r.load)))
+    console.log('Effects',load.name,JSON.stringify(metrics))
+  console.log('Escape: gaps 150/260/380, durations in frames, belowDash means energy <',dashCost)
+  for(const load of new Set([...(selected??hits),...newBest,...anchors.filter(l=>l.name==='Pull')]))
+    for(const dash of [false,true])console.log('Escape',load.name,dash?'dash':'walk',
+      JSON.stringify([150,260,380].map(gap=>escapeTest(load,gap,dash))))
+  for(const load of compare.filter(l=>l.program))
     console.log(load.name+'\n'+load.source)
 }
 if(isMainThread&&import.meta.main){
   for(let i=0;i<Math.min(10,availableParallelism());i++)workers.push(new Worker(new URL(import.meta.url),{argv:process.argv.slice(2)}))
   try{await main()}finally{await Promise.all(workers.map(w=>w.terminate()))}
-}else if(!isMainThread)parentPort.on('message',({a,b,k,held})=>{
+}else if(!isMainThread)parentPort.on('message',({a,b,k,held,watch})=>{
   const cases=held?valCases:trainCases
   draws=timeouts=0
   audit=undefined
+  stats=watch?counters():undefined
   const values=cases.slice(k,k+4).map((s,i)=>match(a,b,s,k+i===0))
-  parentPort.postMessage({values,tied:draws,limit:timeouts,issue:audit})
+  parentPort.postMessage({values,tied:draws,limit:timeouts,issue:audit,metrics:stats})
 })
 

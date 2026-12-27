@@ -109,7 +109,7 @@ test('a slowed hero still walks out of any number of wells',()=>{
   }
 })
 
-test('poison drips at one speed, more of it lasts longer, the kill belongs to its author',()=>{
+test('poison drips at one speed, more of it lasts longer',()=>{
   const w=arena({0:dart('p.poison(30)')},{...row})
   until(w,{0:fire},met)
   const foe=w.heroes[1],hp=foe.hp,ticks=[]
@@ -125,17 +125,30 @@ test('poison drips at one speed, more of it lasts longer, the kill belongs to it
   until(more,{},()=>!more.heroes[0].cool&&more.heroes[0].energy>60)
   until(more,{0:fire},w=>w.effects.some(e=>e.kind==='hit'&&e.amount>=10))
   assert.ok(more.heroes[1].poison[0][1]<=MAX_POISON)
-  // The attacker may already be gone, the last drop still counts for him.
-  const last=arena({0:dart('p.poison(30)')},{...row})
-  until(last,{0:fire},met)
-  last.heroes[1].hp=3
-  last.heroes[0].hp=0;last.heroes[0].dead=90
-  until(last,{},w=>w.heroes[1].dead)
-  assert.equal(last.heroes[1].killer,0)
-  assert.equal(last.heroes[0].kills,1)
-  assert.equal(last.heroes[1].poison,undefined)
-  until(last,{},w=>!w.heroes[1].dead)
-  assert.equal(last.heroes[1].hp,100)
+})
+
+test('poison never takes the last point, for any number of attackers',()=>{
+  const venom=dart('p.poison(30)')
+  const w=arena({0:venom,2:venom},{0:{x:-145,y:40},1:{x:0,y:40},2:{x:145,y:40}})
+  until(w,{0:fire,2:{...fire,aim:Math.PI}},w=>w.heroes[1].poison?.length===2)
+  const foe=w.heroes[1]
+  // The attacker may already be gone, his poison stays.
+  foe.hp=14;w.heroes[0].hp=0;w.heroes[0].dead=300
+  until(w,{},()=>{
+    assert.ok(foe.hp>=1&&!foe.dead)
+    return !foe.poison
+  })
+  assert.equal(foe.hp,2)
+  // One attacker leaves exactly one point, and then any hit counts as usual.
+  foe.poison=[[2,20]]
+  until(w,{},()=>!foe.poison)
+  assert.equal(foe.hp,1)
+  foe.poison=[[2,60]]
+  until(w,{2:{...fire,aim:Math.PI}},()=>foe.dead)
+  assert.equal(foe.killer,2)
+  assert.equal(foe.poison,undefined)
+  until(w,{},()=>!foe.dead)
+  assert.equal(foe.hp,100)
 })
 
 test('drained energy only moves, a mutual drain and a crowd share it for any hero numbers',()=>{
