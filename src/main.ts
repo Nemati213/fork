@@ -32,7 +32,7 @@ let programName='',battleSource='',cancelHeld=false
 const recap=new Recap(),journal=new Journal(),replay=new Replay()
 let replaying=false
 // The program that has just won. Its code can be opened for a few seconds after the return too.
-let offer={name:'',until:0}
+let offer:{name:string,until:number,program?:Program}={name:'',until:0}
 const note=(what:string)=>journal.note(what,performance.now()/1000)
 // The kit at the moment the workshop opened, to tell a look from a change.
 let untouched=''
@@ -242,7 +242,7 @@ function fight(program:Program,name:string){
   note('Программа «'+name+'» в бою')
   programName=name
   if(online){
-    online.equip({program,title:name})
+    online.equip({program,title:name,open:saved('fork:open')!=='no'})
     switchTo(false)
     location.hash=''
     return
@@ -281,6 +281,7 @@ el('netMode').onclick=async()=>{
   // The built page comes from the host itself, whatever its port is.
   input('netHost').value=saved('fork:host')||(import.meta.env.DEV?location.hostname+':8790':location.host)
   input('netName').value=saved('fork:name')
+  input('netOpen').checked=saved('fork:open')!=='no'
   text('netHint','')
   const {program,title}=await openLaboratory()
   const list=el<HTMLSelectElement>('netLoadout')
@@ -290,9 +291,9 @@ el('netMode').onclick=async()=>{
     e.preventDefault()
     const host=hostAddress(input('netHost').value),name=input('netName').value.trim()
     if(!host){text('netHint','Проверьте адрес. Пример: 192.168.0.5:8790');return}
-    try{localStorage.setItem('fork:host',host);localStorage.setItem('fork:name',name)}catch{ /* private mode */ }
+    try{localStorage.setItem('fork:host',host);localStorage.setItem('fork:name',name);localStorage.setItem('fork:open',input('netOpen').checked?'yes':'no')}catch{ /* private mode */ }
     if(list.value==='program')programName=title
-    joinNet(host,name,list.value==='program'?{program,title}:{kit:current})
+    joinNet(host,name,list.value==='program'?{program,title,open:input('netOpen').checked}:{kit:current})
   }
   el<HTMLDialogElement>('netDialog').showModal()
 }
@@ -418,8 +419,10 @@ function hud(now:number){
   el('dash').classList.toggle('empty',me.energy<skill)
   el('hint').hidden=started||world.range
   text('hintTab',code?'Изменить код':'Мастерская')
-  const rival=me.dead&&world.rivals?.[me.killer]
-  if(rival)offer={name:rival,until:now+5000}
+  // Over the network only an author who agreed to show his program sends it along.
+  const author=online?.remote?.players.find(p=>online!.remote!.swap(p.id)===me.killer)
+  const rival=me.dead&&(online?author?.program&&author.title:world.rivals?.[me.killer])
+  if(rival)offer={name:rival,until:now+5000,program:author?.program}
   const message=me.dead?names[me.killer]+' уничтожил вас'+(rival?' · «'+rival+'»':'')+
     ' · Возрождение через '+Math.ceil(me.dead/HZ)+' с'+(code?' · Tab — изменить код':'')+
     (recap.text?'\n'+recap.text:''):now<expires?notice:''
@@ -453,7 +456,8 @@ el('openRival').onclick=()=>{
   offer.until=0
   location.hash='lab'
   void route()
-  lab.openSample(offer.name,battleSource)
+  if(offer.program)lab.openProgram(offer.name,offer.program)
+  else lab.openSample(offer.name,battleSource)
 }
 // The same weapon as a program, a first step from sliders to code.
 el('asCode').onclick=async()=>{

@@ -8,7 +8,7 @@ import {HighlightStyle,syntaxHighlighting,bracketMatching} from '@codemirror/lan
 import {autocompletion,closeBrackets,completionStatus,type CompletionContext} from '@codemirror/autocomplete'
 import {tags} from '@lezer/highlight'
 import {HZ,type Kit} from './abilities.ts'
-import {dashPreview} from './lab.ts'
+import {dashPreview,readProgram} from './lab.ts'
 import {createLab,step} from './world.ts'
 import {draw,record,aim,labCursor,mouse,resetCamera} from './view.ts'
 import {hear,unlock} from './audio.ts'
@@ -16,6 +16,7 @@ import {keep,loadShelf,storeShelf} from './programs.ts'
 import {blockEditor} from './lab-blocks-ui.ts'
 import {brief} from './lab-brief.ts'
 import {kitCode} from './kit-code.ts'
+import {written} from './lab-blocks.ts'
 import type {Program} from './lab.ts'
 import {Attempt,better,merge,readMarks,trials,TRIALS_KEY,type Mark,type Trial} from './trials.ts'
 
@@ -624,6 +625,11 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     openSample(name:string,source:string){
       const sample=samples.find(([label])=>label===name)
       if(sample)bring(name,sample[1],source)
+    },
+    // The host only passes this program on, so check it like any other data from outside.
+    openProgram(name:string,data:unknown){
+      const program=readProgram(data),text=typeof program==='string'?'':written(program)
+      if(text)bring(name,text,working)
     },
     openKit(kit:Kit){bring(kit.name,kitCode(kit),working)},
     get program(){return program},get title(){return title()},keydown,pointer,release,keyup:(key:string)=>keys.delete(key),

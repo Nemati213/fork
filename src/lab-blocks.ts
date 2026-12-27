@@ -73,6 +73,26 @@ export function print(ops:Op[]){
   return parts.join('\n\n')
 }
 
+// The text of a program that came as data, for example from another player. Its names were
+// never checked as code, so they are replaced if the text would not compile to the same.
+// Returns an empty text for data that cannot be written at all.
+export function written({ops}:Program){
+  const text=print(ops)
+  try{if(sameOps(compile(text).ops,ops))return text}
+  catch(e){if(!(e instanceof LabError))throw e}
+  const names=new Map<string,string>()
+  const safe=print(ops.map(op=>{
+    if(op.op==='dash')return op
+    if(!names.has(op.handle))names.set(op.handle,'shot'+(names.size+1))
+    return {...op,handle:local(op.event)?'p':names.get(op.handle)!}
+  }))
+  try{compile(safe);return safe}
+  catch(e){
+    if(!(e instanceof LabError))throw e
+    return ''
+  }
+}
+
 type Tree=Node & Record<string,any>
 type Command={expr:Tree,path:Tree[],fn:Tree}
 const whole=(n:Tree):number=>n.type==='UnaryExpression'?-n.argument.value:n.value
