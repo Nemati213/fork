@@ -33,7 +33,7 @@ export type Packet={
 }
 export type Wave={delay:number,packets:Packet[],anchor?:Point}
 export type Snapshot={
-  p:Point,energy:number,cool:number,dashCool:number,active:number,pending:number,held:boolean
+  p:Point,energy:number,cool:number,dashCool:number,active:number,pending:number,held:boolean,pace?:number
 }
 export const price=(d:number)=>Math.ceil(d*d/800)
 export const dashDirections=['move','aim','back','left','right'] as const
@@ -160,7 +160,7 @@ export function plan(s:Snapshot,k:Kit,i:Input){
     }
   }
   if(moving&&!dashed){
-    const length=4.7*Math.min(1,Math.hypot(i.x,i.y))
+    const length=4.7*(s.pace??1)*Math.min(1,Math.hypot(i.x,i.y))
     p=travel(s.p,dir,length)
     if(distance(s.p,p)<length-.02&&i.x&&i.y){
       const target=along(s.p,dir,length)

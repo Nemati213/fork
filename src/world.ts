@@ -3,7 +3,7 @@ import {type Kit, type Input, type Wave, HZ, BLAST, slots, idle, kits, plan, val
 import {camps, DEFAULT_HEROES, supplies, crystals, collector, spawnNear, updateSupplies, type Supply,
   CRATE_RADIUS, REFILL, KILL_VALUE, CRATE_VALUE} from './arena.ts'
 import {spawn, pathOf, finishStep, BULLET, type Shot} from './flight.ts'
-import {labStarts,look,runLab,shove,type LabState,type Program} from './lab.ts'
+import {DOSE,DRIP,labStarts,land,look,MAX_POISON,pace,runLab,shove,stronger,type LabState,type Landing,type Program,type Slow} from './lab.ts'
 import {resolveFields} from './lab-fields.ts'
 export {BULLET, SHOT_SPEED, SHOT_LIFE, type Shot} from './flight.ts'
 export { bots } from './bots.ts'
@@ -16,7 +16,9 @@ export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'shot'|'pickup'|'w
 export type Hero={
   id:number,p:Point,prev:Point,aim:number,kit:Kit,hp:number,energy:number,
   cool:number,dashCool:number,held:boolean,score:number,kills:number,
-  dead:number,killer:number,shield:number,flash:number,error:string,hurt:number,zoneTicks:number
+  dead:number,killer:number,shield:number,flash:number,error:string,hurt:number,zoneTicks:number,
+  // Left by hits of Lab programs: the share of speed lost and poison per attacker.
+  slow?:Slow,poison?:[owner:number,left:number][]
 }
 export type World={
   tick:number,mode:Mode,range:boolean,zone:Point,heroes:Hero[],shots:Shot[],queue:Event[],crates:Supply[],
@@ -73,6 +75,11 @@ function respawn(w:World,h:Hero){
   h.prev=h.p=p
   h.cool=h.dashCool=h.flash=h.hurt=0
   h.shield=w.range?0:90
+  heal(h)
+}
+function heal(h:Hero){
+  delete h.slow
+  delete h.poison
 }
 
 function launch(w:World,h:Hero,wave:Wave){
@@ -99,6 +106,22 @@ function impacts(w:World,oldCount:number){
     else impactsOnCrates.set(v,hits)
     hits.set(owner,(hits.get(owner)??0)+power)
   }
+  const landings:{h:Hero,owner:number,hit:Landing}[]=[],held=new Map<number,number>()
+  // A program may turn a part of the damage into something else.
+  function program(s:Shot,h:Hero,p:Point,aim:number){
+    const lab=s.born===undefined?undefined:w.codes?.[s.owner],{owner}=s
+    if(!lab||w.heroes[owner]?.dead)return
+    const used=held.get(owner)??w.shots.reduce((n,b)=>n+(b.owner===owner?slots(b):0),0)+
+      w.queue.reduce((n,e)=>n+(e.owner===owner?e.packets.reduce((m,b)=>m+slots(b),0):0),0)
+    const hit=land(w,lab,s,h.id,p,aim,used)
+    if(!hit)return
+    held.set(owner,used-1+hit.shards.length)
+    s.power=hit.power
+    s.blast=hit.blast
+    if(hit.shards.length)w.effects.push({kind:'split',id:owner,p})
+    landings.push({h,owner,hit})
+    return hit.shards
+  }
   function impact(s:Shot,p:Point,direct?:Target){
     if(!s.blast){if(direct)hurt(direct,s.owner,s.power);return}
     w.effects.push({kind:'blast',id:s.owner,p})
@@ -114,6 +137,13 @@ function impacts(w:World,oldCount:number){
     const n=targets.length
     targets.forEach((v,j)=>hurt(v,s.owner,Math.floor(s.power/n)+Number(j<s.power%n)))
   }
+  if(w.tick%DRIP===0)for(const h of w.heroes){
+    if(!h.poison||h.dead)continue
+    // A player's own client knows no attackers and waits for the server.
+    for(const [owner,left] of h.poison)if(w.heroes[owner])hurt(h,owner,Math.min(left,DOSE))
+    h.poison=h.poison.map(([owner,left]):[number,number]=>[owner,left-DOSE]).filter(([,left])=>left>0)
+    if(!h.poison.length)delete h.poison
+  }
   flight: for(const [i,s] of w.shots.entries()){
     if(reflected&&!s.power)continue
     const radius=s.radius??BULLET
@@ -125,7 +155,7 @@ function impacts(w:World,oldCount:number){
       const reach=radius+R,left=Math.min(a.x,b.x)-reach,right=Math.max(a.x,b.x)+reach
       const top=Math.min(a.y,b.y)-reach,bottom=Math.max(a.y,b.y)+reach
       for(const h of w.heroes){
-        if(h.id===s.owner||h.dead||h.shield)continue
+        if(h.id===s.owner||h.id===s.skip||h.dead||h.shield)continue
         const {p,prev}=h
         if(p.x<left&&prev.x<left||p.x>right&&prev.x>right||
           p.y<top&&prev.y<top||p.y>bottom&&prev.y>bottom)continue
@@ -139,7 +169,10 @@ function impacts(w:World,oldCount:number){
         if(t<time){time=t;victim=crate}
       }
       if(victim){
-        impact(s,{x:a.x+(b.x-a.x)*time,y:a.y+(b.y-a.y)*time},victim)
+        const p={x:a.x+(b.x-a.x)*time,y:a.y+(b.y-a.y)*time}
+        const shards='id' in victim&&program(s,victim,p,a.x===b.x&&a.y===b.y?s.aim:angle(a,b))
+        impact(s,p,victim)
+        if(shards)keep.push(...shards)
         continue flight
       }
       if(part.wall)w.effects.push({kind:'wall',id:s.owner,p:b})
@@ -161,6 +194,7 @@ function impacts(w:World,oldCount:number){
       box.wait=REFILL;box.loot=true
     }
   }
+  settle(w,landings)
   for(const [h,hits] of damage){
     const amount=[...hits.values()].reduce((a,b)=>a+b,0)
     h.hp=Math.max(0,h.hp-amount)
@@ -170,6 +204,7 @@ function impacts(w:World,oldCount:number){
     if(!h.hp){
       h.dead=w.range?32:108
       h.killer=credit(hits)
+      heal(h)
       const killer=w.heroes[h.killer]
       killer.kills++
       if(w.mode==='free')killer.score+=KILL_VALUE
@@ -177,6 +212,32 @@ function impacts(w:World,oldCount:number){
       w.effects.push({kind:'burst',id:h.id,p:h.p,source:killer.id})
     }
   }
+}
+
+// All hits of a step count together, so neither their order nor hero numbers matter.
+function settle(w:World,landings:{h:Hero,owner:number,hit:Landing}[]){
+  for(const h of w.heroes)if(h.slow){
+    const [percent,steps]=h.slow
+    if(steps>1)h.slow=[percent,steps-1]
+    else delete h.slow
+  }
+  const wanted=new Map<Hero,number>(),change=new Map<Hero,number>()
+  for(const {h,owner,hit} of landings){
+    if(hit.slow)h.slow=stronger(h.slow,hit.slow)
+    if(hit.poison){
+      const rest=(h.poison??[]).filter(([id])=>id!==owner),had=h.poison?.find(([id])=>id===owner)?.[1]??0
+      h.poison=[...rest,[owner,Math.min(MAX_POISON,had+hit.poison)] as [number,number]].sort(([a],[b])=>a-b)
+    }
+    if(hit.drain)wanted.set(h,(wanted.get(h)??0)+hit.drain)
+  }
+  // Attackers share what the target has. Two heroes may drain each other at once.
+  for(const {h,owner,hit} of landings){
+    if(!hit.drain)continue
+    const got=Math.floor(hit.drain*Math.min(1,h.energy/wanted.get(h)!)*100)/100,me=w.heroes[owner]
+    change.set(h,(change.get(h)??0)-got)
+    change.set(me,(change.get(me)??0)+got)
+  }
+  for(const [h,n] of change)h.energy=Math.max(0,Math.min(100,Math.round((h.energy+n)*100)/100))
 }
 
 export function step(w:World,inputs:Record<number,Input>){
@@ -224,7 +285,7 @@ export function step(w:World,inputs:Record<number,Input>){
     const active=w.shots.reduce((n,b)=>n+(b.owner===h.id?slots(b):0),0)+
       reserved.reduce((n,e)=>n+e.packets.reduce((m,b)=>m+slots(b),0),0)
     plans.set(h,plan({p:h.p,energy:h.energy,cool:h.cool,dashCool:h.dashCool,held:h.held,
-      active,pending:w.queue.filter(e=>e.owner===h.id).length},h.kit,i))
+      active,pending:w.queue.filter(e=>e.owner===h.id).length,pace:pace(h)},h.kit,i))
     if(validInput(i)){h.held=i.dash;h.aim=i.aim}
   }
   for(const [h,out] of plans){

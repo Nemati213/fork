@@ -3,7 +3,7 @@ import {angle,clamp,distance,obstruction,travel,type Point} from './map.ts'
 import {spawn,type Shot} from './flight.ts'
 import type {World,Hero,Effect} from './world.ts'
 
-export type Trigger='press'|'hold'|'release'|'tick'
+export type Trigger='press'|'hold'|'release'|'tick'|'hit'
 export type LabKey='LMB'|'Space'
 export type Guard={after?:number,near?:number}
 type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard & (
@@ -13,10 +13,12 @@ type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard &
   {op:'field',size:number,mode:'absorb'|'reflect'} |
   {op:'shoot',power:number,interval:number} |
   {op:'push',reach:number,force:number} |
+  {op:'slow',percent:number,time:number} |
+  {op:'poison'|'drain',amount:number} |
   {op:'stop'|'burst'} |
   {op:'split',count:number,spread:number}
 )
-export const VERSION=7
+export const VERSION=8
 export type Program={version:typeof VERSION,ops:Instruction[]}
 export type LabState={
   program:Program,down:boolean,spaceDown:boolean,spent:number,notice:string,error:string,armed:boolean,blocked:number
@@ -25,6 +27,7 @@ export const labStarts=[{x:-145,y:40},{x:205,y:40},{x:50,y:212},{x:23,y:-110}]
 export const MAX_OPS=16
 export const limits={speed:[80,900],energy:[1,100],rate:[0,720],angle:[-180,180],bounces:[0,5],reach:[16,220],force:[-200,200],count:[2,MAX_SHOTS],spread:[0,360],
   range:[40,240],
+  percent:[10,60],time:[200,2000],amount:[1,40],
   after:[0,Math.floor((4*HZ-1)*1000/HZ)],radius:[1,320],size:[16,110],power:[1,40],interval:[150,4000]} as const
 const rad=Math.PI/180
 // Inertia. A round at speed v turns at most GRIP/v degrees per second, so a fast
@@ -43,6 +46,19 @@ export const turnRate=(rate:number,speed:number)=>speed*HZ*rate>GRIP?GRIP/(speed
 export const MAX_FIELDS=8
 export const BOUNCE_COST=3,PUSH_UNITS=20,PUSH_LIMIT=3.5
 
+// A hit pays for its effects with its own damage. A slow costs 1 energy for every
+// 5000 percent-milliseconds, 8 for 40% during a second. Every 2 energy of poison
+// become 3 damage, but slowly: each attacker drips DOSE every DRIP steps, so more
+// poison lasts longer and never hurts faster.
+export const SLOW_UNITS=5000,DRIP=15,DOSE=5,MAX_POISON=60
+export const slowCost=(op:{percent:number,time:number})=>Math.ceil(op.percent*op.time/SLOW_UNITS)
+export const venom=(amount:number)=>Math.floor(amount*3/2)
+// The strongest slow wins, of equal ones the longest. Pushes weaken by the same
+// share, so a slowed hero can still walk out of any number of wells.
+export type Slow=[percent:number,steps:number]
+export const stronger=(a:Slow|undefined,b:Slow)=>a&&(a[0]>b[0]||a[0]===b[0]&&a[1]>=b[1])?a:b
+export const pace=(h:{slow?:Slow})=>h.slow?(100-h.slow[0])/100:1
+
 export const launchCost=(op:{energy:number,bounces?:number})=>op.energy+(op.bounces??0)*BOUNCE_COST
 
 export function checkOp(op:Instruction){
@@ -50,11 +66,15 @@ export function checkOp(op:Instruction){
     const [min,max]=limits[key]
     return Number.isInteger(value)&&value>=min&&value<=max?'':key+' — целое число от '+min+' до '+max
   }
-  if(!['press','hold','release','tick'].includes(op.event)||typeof op.handle!=='string'||!op.handle||op.handle.length>32)
+  if(!['press','hold','release','tick','hit'].includes(op.event)||typeof op.handle!=='string'||!op.handle||op.handle.length>32)
     return 'Неизвестное событие или имя снаряда'
-  if((op.event!=='tick'||op.key!==undefined)&&op.key!=='LMB'&&op.key!=='Space')return 'Нужна клавиша LMB или Space'
-  if(op.event==='tick'&&op.op==='create')return 'Создавать снаряды можно только по вводу'
-  if(op.event!=='tick'&&(op.after!==undefined||op.near!==undefined))return 'Условия доступны в on.tick'
+  const own=op.event==='tick'||op.event==='hit'
+  if((!own||op.key!==undefined)&&op.key!=='LMB'&&op.key!=='Space')return 'Нужна клавиша LMB или Space'
+  if(own&&op.op==='create')return 'Создавать снаряды можно только по вводу'
+  if(op.event==='hit'&&!['slow','poison','drain','split','burst'].includes(op.op))return 'В on.hit доступны slow, poison, drain, split и burst'
+  if(op.event!=='hit'&&['slow','poison','drain'].includes(op.op))return op.op+' доступен только в on.hit'
+  if(!own&&(op.after!==undefined||op.near!==undefined))return 'Условия доступны в on.tick и on.hit'
+  if(op.event==='hit'&&op.near!==undefined)return 'В on.hit цель уже рядом, доступно только условие age'
   const guardIssue=(op.after!==undefined&&check('after',op.after))||(op.near!==undefined&&check('radius',op.near))
   if(guardIssue)return guardIssue
   switch(op.op){
@@ -67,6 +87,8 @@ export function checkOp(op:Instruction){
     case 'field':return check('size',op.size)||(['absorb','reflect'].includes(op.mode)?'':'Выберите absorb или reflect')
     case 'shoot':return check('power',op.power)||check('interval',op.interval)
     case 'push':return check('reach',op.reach)||check('force',op.force)
+    case 'slow':return check('percent',op.percent)||check('time',op.time)
+    case 'poison':case 'drain':return check('amount',op.amount)
     case 'stop':case 'burst':return ''
     case 'split':return check('count',op.count)||check('spread',op.spread)
     default:return 'Неизвестная операция'
@@ -74,7 +96,8 @@ export function checkOp(op:Instruction){
 }
 
 const fields:Record<string,string[]>={dash:['direction','range'],create:['speed','energy','angle','bounces'],turn:['rate','nearest','incoming','home'],
-  field:['size','mode'],shoot:['power','interval'],push:['reach','force'],stop:[],burst:[],split:['count','spread']}
+  field:['size','mode'],shoot:['power','interval'],push:['reach','force'],
+  slow:['percent','time'],poison:['amount'],drain:['amount'],stop:[],burst:[],split:['count','spread']}
 
 // Accept a program built outside the editor. Known fields are copied one by one,
 // so nothing else from the data reaches the simulation. Returns a reason on failure.
@@ -95,15 +118,15 @@ export function readProgram(value:unknown):Program|string{
     ops.push(known)
   }
   if(!ops.some(op=>op.op==='create'||op.op==='dash'))return 'Добавьте создание снаряда или рывок'
-  for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
+  for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&op.event!=='hit'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
     return 'Строка '+op.line+' · Нет создания снаряда '+op.handle
   return {version:VERSION,ops}
 }
 
 // What all programs see in one step. With live positions a hero would react to the
 // dash of a smaller ID at once and to the dash of a larger one a step later.
-export type Seen={heroes:{id:number,p:Point}[],shots:Shot[],moves:Map<number,Point>}
-export const look=(w:World):Seen=>({heroes:w.heroes.filter(h=>!h.dead&&!h.shield).map(({id,p})=>({id,p})),shots:[...w.shots],moves:new Map()})
+export type Seen={heroes:{id:number,p:Point,pace:number}[],shots:Shot[],moves:Map<number,Point>}
+export const look=(w:World):Seen=>({heroes:w.heroes.filter(h=>!h.dead&&!h.shield).map(h=>({id:h.id,p:h.p,pace:pace(h)})),shots:[...w.shots],moves:new Map()})
 
 // Only visible enemy positions enter the targeting calculation. Heroes are sorted
 // by ID in step(), so equal distances always resolve to the same target.
@@ -137,7 +160,7 @@ export function shove(w:World,{moves}:Seen){
     const m=moves.get(h.id)
     // Hits are checked along prev → p, so nothing may bend the line of a dash.
     if(!m||!m.x&&!m.y||dashed.has(h.id))continue
-    h.p=travel(h.p,Math.atan2(m.y,m.x),Math.min(PUSH_LIMIT,Math.hypot(m.x,m.y)))
+    h.p=travel(h.p,Math.atan2(m.y,m.x),Math.min(PUSH_LIMIT*pace(h),Math.hypot(m.x,m.y)))
   }
 }
 
@@ -191,6 +214,48 @@ export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number,
     }
   }
   return oldCount
+}
+
+const bearing=(i:number,count:number,spread:number)=>(spread===360?i*360/count:spread*(i/(count-1)-.5))*rad
+const shard=(s:Shot,p:Point,aim:number,power:number):Shot=>({owner:s.owner,p,aim,power,
+  life:Math.min(s.life,HZ),radius:5,speed:9,turn:0,bounces:0,split:false,blast:false})
+
+// What a round leaves in its target. power is the damage that remains.
+export type Landing={power:number,blast:boolean,shards:Shot[],slow?:Slow,poison:number,drain:number}
+// A created round has met a hero at p, flying along aim. Like any other event the
+// handler works as a whole: without energy or room the round is an ordinary hit.
+// used is the number of slots the owner holds, this round included.
+export function land(w:World,lab:LabState,s:Shot,victim:number,p:Point,aim:number,used:number):Landing|undefined{
+  const fail=(line:number,reason:string)=>{lab.error='Строка '+line+' · '+reason;return undefined}
+  const out:Landing={power:s.power,blast:false,shards:[],poison:0,drain:0}
+  let active=false
+  for(const op of lab.program.ops){
+    if(op.event!=='hit'||op.key!==undefined&&op.key!==s.originKey)continue
+    const {line}=op,issue=checkOp(op)
+    if(issue)return fail(line,issue)
+    if(op.after!==undefined&&(w.tick-s.born!)*1000<op.after*HZ)continue
+    active=true
+    const cost=op.op==='slow'?slowCost(op):op.op==='poison'||op.op==='drain'?op.amount:op.op==='burst'?4:op.op==='split'?op.count:0
+    if(out.power<=cost)return fail(line,'При попадании нужно минимум '+(cost+1)+' энергии, осталось '+out.power)
+    if(op.op==='split'){
+      const {count,spread}=op
+      if(used-1+count>MAX_SHOTS)return fail(line,'Лимит '+MAX_SHOTS+' снарядов')
+      // The target keeps one share, the others fly on through it.
+      const whole=out.power
+      out.power=divide(whole,count+1,0)
+      for(let i=0;i<count;i++)out.shards.push({...shard(s,p,aim+bearing(i,count,spread),divide(whole,count+1,i+1)),skip:victim})
+      break
+    }
+    out.power-=cost
+    if(op.op==='slow')out.slow=stronger(out.slow,[op.percent,Math.ceil(op.time*HZ/1000)])
+    else if(op.op==='poison')out.poison+=venom(op.amount)
+    else if(op.op==='drain')out.drain+=op.amount
+    else{out.blast=true;break}
+  }
+  if(!active)return
+  lab.notice='Попадание · урон '+out.power+(out.slow?' · замедление '+out.slow[0]+'%':'')+(out.poison?' · яд '+out.poison:'')+
+    (out.drain?' · кража '+out.drain:'')+(out.shards.length?' · осколков '+out.shards.length:'')
+  return out
 }
 
 // Each input event or per-projectile tick is atomic. Existing shots stay before
@@ -282,8 +347,8 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
           const d=distance(s.p,h.p)
           if(h.id===s.owner||d>op.reach||!step||obstruction(s.p,h.p,0)!==Infinity)continue
           // Pull no further than to the center itself.
-          const a=d>.01?angle(s.p,h.p):s.aim
-          const to=op.force<0?travel(h.p,a+Math.PI,Math.min(step,d)):travel(h.p,a,step)
+          const a=d>.01?angle(s.p,h.p):s.aim,far=step*h.pace
+          const to=op.force<0?travel(h.p,a+Math.PI,Math.min(far,d)):travel(h.p,a,far)
           moves.push([h.id,{x:to.x-h.p.x,y:to.y-h.p.y}])
           // A hero held by a wall costs nothing.
           way+=distance(h.p,to)
@@ -338,12 +403,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         if(index<oldCount)oldCount--
         shots.splice(index,1)
         used+=count-1
-        for(let i=0;i<count;i++){
-          const offset=spread===360?i*360/count:spread*(i/(count-1)-.5)
-          const child:Shot={owner:s.owner,p:s.p,aim:s.aim+offset*rad,power:divide(s.power,count,i),
-            life:Math.min(s.life,HZ),radius:5,speed:9,turn:0,bounces:0,split:false,blast:false}
-          shots.push(child)
-        }
+        for(let i=0;i<count;i++)shots.push(shard(s,s.p,s.aim+bearing(i,count,spread),divide(s.power,count,i)))
         effects.push({kind:'split',id:me.id,p:s.p})
         notice='Осколков — '+count+' · суммарный урон '+s.power
         if(instance)break

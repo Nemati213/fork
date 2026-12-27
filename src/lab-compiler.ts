@@ -160,6 +160,51 @@ on.press("LMB", () => {
 on.tick(p => {
   if (p.age >= 200) p.turnToward(input.cursor, 200)
 })`],
+  ['Заморозка',`let ice, spear
+
+on.press("LMB", () => {
+  ice = projectile.create({ speed: 620, energy: 30 })
+})
+
+on.hit("LMB", p => {
+  p.slow(50, 1500)
+})
+
+on.press("Space", () => {
+  spear = projectile.create({ speed: 420, energy: 45 })
+})`],
+  ['Ядовитый шип',`let thorn
+const dose = param(24, 8, 30)
+
+on.press("LMB", () => {
+  thorn = projectile.create({ speed: 460, energy: 34 })
+})
+
+on.tick(p => {
+  p.turnToward(p.nearest(160), 90)
+})
+
+on.hit(p => {
+  p.poison(dose)
+})`],
+  ['Кража энергии',`let leech
+
+on.press("LMB", () => {
+  leech = projectile.create({ speed: 540, energy: 30 })
+})
+
+on.hit(p => {
+  p.drain(18)
+})`],
+  ['Насквозь',`let lance
+
+on.press("LMB", () => {
+  lance = projectile.create({ speed: 500, energy: 48 })
+})
+
+on.hit(p => {
+  p.split(3, 40)
+})`],
   ['Рывок и мина',`let mine, shot
 
 on.press("Space", () => {
@@ -268,9 +313,10 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     params.push({name,value,min,max,line:line(e),from:e.arguments[0].start,to:e.arguments[0].end})
     return values[name]??value
   }
+  const hits=['slow','poison','drain']
   function action(event:Trigger,e:Expression,param?:string):Program['ops'][number]{
     if(e.type==='AssignmentExpression'&&e.operator==='='&&e.left.type==='Identifier'){
-      if(param)return fail(e,'В on.tick нельзя создавать снаряды')
+      if(param)return fail(e,'В on.'+event+' нельзя создавать снаряды')
       const handle=e.left.name
       if(!handles.has(handle))return fail(e,'Сначала объявите let '+handle)
       const {object,method,args}=call(e.right)
@@ -319,10 +365,15 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
       if(mode!=='absorb'&&mode!=='reflect')return fail(args[1],'Режим поля — "absorb" или "reflect"')
       return {event,line:line(e),op:'field',handle,size:number(args[0]),mode}
     }
+    if(method==='slow'&&args.length===2)
+      return {event,line:line(e),op:'slow',handle,percent:number(args[0]),time:number(args[1])}
+    if((method==='poison'||method==='drain')&&args.length===1)
+      return {event,line:line(e),op:method,handle,amount:number(args[0])}
     if((method==='stop'||method==='burst')&&!args.length)return {event,line:line(e),op:method,handle}
     if(method==='split'&&args.length===2)
       return {event,line:line(e),op:'split',handle,count:number(args[0]),spread:number(args[1])}
-    return fail(e,'Доступны turnToward, split, stop, burst, field, shoot и push. Проверьте аргументы.')
+    return fail(e,event==='hit'||hits.includes(method)?'В on.hit доступны slow(проценты, мс), poison(энергия), drain(энергия), split и burst':
+      'Доступны turnToward, split, stop, burst, field, shoot и push. Проверьте аргументы.')
   }
   function emit(e:Expression,event:Trigger,param:string|undefined,guard:Context){
     if(ops.length>=MAX_OPS)return fail(e,'Максимум '+MAX_OPS+' команд')
@@ -335,7 +386,7 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
       if(stmt.type==='EmptyStatement')continue
       if(stmt.type==='ExpressionStatement'){emit(stmt.expression,event,param,guard);continue}
       if(!param||stmt.type!=='IfStatement'||stmt.alternate)
-        return fail(stmt,'Используйте команды API. Условия if без else доступны в on.tick')
+        return fail(stmt,'Используйте команды API. Условия if без else доступны в on.tick и on.hit')
       const {test,consequent}=stmt
       const next={...guard}
       if(test.type==='BinaryExpression'&&test.operator==='>='&&test.left.type!=='PrivateIdentifier'&&
@@ -365,22 +416,22 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     }
     if(node.type!=='ExpressionStatement')return fail(node,'Объявите переменную или обработчик on')
     const {object,method,args}=call(node.expression)
-    if(object!=='on'||!['press','hold','release','tick'].includes(method))
-      return fail(node,'Доступны on.press, on.hold, on.release и on.tick')
-    const tick=method==='tick',fn=args.at(-1)
+    if(object!=='on'||!['press','hold','release','tick','hit'].includes(method))
+      return fail(node,'Доступны on.press, on.hold, on.release, on.tick и on.hit')
+    const own=method==='tick'||method==='hit',fn=args.at(-1)
     if(fn?.type!=='ArrowFunctionExpression'||fn.async)return fail(node,'Ожидается стрелочная функция')
     const context:Context={}
-    if(!tick||args.length!==1){
+    if(!own||args.length!==1){
       const key=args[0].type==='Literal'?args[0].value:null
       if(args.length!==2||(key!=='LMB'&&key!=='Space'))return fail(node,'Укажите клавишу "LMB" или "Space"')
       context.key=key
     }
     let param:string|undefined
-    if(tick){
+    if(own){
       const p=fn.params[0]
       if(fn.params.length!==1||p.type!=='Identifier'||p.name.length>32||
         ['self','input','on','projectile'].includes(p.name)||constants.has(p.name))
-        return fail(node,'Формат обработчика — on.tick(p => { … })')
+        return fail(node,'Формат обработчика — on.'+method+'(p => { … })')
       param=p.name
     }else if(fn.params.length){
       return fail(node,'Формат обработчика — on.'+method+'("LMB", () => { … })')
@@ -389,7 +440,7 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     else emit(fn.body,method as Trigger,param,context)
   }
   if(!ops.some(op=>op.op==='create'||op.op==='dash'))throw new LabError(1,'Добавьте projectile.create или self.dash')
-  for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
+  for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&op.event!=='hit'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
     throw new LabError(op.line,'Нет создания снаряда '+op.handle)
   return {version:VERSION,ops}
 }

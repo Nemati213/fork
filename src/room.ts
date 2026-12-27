@@ -53,6 +53,8 @@ export function unpackShots({data,extra}:PackedShots){
   }
   return shots
 }
+// The slow in percent, plus 100 for a poisoned hero. Most rows need neither.
+const marks=(h:Hero)=>h.slow||h.poison?[(h.slow?.[0]??0)+(h.poison?100:0)]:[]
 export type WireSnapshot=Omit<Snapshot,'shots'>&{
   shots:Partial<Shot>[]|PackedShots,stock?:{crates:[number,number,boolean][],gems:number[]}
 }
@@ -220,7 +222,7 @@ export class Room{
   frame(){
     const w=this.world,tenth=(n:number)=>Math.round(n*10)/10
     const stock=w.crates.map(c=>[c.hp,!!c.wait,c.loot]).concat(w.gems.map(g=>[!!g.wait])).join()
-    const heroes=w.heroes.map(h=>[h.id,tenth(h.p.x),tenth(h.p.y),Math.round(h.aim*1000)/1000,h.hp,h.score,h.kills,h.dead,h.shield,h.flash])
+    const heroes=w.heroes.map(h=>[h.id,tenth(h.p.x),tenth(h.p.y),Math.round(h.aim*1000)/1000,h.hp,h.score,h.kills,h.dead,h.shield,h.flash,...marks(h)])
     const shots=w.shots.map(({owner,p,aim,speed,radius,power,life,bounces,blast,field,born,nextShot,push})=>({
       owner,p:{x:tenth(p.x),y:tenth(p.y)},aim,speed,radius,power,life,bounces,blast,field,born,nextShot,push}))
     return {stock,heroes,shots}

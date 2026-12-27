@@ -24,7 +24,7 @@ function motion(w:World,s:Shot,old:boolean,start=0):Motion{
       if(t!==Infinity)until=Math.min(until,from+(to-from)*t)
     }
     for(const h of w.heroes){
-      if(h.id===s.owner||h.dead||h.shield)continue
+      if(h.id===s.owner||h.id===s.skip||h.dead||h.shield)continue
       meet(old?mix(h.prev,h.p,from):h.p,old?mix(h.prev,h.p,to):h.p,R)
     }
     for(const box of w.crates)if(!box.wait)meet(box,box,CRATE_RADIUS)
@@ -120,7 +120,7 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
       take(bullet.owner,-slots(bullet))
       bullet.owner=emitter.owner
       // A returned object is a plain round. Its author's program stays with the author.
-      for(const key of ['handle','born','originKey','nextShot','sensor','scans','turned','steered','push','pushed','field'] as const)delete bullet[key]
+      for(const key of ['handle','born','originKey','nextShot','sensor','scans','turned','steered','push','pushed','field','skip'] as const)delete bullet[key]
       reflected.set(bullet,t)
       take(bullet.owner,slots(bullet))
       // The old path ends here. Only fields on the way back can catch the round now.
