@@ -157,9 +157,18 @@
         <div id="labDefense">Заблокировано <b id="labBlocked">0</b></div>
       </div>
       <button id="labBot" class="tile" aria-pressed="false">Огонь бота <i></i></button>
+      <button id="labTasks" class="tile" title="Короткие цели для своей программы"><svg viewBox="0 0 24 24"><path d="M5 22V3m0 1q5-3 9 0t6 0v10q-3 2-6 0t-9 0"/></svg>Задачи <b id="labSolved"></b></button>
+      <section id="labGoal" class="tile" aria-label="Задача" hidden>
+        <div class="goalHead"><b id="labTrial"></b><button id="labAll" title="Все задачи" aria-label="Все задачи"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/></svg></button><button id="labLeave" title="Закончить задачу" aria-label="Закончить задачу"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+        <p id="labTask"></p>
+        <div id="labBar" class="labTrack"><i id="labStep"></i></div>
+        <p id="labResult" role="status"></p>
+        <p id="labHint" hidden></p>
+        <div class="goalActions"><button id="labTip">Подсказка</button><button id="labAgain">Ещё раз</button><button id="labNext" class="primary">Дальше</button></div>
+      </section>
       <div id="labMessage" role="status"></div>
       <div class="labGuide tile">
-        <div><kbd>WASD</kbd> Движение</div>
+        <div id="labWalk"><kbd>WASD</kbd> Движение</div>
         <div id="labMouse"><kbd>ЛКМ</kbd> <span id="labGesture">Зажмите и ведите к цели</span></div>
         <div id="labRelease">Отпустите для разделения</div>
         <button id="labSpace" hidden aria-label="Применить навык Space"><kbd>Space</kbd><span id="labAction"></span><b id="labReady"></b></button>
@@ -240,6 +249,12 @@
         </div>
       </div>
     </section>
+    <dialog id="labTrials">
+      <h2>Задачи</h2>
+      <p>Подойдёт любая программа, которая достигает цели. Когда получится, попробуйте обойтись меньшим числом команд или меньшей энергией.</p>
+      <div id="labList"></div>
+      <div class="actions"><button id="labFree">Свободный полигон</button></div>
+    </dialog>
     <dialog id="labDialog">
       <form id="labForm">
         <h2 id="labDialogTitle"></h2>

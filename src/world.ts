@@ -12,7 +12,9 @@ export const ROUND=90*HZ, ZONE=154
 export const REGEN=.95
 export type Mode='free'|'round'|'range'
 type Event=Wave & {owner:number,due:number}
-export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'shot'|'pickup'|'wall'|'open'|'repair'|'chip'|'block',id:number,p:Point,end?:Point,amount?:number,source?:number,aim?:number,parts?:[number,number][]}
+export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'shot'|'pickup'|'wall'|'open'|'repair'|'chip'|'block',id:number,p:Point,end?:Point,amount?:number,
+  // How much of the amount is poison.
+  poison?:number,source?:number,aim?:number,parts?:[number,number][]}
 export type Hero={
   id:number,p:Point,prev:Point,aim:number,kit:Kit,hp:number,energy:number,
   cool:number,dashCool:number,held:boolean,score:number,kills:number,
@@ -25,7 +27,9 @@ export type World={
   effects:Effect[],gems:(Point & {wait:number})[],control:number,
   // A hero listed in codes acts through a Lab program instead of a kit.
   // lab marks the practice range and is the same object as codes[0].
-  codes?:Record<number,LabState>,lab?:LabState
+  codes?:Record<number,LabState>,lab?:LabState,
+  // The range has fixed places. targets and ring only change the picture.
+  starts?:Point[],targets?:number[],ring?:Point&{r:number}
 }
 function hero(id:number,p:Point,kit:Kit,aim:number):Hero{
   return {id,p,prev:p,kit,aim,hp:100,energy:100,cool:0,dashCool:0,held:false,
@@ -40,16 +44,18 @@ export function create(kit=kits[0],mode:Mode='free',size=DEFAULT_HEROES):World{
   return {mode,range,heroes,tick:0,shots:[],queue:[],zone:{x:42,y:-12},effects:[],
     gems:range?[]:crystals(),crates:mode==='free'?supplies():[],control:-1}
 }
-export function createLab(program:Program,armed=false){
+export function createLab(program:Program,armed=false,starts:Point[]=labStarts){
   const w=create(kits[0],'range')
-  w.heroes=labStarts.map((p,id)=>hero(id,{...p},{...kits[0],count:1},id?Math.PI:0))
+  w.starts=starts
+  w.targets=[1,3]
+  w.heroes=starts.map((p,id)=>hero(id,{...p},{...kits[0],count:1},id?Math.PI:0))
   w.heroes[2].kit={...kits[0],count:1,speed:10,power:14,radius:7}
   w.lab=labState(program,armed)
   w.codes={0:w.lab}
   return w
 }
 export function labState(program:Program,armed=false):LabState{
-  return {program,down:false,spaceDown:false,spent:0,notice:'',error:'',armed,blocked:0}
+  return {program,down:false,spaceDown:false,spent:0,used:0,notice:'',error:'',armed,blocked:0}
 }
 // The usual arena and bots. Hero 0 acts through a program instead of a kit and
 // pays the same energy for the same effect.
@@ -60,7 +66,7 @@ export const ranking=(w:World)=>[...w.heroes].sort((a,b)=>b.score-a.score||b.kil
 
 function respawn(w:World,h:Hero){
   let p=w.range?{x:h.id?193:-148,y:40}:w.zone
-  if(w.lab)p={...labStarts[h.id]}
+  if(w.starts)p={...w.starts[h.id]}
   if(w.mode==='free')p=spawnNear(w,h)
   if(w.mode==='round'){
     let best=-1
@@ -206,15 +212,15 @@ function impacts(w:World,oldCount:number){
   }
   settle(w,landings)
   for(const [h,hits] of damage){
-    const amount=[...hits.values()].reduce((a,b)=>a+b,0)
+    const sum=(parts?:Map<number,number>)=>[...parts?.values()??[]].reduce((a,b)=>a+b,0)
+    const drips=dripped.get(h),amount=sum(hits),poison=sum(drips)
     h.hp=Math.max(0,h.hp-amount)
     h.flash=6
     h.hurt=HZ*2
-    w.effects.push({kind:'hit',id:h.id,p:h.p,amount,source:hits.has(0)?0:credit(hits),parts:[...hits]})
+    w.effects.push({kind:'hit',id:h.id,p:h.p,amount,...(poison?{poison}:{}),source:hits.has(0)?0:credit(hits),parts:[...hits]})
     if(!h.hp){
       h.dead=w.range?32:108
       // Poison never kills, so the kill belongs to the hits of this step.
-      const drips=dripped.get(h)
       h.killer=credit(new Map([...hits].map(([id,n])=>[id,n-(drips?.get(id)??0)])))
       heal(h)
       const killer=w.heroes[h.killer]
@@ -273,7 +279,7 @@ export function step(w:World,inputs:Record<number,Input>){
   for(const h of w.heroes){
     let i=inputs[h.id]??idle
     if(w.lab){
-      if(h.id===2)i={...idle,x:.48*Math.cos(w.tick*.016),aim:angle(h.p,w.heroes[0].p),
+      if(h.id===2&&!inputs[2])i={...idle,x:.48*Math.cos(w.tick*.016),aim:angle(h.p,w.heroes[0].p),
         fire:w.lab.armed&&!w.heroes[0].dead&&w.tick%90===30}
       else i={...i,fire:false,dash:false}
     }else if(w.codes?.[h.id])i={...i,fire:false,dash:false}

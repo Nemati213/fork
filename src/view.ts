@@ -216,7 +216,7 @@ function robot(h:Hero,w:World,t:number,p:Point){
   if(h.shield)circle(x,y,35,colors[i]+'30','white',3)
   const muzzle=effects.find(e=>e.kind==='shot'&&e.id===i&&e.age<.12&&distance(e.p,p)<40)
   const kick=muzzle?(1-muzzle.age/.12)**2:0
-  const target=w.lab&&(i===1||i===3)
+  const target=w.targets?.includes(i)
   if(target){
     circle(x,y+6,27,'#415b7f28')
     circle(x,y,26,'white',dark[i],3)
@@ -249,7 +249,7 @@ function robot(h:Hero,w:World,t:number,p:Point){
     for(const n of [0,1])drawDrone(c,satellite(pending?.anchor??p,n,w.tick),pending?.packets[n]?.aim??a,colors[i])
   }
   c.save();c.translate(x,y)
-  const name=w.lab&&i===2?(w.lab.armed?'Стрелок':'Бот'):w.range&&i?'Мишень':names[i]
+  const name=w.lab&&i&&!target?(w.lab.armed?'Стрелок':'Бот'):w.range&&i?'Мишень':names[i]
   const above=target?-42:-57
   label(name,0,above,18,i?ink:'#1765db')
   if(!i)path([-8,above-25,8,above-25,0,above-16],colors[i],'white',2)
@@ -376,6 +376,12 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
   grid(camera.x-a,camera.y-b,camera.x+a,camera.y+b)
   if(w.mode==='free')for(const d of docks)if(visible(d,180))dock(d,t)
   if(!w.range&&visible(w.zone,ZONE+15))hill(w,t)
+  if(w.ring){
+    const {x,y,r}=w.ring
+    c.save();c.setLineDash([12,9]);c.lineDashOffset=-t*14
+    circle(x,y,r,'#12bba526','#12bba5',4)
+    c.restore()
+  }
   for(const box of w.crates)if(visible(box,45))crate(box,t)
   for(const g of w.gems)if(!g.wait&&Math.abs(g.x-camera.x)<a+20&&Math.abs(g.y-camera.y)<b+20)gem(g,t)
   walls.forEach((v,i)=>{

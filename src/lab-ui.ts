@@ -16,8 +16,10 @@ import {keep,loadShelf,storeShelf} from './programs.ts'
 import {blockEditor} from './lab-blocks-ui.ts'
 import {brief} from './lab-brief.ts'
 import type {Program} from './lab.ts'
+import {Attempt,better,readMarks,trials,TRIALS_KEY,type Mark,type Trial} from './trials.ts'
 
 const el=(id:string)=>document.getElementById(id)!
+const plural=new Intl.PluralRules('ru')
 function text(id:string,value:string|number){
   const node=el(id)
   if(node.textContent!==String(value))node.textContent=String(value)
@@ -42,7 +44,7 @@ const syntax=HighlightStyle.define([
 ])
 
 export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab-compiler.ts'),
-  fight:(program:Program,name:string)=>void){
+  fight:(program:Program,name:string)=>void,note:(what:string)=>void=()=>{}){
   const {compile,LabError,samples,paramsOf}=compiler
   // Links select bundled examples by name only. Never accept source from the URL.
   const requested=new URLSearchParams(location.search).get('example')
@@ -54,6 +56,9 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   let world=createLab(program,program.ops.some(op=>op.op==='field'))
   let acc=0,down=false,queued=false,damage=0,message='',until=0,slow=false
   let compileError='',status='Код применён. Зажмите ЛКМ на поле.'
+  let attempt:Attempt|undefined
+  const stored=()=>{try{return readMarks(localStorage.getItem(TRIALS_KEY))}catch{return {}}}
+  let marks:Record<string,Mark>=stored()
   const keys=new Set<string>()
   const space=el('labSpace')
   let spaceQueued=false,spacePointer=false,cancelHeld=false
@@ -161,6 +166,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   function live(message:string){
     working=current()
     program=world.lab!.program=compile(working)
+    // A mark belongs to one program, so a trial starts again.
+    if(attempt)reset()
     gestures()
     status=message
     remember();refresh()
@@ -220,17 +227,86 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   }
   function showBot(){
     const armed=world.lab!.armed
+    el('labBot').hidden=!!attempt
     el('labBot').setAttribute('aria-pressed',String(armed))
     el('labBot').title=armed?'Остановить огонь бота':'Бот будет стрелять раз в 1,5 с'
   }
   function reset(armed=world.lab!.armed){
     release()
-    world=createLab(program,armed)
-    showBot()
+    if(attempt)attempt=new Attempt(attempt.trial,program)
+    world=attempt?.world??createLab(program,armed)
+    showBot();showGoal()
     damage=acc=until=0
     resetCamera(world.heroes[0].p)
     gestures()
     refresh()
+  }
+  const trialBox=el('labTrials') as HTMLDialogElement
+  const score=({ops,energy}:Mark)=>ops+' '+({one:'команда',few:'команды'} as Record<string,string>)[plural.select(ops)]+' · '+energy+' энергии'
+  function choose(trial?:Trial){
+    trialBox.close()
+    if(trial&&trial!==attempt?.trial)note('Задача «'+trial.name+'»')
+    attempt=trial&&new Attempt(trial,program)
+    el('labHint').hidden=true
+    reset(false)
+    field.focus({preventScroll:true})
+  }
+  function listTrials(){
+    release()
+    marks=stored()
+    el('labList').replaceChildren(...trials.map((trial,i)=>{
+      const row=document.createElement('button'),name=document.createElement('b'),goal=document.createElement('span'),best=document.createElement('i')
+      const mark=marks[trial.id]
+      row.classList.toggle('solved',!!mark)
+      row.classList.toggle('active',trial===attempt?.trial)
+      name.textContent=(mark?'✓ ':i+1+'. ')+trial.name
+      goal.textContent=trial.goal
+      best.textContent=mark?'Лучшее: '+score(mark):''
+      row.append(name,goal,best)
+      row.onclick=()=>choose(trial)
+      return row
+    }))
+    if(!trialBox.open)trialBox.showModal()
+  }
+  function showGoal(){
+    el('labTasks').hidden=!!attempt
+    el('labGoal').hidden=!attempt
+    el('labWalk').hidden=!!attempt?.trial.still
+    text('labSolved',Object.keys(marks).length+' / '+trials.length)
+    if(!attempt)return
+    const {trial,mark,progress,run}=attempt
+    text('labTrial',trial.name)
+    text('labTask',trial.goal)
+    el('labGoal').classList.toggle('solved',!!mark)
+    // A small screen drops the words after the first shot.
+    el('labGoal').classList.toggle('busy',world.lab!.used>0)
+    el('labBar').hidden=!trial.unit&&!mark
+    el('labStep').style.width=Math.min(100,100*(mark?1:progress/trial.total))+'%'
+    text('labResult',mark?'Решено: '+score(mark):trial.waits&&!run.ticks?'Начнётся с первым нажатием':attempt.status)
+    el('labTip').hidden=!!mark
+    el('labAgain').hidden=el('labNext').hidden=!mark
+  }
+  function win(mark:Mark){
+    const {id,name}=attempt!.trial
+    // Another tab may have solved something as well.
+    marks={...stored(),...marks,[id]:better(marks[id],mark)}
+    try{localStorage.setItem(TRIALS_KEY,JSON.stringify(marks))}catch{ /* the mark stays until the page reloads */ }
+    note('Решена «'+name+'»: '+score(mark))
+  }
+  el('labTasks').onclick=el('labAll').onclick=listTrials
+  el('labFree').onclick=el('labLeave').onclick=()=>choose()
+  el('labAgain').onclick=()=>choose(attempt!.trial)
+  el('labNext').onclick=()=>{
+    // The next unsolved goal after this one, then from the beginning.
+    const at=trials.indexOf(attempt!.trial),order=[...trials.slice(at+1),...trials.slice(0,at)]
+    const next=order.find(t=>!marks[t.id])
+    if(next)choose(next)
+    else listTrials()
+  }
+  el('labTip').onclick=()=>{
+    text('labHint',attempt!.trial.hint)
+    el('labHint').hidden=!el('labHint').hidden
+    field.focus({preventScroll:true})
   }
   // Tell the player which buttons this program uses.
   function gestures(){
@@ -345,7 +421,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   el('labFight').onclick=()=>{if(apply())fight(program,title())}
   el('labApply').onclick=apply
   el('labBrief').onclick=async()=>{
-    const words=brief(current(),compileError||world.lab!.error)
+    const words=brief(current(),compileError||world.lab!.error,attempt?.trial.goal)
     const copied=await copyText(words,el('labDocs'))
     text('labBrief',copied?'Скопировано. Вставьте в чат с ИИ':'Браузер не разрешил копирование')
     setTimeout(()=>text('labBrief','Скопировать описание для ИИ'),2500)
@@ -378,7 +454,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     else if(previous){setSource(previous);apply()}
   }
   function keydown(e:KeyboardEvent){
-    if(box.open)return
+    if(box.open||trialBox.open)return
     if((e.ctrlKey||e.metaKey)&&e.code==='Enter'){e.preventDefault();apply();return}
     if(e.code==='Escape'){
       if(completionStatus(editor.state))return
@@ -403,6 +479,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       e.preventDefault();unlock()
       field.focus({preventScroll:true})
       field.setPointerCapture(e.pointerId)
+      // The hint covers a part of the field.
+      el('labHint').hidden=true
       down=queued=true
     }
   }
@@ -410,11 +488,13 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     if(slow)dt/=4
     acc+=dt*HZ
     const key=(name:string)=>Number(keys.has('Key'+name))
-    const lab=world.lab!
+    let lab=world.lab!
     const input={x:key('D')-key('A'),y:key('S')-key('W'),aim:aim(),fire:down,dash:spacePointer||keys.has('Space'),cursor:labCursor()}
     while(acc>=1){
       const last=lab.notice,error=lab.error
-      step(world,{0:{...input,fire:queued||down,dash:spaceQueued||input.dash,cancelHeld}})
+      const act={...input,fire:queued||down,dash:spaceQueued||input.dash,cancelHeld},solved=!!attempt?.mark
+      if(attempt)attempt.step(act)
+      else step(world,{0:act})
       queued=spaceQueued=cancelHeld=false
       record(world);hear(world)
       for(const effect of world.effects){
@@ -432,7 +512,16 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
         refresh()
       }
       acc--
+      if(attempt?.mark&&!solved)win(attempt.mark)
+      if(attempt?.lost){
+        const reason=attempt.lost
+        reset()
+        lab=world.lab!
+        message=reason+'. Новая попытка.';until=now+2400
+        break
+      }
     }
+    if(attempt)showGoal()
     const me=world.heroes[0],energy=me.energy
     const preview=space.hidden?undefined:dashPreview(program,me.p,input)
     if(!space.hidden){

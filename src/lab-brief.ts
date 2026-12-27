@@ -7,7 +7,7 @@ const shown=['Управляемая ракета','Рывок и мина','Д�
 
 // Everything an outside assistant needs to write a program that compiles here.
 // The numbers come from the engine, so the text cannot fall behind the rules.
-export function brief(source:string,error=''){
+export function brief(source:string,error='',goal=''){
   return `Помоги написать способность для браузерной игры FORK. Герой ходит по арене (WASD), целится мышью и действует на ЛКМ и Space. Программа управляет только его снарядами и рывком.
 
 Язык — маленькая часть JavaScript. Кроме перечисленного ничего нет: ни функций, ни циклов, ни else, ни выражений, ни Math, ни console. Все числа целые.
@@ -55,6 +55,6 @@ ${shown.map(name=>'// '+name+'\n'+samples.find(([n])=>n===name)![1]).join('\n\n'
 
 МОЯ ПРОГРАММА СЕЙЧАС
 ${source}
-${error?'\nОШИБКА\n'+error+'\n':''}
+${error?'\nОШИБКА\n'+error+'\n':''}${goal?'\nЗАДАЧА НА ПОЛЕ\n'+goal+'\n':''}
 Ответь одной полной программой и коротко объясни, как ей пользоваться. Что я хочу: `
 }

@@ -21,7 +21,9 @@ type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard &
 export const VERSION=8
 export type Program={version:typeof VERSION,ops:Instruction[]}
 export type LabState={
-  program:Program,down:boolean,spaceDown:boolean,spent:number,notice:string,error:string,armed:boolean,blocked:number
+  program:Program,down:boolean,spaceDown:boolean,notice:string,error:string,armed:boolean,blocked:number,
+  // Energy of the last action and of the whole life of this state.
+  spent:number,used:number
 }
 export const labStarts=[{x:-145,y:40},{x:205,y:40},{x:50,y:212},{x:23,y:-110}]
 export const MAX_OPS=16
@@ -419,6 +421,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
     notice='Рывок и запуск · всего −'+spent+' энергии'
   }
   lab.spent+=spent
+  lab.used+=spent
   lab.notice=notice
   me.energy=energy
   me.p=position

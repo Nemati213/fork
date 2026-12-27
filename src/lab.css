@@ -37,9 +37,37 @@
 #labBot[aria-pressed=true]{color:#7240bf;border-color:#c6a9ec}
 #labBot[aria-pressed=true] i{background:#9157ec}
 #labBot[aria-pressed=true] i:before{margin-left:auto}
+#lab #labTasks{position:absolute;right:20px;top:74px;font-size:14px}
+#labTasks b{color:#1663c3;font-variant-numeric:tabular-nums}
+#labGoal{position:absolute;right:20px;top:20px;width:min(280px,46%);padding:12px 14px;font-size:14px;line-height:1.35}
+.goalHead{display:flex;align-items:center;gap:4px}
+.goalHead b{font-size:17px;margin-right:auto}
+#lab .goalHead button{padding:4px;border-radius:8px;background:none}
+#lab .goalHead button:hover{background:#edf5ff}
+#labGoal p{margin:4px 0 8px;font-weight:700}
+#labGoal .labTrack{margin:0 0 6px}
+#labStep{display:block;height:100%;background:#12bba5;border-radius:6px}
+#labResult:empty{display:none}
+#labResult{color:#526b8b;font-variant-numeric:tabular-nums}
+#labGoal #labHint{background:#fff6dc;border-radius:9px;padding:8px 10px}
+#labGoal.solved{border-color:#12bba5;background:#effcf8}
+#labGoal.solved #labResult{color:#067d5f;font-weight:900;font-size:15px}
+.goalActions{display:flex;gap:8px}
+#lab .goalActions button{flex:1;padding:7px 10px;font-size:14px}
+#lab .goalActions button:not(.primary){background:#edf3fb}
+#labTrials{pointer-events:auto;width:min(860px,94vw)}
+#labTrials p{margin:0 0 14px}
+#labTrials .actions{margin-top:14px}
+#labList{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;max-height:62vh;overflow:auto;padding:2px}
+#lab #labList button{display:grid;align-content:start;justify-items:start;gap:4px;text-align:left;white-space:normal;padding:12px 14px;border-radius:12px;background:#f1f5fb;border:2px solid transparent;font-weight:700;font-size:14px;line-height:1.35}
+#lab #labList button:hover{border-color:#8ab8f5}
+#lab #labList button.active{border-color:#196ddd}
+#lab #labList button.solved{background:#e6f8f2}
+#labList b{font-size:16px}
+#labList i{font-style:normal;color:#067d5f;font-weight:900}
 .labGuide,#labMessage{left:50%;transform:translateX(-50%);white-space:nowrap;font-size:14px}
 .labGuide{padding:12px 17px;gap:14px;bottom:20px;border-radius:14px}
-.labGuide div+div{border-left:1px solid #dbe5f0;padding-left:14px}
+.labGuide div:not([hidden])~div{border-left:1px solid #dbe5f0;padding-left:14px}
 .labGuide kbd{margin-right:4px}
 #lab #labSpace{pointer-events:auto;background:#e1f7f3;color:#067d76;padding:5px 9px;margin:-4px 0;gap:6px;border-radius:9px;touch-action:none;font-size:14px}
 #labSpace kbd{margin:0}
@@ -100,6 +128,10 @@
 #labApply{flex:1;background:#287af2}
 #labApply:hover{background:#378afa}
 #labApply kbd{border:0;background:#ffffff25;box-shadow:none;color:white}
+@media(min-width:1121px){
+  /* Between the energy and the goal, or it would hide a target. */
+  #labGoal:not([hidden])~#labMessage:not(:empty){left:218px;right:312px;transform:none;width:auto;max-width:none}
+}
 @media(max-width:1120px){
   .labGuide{flex-wrap:wrap;width:max-content;max-width:95%;justify-content:center;gap:8px}
   .labGuide #labRelease{border:none;padding:0}
@@ -111,9 +143,13 @@
   .labGuide{bottom:5px;padding:6px 8px;gap:6px;white-space:normal;font-size:12px}
   #lab #labSpace{font-size:12px;padding:3px 6px}
   .labGuide:has(#labSpace:not([hidden])) #labRelease{display:none}
-  .labGuide div+div{padding-left:0;border:none}
+  .labGuide div:not([hidden])~div{padding-left:0;border:none}
   .labMeter{zoom:.74;top:10px;left:10px}
   #labBot{zoom:.8;top:10px;right:10px}
+  #lab #labTasks{zoom:.8;top:58px;right:10px}
+  #labGoal{zoom:.8;top:10px;right:10px;width:58%;padding:8px 10px}
+  #labGoal.busy #labTask,#labGoal.busy:not(.solved) .goalActions{display:none}
+  #labGoal p{margin-bottom:5px}
   #labMessage:not(:empty){top:auto;bottom:43px;font-size:12px}
   .labTop{padding:0 8px;gap:2px}
   .labTop .brand{font-size:22px}

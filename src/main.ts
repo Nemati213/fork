@@ -428,7 +428,7 @@ el('labExit').onclick=()=>{location.hash=''}
 async function openLaboratory(){
   if(!lab){
     const [{laboratory},compiler]=await Promise.all([import('./lab-ui.ts'),import('./lab-compiler.ts')])
-    lab??=laboratory(field,compiler,fight)
+    lab??=laboratory(field,compiler,fight,note)
   }
   return lab
 }

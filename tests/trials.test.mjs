@@ -1,0 +1,149 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {idle,HZ} from '../src/abilities.ts'
+import {compile,samples} from '../src/lab-compiler.ts'
+import {Attempt,better,readMarks,trials} from '../src/trials.ts'
+import {angle,obstruction,valid} from '../src/map.ts'
+
+const shot=(speed,energy,more='')=>`let a\non.press("LMB", () => { a = projectile.create({speed: ${speed}, energy: ${energy}${more}}) })`
+// Plays a trial. act gets the step number and the world, and returns a part of the input.
+function play(id,source,act,limit=HZ*40){
+  const trial=trials.find(t=>t.id===id),a=new Attempt(trial,compile(source))
+  for(let t=0;t<limit&&!a.mark&&!a.lost;t++){
+    const me=a.world.heroes[0].p,{at,...rest}=act(t,a.world)
+    const cursor=at??{x:me.x+200,y:me.y}
+    a.step({...idle,cursor,aim:angle(me,cursor),...rest})
+  }
+  return a
+}
+// The second target stands in the middle.
+const middle=(t,w)=>({fire:t<3,at:w.heroes[2].p})
+const each=(n,from=0)=>t=>({fire:t>=from&&(t-from)%n<3})
+const foe=(n,rate,dx=0)=>(t,w)=>({fire:t%rate<3,at:{x:w.heroes[n].p.x+dx,y:w.heroes[n].p.y}})
+
+// Every goal has at least two solutions of a different kind.
+const solutions={
+  corner:[
+    [samples.find(([n])=>n==='Управляемая ракета')[1],(t,w)=>{
+      const s=w.shots[0]
+      return {fire:t<400,at:!s||s.p.x<300?{x:300,y:-110}:s.p.x<520?{x:560,y:-110}:{x:585,y:-12}}
+    }],
+    [shot(300,60)+'\non.tick(p => { if (p.age >= 1150) p.turnToward(p.nearest(320), 400) })',t=>({fire:t<3,at:{x:430,y:-150}})]
+  ],
+  volley:[
+    [`let a, b, c\non.press("LMB", () => {
+  a = projectile.create({speed: 500, energy: 10, angle: -28})
+  b = projectile.create({speed: 500, energy: 10})
+  c = projectile.create({speed: 500, energy: 10, angle: 28})\n})`,middle],
+    [`let a\nconst fan = param(56, 30, 120)\non.press("LMB", () => { a = projectile.create({speed: 500, energy: 30}); a.split(3, fan) })`,middle]
+  ],
+  fire:[
+    [`let s\non.press("LMB", () => { s = projectile.create({speed: 80, energy: 40}); s.stop(); s.field(60, "absorb") })`,each(150)],
+    [`let s\non.press("LMB", () => { s = projectile.create({speed: 80, energy: 44}); s.stop(); s.field(80, "reflect") })`,each(170)]
+  ],
+  pull:[
+    [`let a\non.press("LMB", () => { a = projectile.create({speed: 300, energy: 60}) })\non.tick(p => { if (p.age >= 480) p.stop(); p.push(220, -200) })`,t=>({fire:t<3})],
+    // A push from behind works too.
+    [`let a\non.press("LMB", () => { a = projectile.create({speed: 300, energy: 60, angle: -20}) })\non.tick(p => { p.turnToward(input.cursor, 200); if (p.age >= 1620) { p.stop(); p.push(220, 200) } })`,
+      (t,w)=>({fire:t<3,at:w.shots[0]?.p.x>150?{x:250,y:40}:{x:180,y:-70}})]
+  ],
+  ambush:[
+    [`let m\non.press("LMB", () => { m = projectile.create({speed: 300, energy: 40}) })\non.tick(p => { if (p.age >= 1000) p.stop(); if (p.age >= 2600) { if (p.near(105)) p.burst() } })`,(t)=>({fire:t<3,at:{x:150,y:110}})],
+    [`let d\non.press("LMB", () => { d = projectile.create({speed: 250, energy: 70}) })\non.tick(p => { if (p.age >= 600) { p.stop(); p.turnToward(p.nearest(300), 300); p.shoot(6, 500) } })`,t=>({fire:t<3,at:{x:150,y:110}})]
+  ],
+  runner:[
+    [shot(420,20)+'\non.tick(p => p.turnToward(p.nearest(260), 500))',foe(1,50)],
+    [`let a\non.press("LMB", () => { a = projectile.create({speed: 500, energy: 26}); a.split(9, 60) })`,foe(1,60)]
+  ],
+  thrift:[
+    [shot(540,17)+'\non.hit(p => p.poison(16))',each(100)],
+    [`let a, b\non.press("LMB", () => { a = projectile.create({speed: 540, energy: 41}) })\non.press("Space", () => { b = projectile.create({speed: 540, energy: 40}) })\non.hit("LMB", p => p.poison(40))`,
+      t=>({fire:t<3,dash:t>=260&&t<263})]
+  ],
+  guard:[
+    [`let a\non.press("LMB", () => { a = projectile.create({speed: 200, energy: 45}) })\non.tick(p => { if (p.age >= 500) p.stop(); p.push(220, 200) })`,(t,w)=>({fire:t%210<3,at:w.heroes[2].p})],
+    [`let a\non.press("LMB", () => { a = projectile.create({speed: 600, energy: 30}) })\non.hit(p => p.slow(60, 2000))\non.press("Space", () => { a = projectile.create({speed: 200, energy: 50}); a.stop() })\non.tick("Space", p => p.push(200, 160))`,
+      (t,w)=>({fire:t%240>=200&&t%240<203,dash:t%240<3,at:w.heroes[2].p})]
+  ],
+  sync:[
+    [`let a, b, c\non.press("LMB", () => {
+  a = projectile.create({speed: 234, energy: 10, angle: -35})
+  b = projectile.create({speed: 664, energy: 10})
+  c = projectile.create({speed: 474, energy: 10, angle: 35})\n})`,middle],
+    [`let a, b, c\nconst near = param(282, 80, 900)\nconst far = param(800, 80, 900)\non.press("LMB", () => {
+  a = projectile.create({speed: near, energy: 9, angle: -35})
+  b = projectile.create({speed: far, energy: 9})
+  c = projectile.create({speed: 570, energy: 9, angle: 35})\n})`,middle]
+  ]
+}
+
+test('every trial stands on free ground and fits the screen',()=>{
+  assert.equal(new Set(trials.map(t=>t.id)).size,trials.length)
+  for(const {id,start,foes,ring,total,goal,hint} of trials){
+    for(const p of [start,...Object.values(foes)])assert.ok(valid(p),id)
+    for(const p of [...Object.values(foes),...(ring?[ring]:[])]){
+      const x=p.x-start.x,y=p.y-start.y
+      assert.ok(x>-200&&x<500&&Math.abs(y)<230,id)
+    }
+    assert.ok(total>0&&goal.length<130&&hint.length<170,id)
+  }
+  const {start,foes}=trials[0]
+  assert.ok(obstruction(start,foes[1],0)<1,'the wall hides the target')
+})
+
+test('every goal can be reached in two different ways',()=>{
+  for(const {id} of trials){
+    assert.equal(solutions[id].length,2,id)
+    solutions[id].forEach(([source,act],i)=>{
+      const a=play(id,source,act)
+      assert.ok(a.mark,id+' '+i+': '+(a.lost||a.status+' '+a.world.lab.error))
+      assert.equal(a.mark.ops,compile(source).ops.length)
+      assert.ok(a.mark.energy>0&&a.mark.energy<400,id)
+    })
+  }
+})
+
+test('a plain straight shot solves nothing',()=>{
+  const aims=[0,-33,33,-41,30,17]
+  for(const trial of trials){
+    for(const deg of aims){
+      const foeId=Number(Object.keys(trial.foes)[0])
+      const a=play(trial.id,shot(540,20),(t,w)=>{
+        const me=w.heroes[0].p,r=deg*Math.PI/180
+        return {fire:t%20<3,at:deg===17?w.heroes[foeId].p:{x:me.x+300*Math.cos(r),y:me.y+300*Math.sin(r)}}
+      },HZ*14)
+      assert.ok(!a.mark,trial.id+' '+deg)
+    }
+  }
+})
+
+test('a failure is explained, waiting trials start with the first press, the mark counts all energy',()=>{
+  const wait=play('fire',shot(540,20),()=>({}),HZ*20)
+  assert.equal(wait.lost,'');assert.equal(wait.progress,0);assert.equal(wait.world.heroes[0].hp,100)
+  assert.equal(play('fire',shot(540,20),each(60)).lost,'Вас задело')
+  assert.equal(play('guard',shot(80,1),t=>({fire:t<3})).lost,'Бот вошёл в круг')
+  assert.match(play('thrift',shot(540,20),each(30)).lost,/больше 90/)
+  assert.equal(play('volley','on.press("Space", () => { self.dash("aim", 120) })',()=>({dash:true})).lost,'Герой сошёл с места')
+  // Two rounds of 10 before the volley count as well.
+  const [source,act]=solutions.volley[0]
+  const a=play('volley',source+'\non.press("Space", () => { a = projectile.create({speed: 80, energy: 10, angle: 180}) })',(t,w)=>t<60?{dash:t%30<3}:act(t-60,w))
+  assert.equal(a.mark.energy,50)
+  assert.equal(a.lost,'')
+})
+
+test('poison drops are not hits and attempts repeat exactly',()=>{
+  const drops=play('runner',shot(540,41)+'\non.tick(p => p.turnToward(p.nearest(320), 720))\non.hit(p => p.poison(40))',(t,w)=>({fire:t<3,at:w.heroes[1].p}),HZ*8)
+  assert.equal(drops.progress,1)
+  const twice=[0,1].map(()=>{
+    const [source,act]=solutions.runner[0],a=play('runner',source,act)
+    return [a.run.ticks,a.mark,a.world.heroes.map(h=>[h.p,h.hp])]
+  })
+  assert.deepEqual(twice[0],twice[1])
+})
+
+test('marks keep the best of two numbers and survive bad data',()=>{
+  assert.deepEqual(better(undefined,{ops:5,energy:40}),{ops:5,energy:40})
+  assert.deepEqual(better({ops:5,energy:40},{ops:3,energy:60}),{ops:3,energy:40})
+  assert.deepEqual(readMarks('{"corner":{"ops":3,"energy":40},"volley":{"ops":0,"energy":1},"else":{"ops":1,"energy":1}}'),{corner:{ops:3,energy:40}})
+  for(const raw of [null,'','null','[]','{','{"corner":null}','5'])assert.deepEqual(readMarks(raw),{})
+})
