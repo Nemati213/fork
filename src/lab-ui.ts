@@ -209,7 +209,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     text('labStatus',err||(dirty?'Черновик · на поле действует прежний код':status))
     el('labStatus').className=err?'error':dirty?'draft':'ok'
     const undo=el('labUndo') as HTMLButtonElement
-    undo.disabled=!dirty&&!previous
+    undo.disabled=!dirty&&!previous&&!back
   }
   function release(){
     keys.clear()
@@ -291,6 +291,19 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     reset(preset?program.ops.some(op=>op.op==='field'):world.lab!.armed)
     field.focus({preventScroll:true})
     return true
+  }
+  // A visit to the Lab may have left both a different draft and a different
+  // applied program. Undo should restore the actual loadout even after edits.
+  let back:{source:string,draft:string}|undefined
+  function loadSample(name:string,source:string){
+    const sample=samples.find(([label])=>label===name)
+    if(!sample)return
+    if(!back||back.source!==source||current()!==working)back={source,draft:current()}
+    view(false)
+    setSource(sample[1])
+    apply()
+    status='Код «'+name+'» применён. До перезагрузки «Откатить» вернёт ваш код'+(back.draft!==source?' и черновик':'')+'.'
+    refresh()
   }
   select.onchange=()=>{
     const index=Number(select.value.slice(1))
@@ -375,7 +388,14 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   el('labHelp').onclick=()=>help(!!el('labDocs').hidden)
   el('labUndo').onclick=()=>{
     if(editor.state.doc.toString()!==working){setSource(working);refresh()}
-    else if(previous){setSource(previous);apply()}
+    else if(back){
+      const {source,draft}=back
+      back=undefined
+      view(false)
+      setSource(source)
+      apply()
+      if(draft!==source)setSource(draft)
+    }else if(previous){setSource(previous);apply()}
   }
   function keydown(e:KeyboardEvent){
     if(box.open)return
@@ -456,6 +476,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   menu()
   knobs()
   reset()
-  return {frame,get program(){return program},get title(){return title()},keydown,pointer,release,keyup:(key:string)=>keys.delete(key),
+  return {frame,rivals:compiler.rivals,loadSample,get source(){return working},
+    get program(){return program},get title(){return title()},keydown,pointer,release,keyup:(key:string)=>keys.delete(key),
     up:()=>{down=false},open:()=>{resetCamera(world.heroes[0].p);editor.requestMeasure()}}
 }

@@ -45,7 +45,10 @@
       <path d="M9 10h10l12 14-12 14H9l12-14zm15 0h9l12 14-12 14h-9l12-14zM3 22h12v4H3z"/>
     </svg><i></i><kbd>Space</kbd></button><b id="dashName">Рывок</b></div>
   </div>
-  <div id="feedback"></div>
+  <div id="feedback" hidden>
+    <div id="message"></div>
+    <button id="openRival" class="primary" aria-keyshortcuts="Enter" hidden><span id="rivalLabel"></span> <kbd aria-hidden="true">Enter</kbd></button>
+  </div>
   <div id="netStatus" class="tile" role="status" hidden></div>
   <div id="reward" role="status"></div>
   <div id="radar" class="tile"><canvas id="mini" width="384" height="288"></canvas><div id="district"></div></div>
