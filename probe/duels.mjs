@@ -1,4 +1,4 @@
-// node probe/duels.mjs [seed] [validation repeats per map] [mutants per generation]
+// node probe/duels.mjs [seed] [validation repeats per map] [mutants per generation] [--variety]
 // Recheck named anchors on identical panels across balance changes:
 // node probe/duels.mjs 90131 32 --fixed PullShort PullVenom Siphon Pull60
 import {Worker,isMainThread,parentPort} from 'node:worker_threads'
@@ -12,6 +12,7 @@ import {compile,samples} from '../src/lab-compiler.ts'
 import {print} from '../src/lab-blocks.ts'
 
 const fixed=process.argv[4]==='--fixed'?process.argv.slice(5):undefined
+const variety=!fixed&&process.argv[5]==='--variety'
 const [seed=2712,repeats=3,batch=20]=process.argv.slice(2,fixed?4:5).map(Number)
 if(![seed,repeats,batch].every(Number.isSafeInteger)||repeats<1||batch<1)throw Error('Use integer seed, repeats >= 1 and batch >= 1')
 const list=(n,f)=>Array.from({length:n},(_,i)=>f(i))
@@ -388,6 +389,14 @@ async function search(){
     .map(l=>mutantsOnly.find(r=>r.load.source===l.source)?.load??l)
   const finalists=[...new Set([...panel,...ordinary,...controls,...hits,...landmarks,...stock.filter(hasHit),
     ...[...samplesBest,...top,...leaders].map(r=>r.load)])]
+  // Hold speed and guidance controls out of breeding and the reference panel.
+  if(variety)for(const name of ['Mirror60','RushFuse','Guard','Pull60']){
+    const g=rechecks.find(l=>l.name===name).genes
+    for(const speed of [0,250,300,450,499,500,630,750]){
+      const l=build(name+'-'+(speed||'off'),speed?{...g,speed}:{...g,turn:0})
+      if(!finalists.some(f=>f.source===l.source))finalists.push(l)
+    }
+  }
   console.log('Search',duels,{entrants:results.length,draws,timeouts})
   return finalists
 }
@@ -403,6 +412,12 @@ async function main(){
   const validation=await rank(finalists,true)
   console.log(time(),duels,'duels',finalists.length,'validated',
     {heldOut:duels-searched,perEntry:2*panel.length*valCases.length,draws,timeouts})
+  if(variety){
+    for(const {load,score,ci} of validation)
+      console.log(load.name,(100*score).toFixed(1),'±'+(100*ci).toFixed(1),load.genes?JSON.stringify(load.genes):load.kit?'kit':'sample')
+    console.log(checks,'extra ID checks, mismatch:',!!audit)
+    return
+  }
   const newBest=validation.filter(r=>hasHit(r.load)).slice(0,5).map(r=>r.load)
   const compare=selected?finalists:[...new Set([...newBest,...validation.filter(r=>!hasHit(r.load)).slice(0,5).map(r=>r.load),
     validation.find(r=>r.load.kit).load])]
