@@ -274,7 +274,15 @@ function particles(dt:number){
     if(f>=1)continue
     c.save();c.globalAlpha=1-f
     const col=e.kind==='chip'||e.kind==='open'||e.kind==='pickup'?'#ffb22b':e.kind==='repair'?'#16bc8b':colors[e.id]
-    if(e.end){
+    if(e.kind==='jump'){
+      // Closes at the old place and opens at the new one.
+      circle(e.p.x,e.p.y,40*(1-f),col+'30',col,4)
+      circle(e.end!.x,e.end!.y,18+44*f,'#ffffff80',col,5*(1-f)+1)
+      for(let j=0;j<8;j++){
+        const p=along(e.end!,j*Math.PI/4,24+46*f)
+        circle(p.x,p.y,5*(1-f),col)
+      }
+    }else if(e.end){
       path([e.p.x,e.p.y,e.end.x,e.end.y],'',col+'55',40)
       path([e.p.x,e.p.y,e.end.x,e.end.y],'','#fff',9)
       for(let j=1;j<=6;j++){

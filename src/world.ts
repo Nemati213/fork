@@ -14,7 +14,7 @@ export const REGEN=.95
 export const RETURN=108
 export type Mode='free'|'round'|'range'
 type Event=Wave & {owner:number,due:number}
-export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'shot'|'pickup'|'wall'|'open'|'repair'|'chip'|'block',id:number,p:Point,end?:Point,amount?:number,
+export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'jump'|'shot'|'pickup'|'wall'|'open'|'repair'|'chip'|'block',id:number,p:Point,end?:Point,amount?:number,
   // How much of the amount is poison.
   poison?:number,source?:number,aim?:number,parts?:[number,number][]}
 export type Hero={

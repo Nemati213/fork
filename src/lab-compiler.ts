@@ -205,6 +205,20 @@ on.press("LMB", () => {
 on.hit(p => {
   p.split(3, 40)
 })`],
+  ['Телепорт',`let pearl, shot
+const power = param(28, 12, 50)
+
+on.press("Space", () => {
+  pearl = projectile.create({ speed: 420, energy: 8, bounces: 2 })
+})
+
+on.release("Space", () => {
+  self.jump(pearl)
+})
+
+on.press("LMB", () => {
+  shot = projectile.create({ speed: 620, energy: power })
+})`],
   ['Рывок и мина',`let mine, shot
 
 on.press("Space", () => {
@@ -346,10 +360,13 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     }
     const {object:handle,method,args}=call(e)
     if(handle==='self'){
+      const goal=args[0]
+      if(method==='jump'&&args.length===1&&goal.type==='Identifier'&&handles.has(goal.name))
+        return {event,line:line(e),op:'jump',handle:goal.name}
       const requested=args[0]?.type==='Literal'?args[0].value:null
       const direction=dashDirections.find(d=>d===requested)
       if(method!=='dash'||args.length!==2||!direction)
-        return fail(e,'Используйте self.dash("move", 160). Направления — move, aim, back, left, right')
+        return fail(e,'Используйте self.dash("move", 160) или self.jump(снаряд). Направления рывка — move, aim, back, left, right')
       return {event,line:line(e),op:'dash',handle,direction,range:number(args[1])}
     }
     if(param?handle!==param:!handles.has(handle))

@@ -21,6 +21,9 @@ const middle=(t,w)=>({fire:t<3,at:w.heroes[2].p})
 const each=(n,from=0)=>t=>({fire:t>=from&&(t-from)%n<3})
 const foe=(n,rate,dx=0)=>(t,w)=>({fire:t%rate<3,at:{x:w.heroes[n].p.x+dx,y:w.heroes[n].p.y}})
 
+// Around the right side of the block and back under it.
+const round=s=>!s||s.p.x<530&&s.p.y<0?{x:560,y:-60}:s.p.y<70&&s.p.x>460?{x:530,y:140}:{x:418,y:95}
+
 // Every goal has at least two solutions of a different kind.
 const solutions={
   corner:[
@@ -74,6 +77,13 @@ const solutions={
   a = projectile.create({speed: near, energy: 9, angle: -35})
   b = projectile.create({speed: far, energy: 9})
   c = projectile.create({speed: 570, energy: 9, angle: 35})\n})`,middle]
+  ],
+  through:[
+    [`let a\non.press("Space", () => { a = projectile.create({speed: 200, energy: 20}) })\non.hold("Space", () => a.turnToward(input.cursor, 720))\non.release("Space", () => self.jump(a))`,
+      (t,w)=>({dash:!(w.shots[0]?.p.y>60&&w.shots[0].p.x<450),at:round(w.shots[0])})],
+    // One click, then the round follows the cursor by itself and waits behind the wall.
+    [`let a\non.press("LMB", () => { a = projectile.create({speed: 200, energy: 30}) })\non.tick(p => { p.turnToward(input.cursor, 720); if (p.age >= 2100) p.stop() })\non.press("Space", () => self.jump(a))`,
+      (t,w)=>({fire:t<3,at:round(w.shots[0]),dash:!!w.shots[0]&&!w.shots[0].speed})]
   ]
 }
 
@@ -110,7 +120,7 @@ test('a plain straight shot solves nothing',()=>{
       const foeId=Number(Object.keys(trial.foes)[0])
       const a=play(trial.id,shot(540,20),(t,w)=>{
         const me=w.heroes[0].p,r=deg*Math.PI/180
-        return {fire:t%20<3,at:deg===17?w.heroes[foeId].p:{x:me.x+300*Math.cos(r),y:me.y+300*Math.sin(r)}}
+        return {fire:t%20<3,at:deg===17?w.heroes[foeId]?.p??me:{x:me.x+300*Math.cos(r),y:me.y+300*Math.sin(r)}}
       },HZ*14)
       assert.ok(!a.mark,trial.id+' '+deg)
     }

@@ -1,5 +1,5 @@
 import {HZ,MAX_SHOTS,SKILL_COOLDOWN,dashDirections,dashPath,divide,price,slots,type DashDirection,type Input} from './abilities.ts'
-import {angle,clamp,distance,obstruction,travel,type Point} from './map.ts'
+import {along,angle,clamp,distance,obstruction,travel,valid,type Point} from './map.ts'
 import {spawn,type Shot} from './flight.ts'
 import type {World,Hero,Effect} from './world.ts'
 
@@ -15,10 +15,10 @@ type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard &
   {op:'push',reach:number,force:number} |
   {op:'slow',percent:number,time:number} |
   {op:'poison'|'drain',amount:number} |
-  {op:'stop'|'burst'} |
+  {op:'stop'|'burst'|'jump'} |
   {op:'split',count:number,spread:number}
 )
-export const VERSION=8
+export const VERSION=9
 export type Program={version:typeof VERSION,ops:Instruction[]}
 export type LabState={
   program:Program,down:boolean,spaceDown:boolean,notice:string,error:string,armed:boolean,blocked:number,
@@ -67,6 +67,17 @@ export const pace=(h:{slow?:Slow})=>h.slow?(100-h.slow[0])/100:1
 
 // Radius of a created round. Its fragments and bullets are smaller.
 export const BODY=9
+// The hero takes the place of his round. Nothing on the way stops or hits him, so it
+// costs more than a dash of the same length. Both share one cooldown.
+export const JUMP_COST=10
+export const jumpCost=(length:number)=>price(Math.round(length*1000)/1000)+JUMP_COST
+// A round fits where a hero does not. Look along its course for the nearest free place.
+export function berth({p,aim}:{p:Point,aim:number}){
+  for(let d=0;d<=48;d+=4)for(const side of [-d,d]){
+    const spot=along(p,aim,side)
+    if(valid(spot))return spot
+  }
+}
 export const launchCost=(op:{energy:number,bounces?:number})=>op.energy+(op.bounces??0)*BOUNCE_COST
 
 export function checkOp(op:Instruction){
@@ -97,6 +108,7 @@ export function checkOp(op:Instruction){
     case 'push':return check('reach',op.reach)||check('force',op.force)
     case 'slow':return check('percent',op.percent)||check('time',op.time)
     case 'poison':case 'drain':return check('amount',op.amount)
+    case 'jump':return op.event==='press'||op.event==='release'?'':'Прыжок доступен только при нажатии или отпускании'
     case 'stop':case 'burst':return ''
     case 'split':return check('count',op.count)||check('spread',op.spread)
     default:return 'Неизвестная операция'
@@ -105,7 +117,7 @@ export function checkOp(op:Instruction){
 
 const fields:Record<string,string[]>={dash:['direction','range'],create:['speed','energy','angle','bounces'],turn:['rate','nearest','incoming','home'],
   field:['size','mode'],shoot:['power','interval'],push:['reach','force'],
-  slow:['percent','time'],poison:['amount'],drain:['amount'],stop:[],burst:[],split:['count','spread']}
+  slow:['percent','time'],poison:['amount'],drain:['amount'],stop:[],burst:[],jump:[],split:['count','spread']}
 
 // Accept a program built outside the editor. Known fields are copied one by one,
 // so nothing else from the data reaches the simulation. Returns a reason on failure.
@@ -163,7 +175,7 @@ function scan(seen:Seen,s:Shot,radius:number,incoming=false){
 
 // Pushes of all objects add up first, so their order changes nothing.
 export function shove(w:World,{moves}:Seen){
-  const dashed=new Set(w.effects.filter(e=>e.kind==='dash').map(e=>e.id))
+  const dashed=new Set(w.effects.filter(e=>e.kind==='dash'||e.kind==='jump').map(e=>e.id))
   for(const h of w.heroes){
     const m=moves.get(h.id)
     // Hits are checked along prev → p, so nothing may bend the line of a dash.
@@ -175,7 +187,7 @@ export function shove(w:World,{moves}:Seen){
 // Energy of the hero that one press, hold step or release can ask for at most.
 export function actionCost(program:Program,key:LabKey){
   const costs=(['press','hold','release'] as const).map(event=>program.ops.reduce((n,op)=>
-    n+(op.key!==key||op.event!==event?0:op.op==='create'?launchCost(op):op.op==='dash'?price(op.range):0),0))
+    n+(op.key!==key||op.event!==event?0:op.op==='create'?launchCost(op):op.op==='dash'?price(op.range):op.op==='jump'?JUMP_COST:0),0))
   return Math.max(...costs)
 }
 
@@ -183,10 +195,17 @@ function trigger(down:boolean,wasDown:boolean){
   return down?(wasDown?'hold':'press'):wasDown?'release':null
 }
 
-export function dashPreview(program:Program,start:Point,input:Input){
-  const action=program.ops.find(op=>op.op==='dash'&&op.key==='Space')
-  if(action?.op!=='dash')return
-  const path=dashPath(start,input,action.direction,action.range)
+export function dashPreview(program:Program,start:Point,input:Input,shots:Shot[]=[]){
+  const action=program.ops.find(op=>(op.op==='dash'||op.op==='jump')&&op.key==='Space')
+  if(!action)return
+  let path
+  if(action.op==='dash')path=dashPath(start,input,action.direction,action.range)
+  else{
+    const shot=shots.find(s=>!s.owner&&s.handle===action.handle),end=shot&&berth(shot)
+    if(!end)return
+    const length=distance(start,end)
+    path={end,length,cost:jumpCost(length)}
+  }
   let total=path.cost
   for(const op of program.ops){
     if(op.key===action.key&&op.event===action.event&&op.op==='create')total+=launchCost(op)
@@ -273,7 +292,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
   let energy=me.energy,notice=lab.notice
   // A successful dash replaces the walking step. On failure keep normal movement.
   let dashCool=me.dashCool
-  let position=!dashCool&&active.some(op=>op.op==='dash')?me.prev:me.p
+  let position=!dashCool&&active.some(op=>op.op==='dash'||op.op==='jump')?me.prev:me.p,jumped=false
   const instance=target?{...target}:undefined
   const shots=w.shots.slice()
   const effects:Effect[]=[],moves:[number,Point][]=[]
@@ -303,6 +322,25 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
       continue
     }
     const s=instance??shots.find(b=>b.owner===me.id&&b.handle===handle)
+    if(op.op==='jump'){
+      if(dashCool)return fail(line,'Прыжок заряжается')
+      if(!s)return fail(line,'Снаряда '+handle+' нет на поле')
+      const end=berth(s)
+      if(!end)return fail(line,'Рядом со снарядом нет места')
+      const cost=jumpCost(distance(position,end))
+      if(energy<cost)return fail(line,'На прыжок нужно '+cost+' энергии, доступно '+Math.floor(energy))
+      energy-=cost
+      dashCool=SKILL_COOLDOWN
+      const index=shots.indexOf(s)
+      if(index<oldCount)oldCount--
+      shots.splice(index,1)
+      used--
+      effects.push({kind:'jump',id:me.id,p:position,end})
+      position=end
+      jumped=true
+      notice='Прыжок к снаряду · −'+cost+' энергии'
+      continue
+    }
     if(op.op==='create'){
       if(used>=MAX_SHOTS)return fail(line,'Лимит '+MAX_SHOTS+' снарядов')
       const cost=launchCost(op)
@@ -427,6 +465,8 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
   lab.notice=notice
   me.energy=energy
   me.p=position
+  // He was never between the two places.
+  if(jumped)me.prev=position
   me.dashCool=dashCool
   w.shots=shots
   // Firing ends the protection after a respawn, for drones as well.

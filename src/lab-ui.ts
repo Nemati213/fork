@@ -32,7 +32,7 @@ function complete(ctx:CompletionContext){
   const names=Array.from(source.matchAll(/\blet\s+(\w+(?:\s*,\s*\w+)*)/g),m=>m[1].split(/\s*,\s*/)).flat()
   const params=Array.from(source.matchAll(/on\.(tick|hit)\s*\(\s*(?:["'](?:Space|LMB)["']\s*,\s*)?\(?\s*(\w+)/g),m=>[m[1],m[2]])
   const ticks=params.filter(([event])=>event==='tick').map(([,name])=>name)
-  const entries=['on.press','on.hold','on.release','on.tick','on.hit','projectile.create','input.cursor','self.dash','speed','energy','angle','bounces',
+  const entries=['on.press','on.hold','on.release','on.tick','on.hit','projectile.create','input.cursor','self.dash','self.jump','speed','energy','angle','bounces',
     ...params.flatMap(([event,p])=>(event==='hit'?['age','slow','poison','drain','split','burst']:['age','near']).map(key=>p+'.'+key)),
     ...[...names,...ticks].flatMap(n=>['turnToward','split','stop','nearest','incoming','burst','shoot','field','push'].map(key=>n+'.'+key))]
   return {from:token?.from??ctx.pos,options:[...new Set(entries)].map(label=>({label,type:label.includes('.')?'method':'property'}))}
@@ -333,10 +333,12 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     else if(mouseOps.some(op=>op.op==='turn'&&op.event==='tick'&&op.nearest===undefined))text('labGesture','Выстрелите и ведите курсором')
     else if(mouseOps.some(op=>op.after!==undefined))text('labGesture','Запустите снаряд с таймером')
     else if(mouseOps.some(op=>op.op==='dash'))text('labGesture','Рывок')
+    else if(mouseOps.some(op=>op.op==='jump'))text('labGesture','Прыжок к снаряду')
     if(spaceOps.length){
       const dash=spaceOps.find(op=>op.op==='dash')
+      const leap=spaceOps.find(op=>op.op==='jump')
       const releaseOnly=spaceOps.every(op=>op.event==='release')
-      text('labAction',dash?(dash.event==='release'?'Рывок при отпускании':'Рывок'):releaseOnly?'Отпустите':'Навык')
+      text('labAction',dash?(dash.event==='release'?'Рывок при отпускании':'Рывок'):leap?(leap.event==='release'?'Прыжок при отпускании':'Прыжок к снаряду'):releaseOnly?'Отпустите':'Навык')
       status=releaseOnly?'Зажмите Space, прицельтесь и отпустите.':'Код применён. Нажмите Space на поле.'
     }
   }
@@ -523,7 +525,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       for(const effect of world.effects){
         if(effect.kind==='hit'&&effect.source===0)damage+=effect.amount??0
       }
-      if(error!==lab.error||last!==lab.notice||world.effects.some(e=>!e.id&&['shot','split','block','dash'].includes(e.kind))){
+      if(error!==lab.error||last!==lab.notice||world.effects.some(e=>!e.id&&['shot','split','block','dash','jump'].includes(e.kind))){
         message=lab.error||lab.notice
         until=now+1700
         if(!lab.error)status=message||'Код применён'
@@ -546,7 +548,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     }
     if(attempt)showGoal()
     const me=world.heroes[0],energy=me.energy
-    const preview=space.hidden?undefined:dashPreview(program,me.p,input)
+    const preview=space.hidden?undefined:dashPreview(program,me.p,input,world.shots)
     if(!space.hidden){
       const cooling=!!preview&&me.dashCool>0
       text('labReady',!preview?'':cooling?(Math.ceil(me.dashCool*10/HZ)/10).toFixed(1).replace('.',',')+' с':

@@ -8,7 +8,7 @@ import {unpackShots,type Loadout,type Player,type Sent,type Snapshot,type WireSn
 // unconfirmed input, everyone else is shown a little in the past.
 export const DELAY=6
 const MS=1000/HZ
-const predicted=['shot','dash','split']
+const predicted=['shot','dash','jump','split']
 type Stamped={snap:Snapshot,others:Map<number,number[]>}
 
 export class Remote{

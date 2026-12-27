@@ -387,7 +387,7 @@ function hud(now:number){
   text('mode',world.range?'Полигон':world.control===0?(free?'Зона +10/с':'Зона ваша'):contested?'Идёт спор':online?'Бой по сети':code?'Бой с кодом':free?'Свободный бой':'Захват зоны')
   text('kit',code?programName:online&&'kit' in online.loadout?online.loadout.kit.name:me.kit.name)
   el('edit').title=code?'Изменить код в Lab (Tab)':'Мастерская (Tab)'
-  const skillName=code?(code.program.ops.some(op=>op.op==='dash'&&op.key==='Space')?'Рывок':'Навык'):abilityName(me.kit)
+  const skillName=code?(code.program.ops.some(op=>op.op==='dash'&&op.key==='Space')?'Рывок':code.program.ops.some(op=>op.op==='jump'&&op.key==='Space')?'Прыжок':'Навык'):abilityName(me.kit)
   if(el('dashName').textContent!==skillName){
     text('dashName',skillName)
     el('dash').setAttribute('aria-label',skillName)
@@ -572,7 +572,7 @@ function frame(now:number){
   }
   field.classList.toggle('keyboard',controls.keyboardAim!==null)
   const preview=world.codes&&dashPreview(world.codes[0].program,world.heroes[0].p,
-    {...idle,...controls.direction(),aim:controls.keyboardAim??aim()})
+    {...idle,...controls.direction(),aim:controls.keyboardAim??aim()},world.shots)
   const past=panel.open||world.range?undefined:replay.show(world,acc)
   if(past){
     if(past.start)resetCamera(past.world.heroes[0].p)

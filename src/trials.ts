@@ -78,7 +78,16 @@ export const trials:Trial[]=[
   {id:'sync',name:'Разом',goal:'Мишени стоят на разном расстоянии. Попадите во все три с разницей не больше 0,15 с.',
     hint:'Время полёта — расстояние, делённое на speed. Дальней мишени нужен быстрый снаряд, ближней медленный.',
     total:3,unit:'из 3',start:home,still:true,foes:{1:{x:-4,y:-11},2:{x:208,y:134},3:{x:29,y:247}},
-    act:()=>({2:idle}),check:together(9)}
+    act:()=>({2:idle}),check:together(9)},
+  {id:'through',name:'Сквозь стену',goal:'Окажитесь в круге за стеной. На дорогу есть полсекунды с момента, когда вы сойдёте с места.',
+    hint:'self.jump(снаряд) переносит героя к своему снаряду. Проведите снаряд вокруг стены и прыгните.',
+    total:1,unit:'',start:{x:418,y:-105},foes:{},ring:{x:418,y:95,r:40},
+    check:(w,run)=>{
+      const {p}=w.heroes[0]
+      if(!run.hits.length&&distance(p,w.starts![0])>1)run.hits.push(run.ticks)
+      if(!run.hits.length)return 0
+      return distance(p,w.ring!)<=w.ring!.r?1:run.ticks-run.hits[0]>HZ/2?'Дорога заняла больше половины секунды':0
+    }}
 ]
 
 export type Mark={ops:number,energy:number}

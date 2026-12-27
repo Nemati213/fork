@@ -7,8 +7,8 @@ import {limits} from '../src/lab.ts'
 test('the text for an assistant shows only commands that compile',()=>{
   const text=brief(starter)
   // Wrap each single command from the description into the smallest program around it.
-  const commands=[...text.matchAll(/^(rocket\.\w+\(.*?\)|rocket = .*?\}\)|self\.dash\(.*?\)) —/gm)].map(m=>m[1])
-  assert.ok(commands.length>=6,commands.join('\n'))
+  const commands=[...text.matchAll(/^(rocket\.\w+\(.*?\)|rocket = .*?\}\)|self\.(?:dash|jump)\(.*?\)) —/gm)].map(m=>m[1])
+  assert.ok(commands.length>=6&&commands.includes('self.jump(rocket)'),commands.join('\n'))
   for(const command of commands){
     const create=command.includes('create')?'':'rocket = projectile.create({speed: 200, energy: 50})\n  '
     assert.equal(compile(`let rocket\non.press("LMB", () => {\n  ${create}${command}\n})`).ops.length,create?2:1,command)

@@ -158,6 +158,25 @@ def dash_and_mine():
     return game
 
 
+def teleport():
+    game = Program()
+    pearl = game.shot("pearl")
+
+    @game.press("Space")
+    def throw():
+        pearl.create(speed=420, energy=8, bounces=2)
+
+    @game.release("Space")
+    def land():
+        game.jump(pearl)
+
+    @game.press("LMB")
+    def fire():
+        game.shot("shot").create(speed=620, energy=28)
+
+    return game
+
+
 def freeze():
     game = Program()
 
@@ -210,6 +229,7 @@ def leech():
 
 EXAMPLES = {
     "Заморозка": freeze,
+    "Телепорт": teleport,
     "Ядовитый шип": thorn,
     "Кража энергии": leech,
     "Управляемая ракета": guided_rocket,

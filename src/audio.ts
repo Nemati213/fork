@@ -52,6 +52,7 @@ export function hear(w:World){
     let cue:Cue
     if(e.kind==='burst'||e.kind==='open'||e.kind==='blast')cue='burst'
     else if(e.kind==='shot'||e.kind==='dash')cue=e.kind
+    else if(e.kind==='jump')cue='dash'
     else if((e.kind==='hit'||e.kind==='chip')&&own)cue='hit'
     else if((e.kind==='pickup'||e.kind==='repair')&&!e.id)cue='pickup'
     else continue

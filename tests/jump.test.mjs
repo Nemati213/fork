@@ -1,0 +1,145 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {compile,samples,LabError} from '../src/lab-compiler.ts'
+import {HZ,idle,price,SKILL_COOLDOWN} from '../src/abilities.ts'
+import {createBattle,createLab,labState,step} from '../src/world.ts'
+import {berth,dashPreview,JUMP_COST,jumpCost,readProgram,VERSION} from '../src/lab.ts'
+import {along,distance,valid,walls} from '../src/map.ts'
+import {Room} from '../src/room.ts'
+import {Remote} from '../src/remote.ts'
+
+const pearl=(speed=300,energy=10,more='')=>`let a
+on.press("Space", () => { a = projectile.create({speed: ${speed}, energy: ${energy}${more}}) })
+on.release("Space", () => self.jump(a))`
+const throwing=(hold,rest={})=>t=>({...idle,...rest,dash:t<hold})
+function lab(code,p={x:0,y:40}){
+  const w=createLab(compile(code)),me=w.heroes[0]
+  me.p=me.prev={...p}
+  return w
+}
+const run=(w,steps,act)=>{for(let t=0;t<steps;t++)step(w,{0:act(t)})}
+
+test('the hero takes the place of his round, pays for the way and shares the cooldown with a dash',()=>{
+  const w=lab(pearl()+'\non.press("LMB", () => self.dash("back", 80))'),me=w.heroes[0]
+  // Both enemies on the line are out of the game.
+  for(const h of w.heroes)if(h.id)h.dead=1e6
+  run(w,30,throwing(40,{x:1}))
+  const {x}=me.p,shot=w.shots[0],preview=dashPreview(w.lab.program,me.p,idle,w.shots)
+  assert.equal(preview.end.x,shot.p.x)
+  assert.equal(preview.cost,preview.total)
+  run(w,11,t=>throwing(10,{x:1})(t))
+  const way=me.p.x-x
+  assert.ok(way>40)
+  assert.deepEqual(me.prev,me.p)
+  assert.equal(w.shots.length,0,'the round is used up')
+  const e=w.effects.find(e=>e.kind==='jump')
+  assert.deepEqual(e.end,me.p)
+  // The walk of this step is replaced, as with a dash.
+  const cost=price(distance(e.p,e.end))+JUMP_COST
+  assert.equal(w.lab.used,10+cost)
+  assert.equal(me.dashCool,SKILL_COOLDOWN)
+  assert.equal(jumpCost(240),82)
+  step(w,{0:{...idle,fire:true}})
+  assert.match(w.lab.error,/Рывок заряжается/)
+})
+
+test('a jump crosses a wall and always ends on free ground',()=>{
+  // Thrown over the corner of a block, the hero lands behind it.
+  const block=walls.find(v=>v.x===345),w=lab(pearl(200).replace('on.release',`on.hold("Space", () => a.turnToward(input.cursor, 720))\non.release`),{x:418,y:-105})
+  for(const h of w.heroes)if(h.id)h.dead=1e6
+  const at=s=>!s||s.p.x<530&&s.p.y<0?{x:560,y:-60}:s.p.y<70&&s.p.x>460?{x:530,y:140}:{x:418,y:95}
+  let landed
+  for(let t=0;t<230&&!landed;t++){
+    const s=w.shots[0],arrived=s&&s.p.y>70&&s.p.x<450
+    step(w,{0:{...idle,dash:!arrived,cursor:at(s)}})
+    landed=w.effects.find(e=>e.kind==='jump')
+  }
+  assert.ok(landed,w.lab.error)
+  const {p}=w.heroes[0]
+  assert.ok(p.y>block.y+block.h&&valid(p))
+  // Next to a wall the round fits and the hero does not.
+  let moved=0
+  for(const v of walls)for(const [x,y,aim] of [[v.x-10,v.y+v.h/2,0],[v.x+v.w+10,v.y+v.h/2,Math.PI],[v.x+v.w/2,v.y-10,Math.PI/2]]){
+    const spot=berth({p:{x,y},aim})
+    if(!spot)continue
+    moved++
+    assert.ok(valid(spot)&&distance(spot,{x,y})<=48)
+  }
+  assert.ok(moved>walls.length)
+  assert.deepEqual(berth({p:{x:0,y:40},aim:1}),along({x:0,y:40},1,0))
+})
+
+test('a refused jump changes nothing and the hero walks on',()=>{
+  const lone=lab(pearl().split('\n')[0]+'\non.press("LMB", () => { a = projectile.create({speed: 80, energy: 1}) })\non.press("Space", () => self.jump(a))'),me=lone.heroes[0]
+  step(lone,{0:{...idle,dash:true,x:1}})
+  assert.match(lone.lab.error,/Снаряда a нет на поле/)
+  assert.ok(me.p.x>4&&!me.dashCool&&lone.lab.used===0)
+  const poor=lab(pearl(300,40)),hero=poor.heroes[0]
+  for(const h of poor.heroes)if(h.id)h.dead=1e6
+  run(poor,35,throwing(99))
+  hero.energy=5
+  step(poor,{0:{...idle,x:1}})
+  assert.match(poor.lab.error,/На прыжок нужно \d+ энергии/)
+  assert.equal(poor.shots.length,1,'the round flies on')
+  assert.ok(hero.p.x>4&&hero.energy>5&&!hero.dashCool)
+})
+
+test('nothing on the way hits a jumping hero, everything at the new place does',()=>{
+  const fight=(wall,place)=>{
+    const w=createBattle(compile(pearl(600,10)))
+    w.crates=[];w.gems=[]
+    for(const h of w.heroes){h.dead=h.id?1e6:0;h.shield=0}
+    const me=w.heroes[0]
+    me.p=me.prev={x:-100,y:40}
+    run(w,16,throwing(99))
+    // A row of still rounds of another hero across the way or around the landing.
+    for(const x of wall)w.shots.push({owner:5,p:{x,y:40},aim:0,speed:0,power:3,life:99,radius:5,turn:0,bounces:0,split:false,blast:false})
+    step(w,{0:idle})
+    assert.ok(w.effects.some(e=>e.kind==='jump'))
+    return me
+  }
+  assert.equal(fight([-50,-20,0]).hp,100)
+  const target=fight([]).p.x
+  assert.equal(fight([target]).hp,97)
+})
+
+test('the compiler and outside data allow a jump only by a press or a release of a known round',()=>{
+  for(const [code,reason] of [['on.hold("Space", () => self.jump(a))',/при нажатии или отпускании/],['on.tick(p => self.jump(a))',/при нажатии или отпускании/],
+    ['on.tick(p => self.jump(p))',/self\.dash/],['on.release("Space", () => self.jump(b))',/self\.dash/],['on.release("Space", () => self.jump())',/self\.dash/],
+    ['on.hit(p => self.jump(a))',/on\.hit/]])
+    assert.throws(()=>compile('let a\non.press("Space", () => { a = projectile.create({speed: 300, energy: 9}) })\n'+code),
+      e=>e instanceof LabError&&reason.test(e.message),code)
+  const good=compile(pearl()),op=good.ops.at(-1)
+  assert.deepEqual(op,{event:'release',line:3,op:'jump',handle:'a',key:'Space'})
+  assert.deepEqual(readProgram(JSON.parse(JSON.stringify(good))),good)
+  for(const bad of [{...op,event:'tick'},{...op,event:'hold'},{...op,handle:'b'},{...op,after:100}])
+    assert.equal(typeof readProgram({version:VERSION,ops:[good.ops[0],bad]}),'string',JSON.stringify(bad))
+})
+
+test('the bundled teleport works in Lab and is predicted without a jump back over the network',()=>{
+  const source=samples.find(([n])=>n==='Телепорт')[1],w=lab(source)
+  for(const h of w.heroes)if(h.id)h.dead=1e6
+  run(w,40,throwing(25))
+  assert.ok(w.heroes[0].p.x>120&&!w.lab.error)
+  const wire=v=>JSON.parse(JSON.stringify(v)),MS=1000/HZ,room=new Room(),load={program:compile(source),title:'x'}
+  const seat=room.join('A',load,'a'),view=new Remote(seat.id,wire(load)),up=[],down=[]
+  room.tick()
+  for(const h of room.world.heroes)if(h.id!==seat.id)h.dead=1e7
+  const me=room.hero(seat.id)
+  me.p=me.prev={x:0,y:40}
+  let jumps=0,worst=0,shown=0
+  for(let t=1;t<HZ*6;t++){
+    view.settle(MS/1000)
+    up.push([t+4,wire([view.tick({...idle,dash:t%150>30&&t%150<55,aim:t<200?0:Math.PI})])])
+    while(up[0]?.[0]<=t)room.receive(seat,up.shift()[1])
+    room.tick()
+    jumps+=room.world.effects.filter(e=>e.kind==='jump').length
+    if(t%2===0)down.push([t+4,wire(room.snapshot(seat))])
+    while(down[0]?.[0]<=t)view.receive(down.shift()[1],t*MS)
+    shown+=view.effects(t*MS).filter(e=>e.kind==='jump').length
+    if(t>25)worst=Math.max(worst,Math.hypot(view.offset.x,view.offset.y))
+  }
+  assert.equal(jumps,3)
+  assert.equal(shown,3)
+  assert.ok(worst<.5,String(worst))
+})

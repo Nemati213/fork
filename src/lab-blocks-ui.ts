@@ -3,10 +3,10 @@ import {compile} from './lab-compiler.ts'
 import {dashDirections} from './abilities.ts'
 import {limits,type LabKey,type Trigger} from './lab.ts'
 
-const names:Record<Kind,string>={create:'Запустить снаряд',dash:'Рывок героя',turn:'Повернуть',split:'Разделить на осколки',
+const names:Record<Kind,string>={create:'Запустить снаряд',dash:'Рывок героя',jump:'Прыгнуть к снаряду',turn:'Повернуть',split:'Разделить на осколки',
   slow:'Замедлить',poison:'Отравить',drain:'Украсть энергию',
   stop:'Остановить',burst:'Взорвать',field:'Включить поле',shoot:'Выстрелить из объекта',push:'Притянуть (−), оттолкнуть (+)'}
-const hues:Record<Kind,string>={create:'#ffc176',dash:'#20c9b0',turn:'#74d7ec',split:'#c099ff',stop:'#8fa6c8',
+const hues:Record<Kind,string>={create:'#ffc176',dash:'#20c9b0',jump:'#5fe0a8',turn:'#74d7ec',split:'#c099ff',stop:'#8fa6c8',
   slow:'#79dbff',poison:'#b5ed78',drain:'#ffcf69',burst:'#ff8b7a',field:'#99e4ba',shoot:'#eea3d8',push:'#9ec6ff'}
 const events:[string,Trigger,LabKey?][]=[
   ['ЛКМ нажата','press','LMB'],['ЛКМ удерживается','hold','LMB'],['ЛКМ отпущена','release','LMB'],
