@@ -218,3 +218,39 @@ test('autonomous programs replay identically with reordered heroes',()=>{
     }
   }
 })
+
+test('two abilities of the plan need no engine changes: a closing fan and a delayed burst after a dash',()=>{
+  const names=['a','b','c','d','e'],fan=compile(`let ${names}
+on.press("LMB", () => {
+${names.map((n,i)=>`  ${n} = projectile.create({speed: 400, energy: 9, angle: ${-60+i*30}})`).join('\n')}
+})
+on.tick(p => { if (p.age >= 250) p.turnToward(input.cursor, 250) })`)
+  const w=createLab(fan),cursor={x:255,y:40},spread=()=>Math.max(...w.shots.map(s=>s.p.y))-Math.min(...w.shots.map(s=>s.p.y))
+  w.heroes[1].p=w.heroes[1].prev={x:-500,y:40};w.heroes[2].dead=1e6;w.heroes.splice(3)
+  const input={...idle,cursor}
+  step(w,{0:{...input,fire:true}})
+  assert.deepEqual(w.shots.map(s=>Math.round(s.aim*180/Math.PI)),[-60,-30,0,30,60])
+  let open=0,closed=Infinity
+  for(let i=0;i<75;i++){
+    step(w,{0:input})
+    if(spread()>open){open=spread();closed=open}
+    closed=Math.min(closed,spread())
+  }
+  assert.equal(w.shots.length,5)
+  assert.ok(open>200&&closed<open*.2,open+' → '+closed)
+
+  const pulse=createLab(compile(`let m
+on.press("Space", () => {
+  m = projectile.create({speed: 80, energy: 35})
+  m.stop()
+  self.dash("move", 160)
+})
+on.tick(p => { if (p.age >= 600) p.burst() })`)),start=pulse.heroes[0].p
+  let blast
+  for(let i=0;i<60;i++){
+    step(pulse,{0:{...idle,dash:i===0}})
+    blast??=pulse.effects.find(e=>e.kind==='blast')&&{i,p:pulse.effects.find(e=>e.kind==='blast').p}
+  }
+  assert.ok(Math.abs(blast.i-36)<=1)
+  assert.ok(Math.hypot(blast.p.x-start.x,blast.p.y-start.y)<3&&pulse.heroes[0].p.x>start.x+150)
+})

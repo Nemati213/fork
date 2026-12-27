@@ -2,7 +2,7 @@ import {dashDirections,HZ,MAX_SHOTS,SKILL_COOLDOWN} from './abilities.ts'
 import {MAX_PARAMS,samples} from './lab-compiler.ts'
 import {GRIP,limits,MAX_OPS} from './lab.ts'
 
-const from=(key:keyof typeof limits)=>limits[key].join('–')
+const from=(key:keyof typeof limits)=>limits[key].join(limits[key][0]<0?'…':'–')
 const shown=['Управляемая ракета','Рывок и мина','Дрон-стрелок']
 
 // Everything an outside assistant needs to write a program that compiles here.
@@ -14,7 +14,7 @@ export function brief(source:string,error=''){
 
 ОБЪЯВЛЕНИЯ (только на верхнем уровне)
 let rocket — имя для снаряда, без начального значения.
-const angle = 60 — число. Имя можно подставить вместо любого числа в командах и условиях.
+const angle = 60 — число. Имя можно подставить вместо любого числа в командах и условиях, в том числе с минусом.
 const angle = param(60, 20, 120) — число с ползунком: значение, минимум, максимум. До ${MAX_PARAMS} штук. Программа должна быть верной на всём диапазоне.
 
 СОБЫТИЯ (клавиши "LMB" и "Space")
@@ -24,7 +24,7 @@ on.release("LMB", () => { … }) — отпускание.
 on.tick(p => { … }) — каждый шаг для каждого своего созданного снаряда p. on.tick("Space", p => { … }) — только для созданных этой клавишей. В секунде ${HZ} шагов.
 
 КОМАНДЫ
-rocket = projectile.create({ speed: 220, energy: 40 }) — запуск из героя по прицелу. speed ${from('speed')} единиц/с, energy ${from('energy')} из запаса героя, это и урон. Живёт до 4 с. В on.tick создавать нельзя.
+rocket = projectile.create({ speed: 220, energy: 40 }) — запуск из героя по прицелу. speed ${from('speed')} единиц/с, energy ${from('energy')} из запаса героя, это и урон. Живёт до 4 с. По желанию третьим идёт angle: 30, отклонение от прицела на ${from('angle')} градусов, минус влево. Чтобы управлять несколькими снарядами, запустите каждый под своим именем. В on.tick создавать нельзя.
 self.dash("move", 160) — рывок героя на ${from('range')}, только в press и release. Направления: ${dashDirections.join(', ')}. Цена — квадрат пути / 800, перезарядка ${SKILL_COOLDOWN/HZ} с.
 rocket.turnToward(input.cursor, 180) — поворот к курсору, ${from('rate')} градусов/с. Вместо input.cursor можно self (вернуться к герою), rocket.nearest(200) (ближайший видимый противник) или rocket.incoming(200) (чужой выстрел), радиус ${from('radius')}.
 rocket.split(8, 360) — ${limits.count.join('–')} осколков в угле ${from('spread')}, остаток энергии делится между ними. Осколки больше не управляются.

@@ -8,20 +8,21 @@ export type LabKey='LMB'|'Space'
 export type Guard={after?:number,near?:number}
 type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard & (
   {op:'dash',direction:DashDirection,range:number} |
-  {op:'create',speed:number,energy:number} |
+  {op:'create',speed:number,energy:number,angle?:number} |
   {op:'turn',rate:number,nearest?:number,incoming?:boolean,home?:boolean} |
   {op:'field',size:number,mode:'absorb'|'reflect'} |
   {op:'shoot',power:number,interval:number} |
   {op:'stop'|'burst'} |
   {op:'split',count:number,spread:number}
 )
-export type Program={version:5,ops:Instruction[]}
+export const VERSION=6
+export type Program={version:typeof VERSION,ops:Instruction[]}
 export type LabState={
   program:Program,down:boolean,spaceDown:boolean,spent:number,notice:string,error:string,armed:boolean,blocked:number
 }
 export const labStarts=[{x:-145,y:40},{x:205,y:40},{x:50,y:212},{x:23,y:-110}]
 export const MAX_OPS=16
-export const limits={speed:[80,900],energy:[1,100],rate:[0,720],count:[2,MAX_SHOTS],spread:[0,360],
+export const limits={speed:[80,900],energy:[1,100],rate:[0,720],angle:[-180,180],count:[2,MAX_SHOTS],spread:[0,360],
   range:[40,240],
   after:[0,Math.floor((4*HZ-1)*1000/HZ)],radius:[1,320],size:[16,110],power:[1,40],interval:[150,4000]} as const
 const rad=Math.PI/180
@@ -46,7 +47,7 @@ export function checkOp(op:Instruction){
     case 'dash':
       if(op.handle!=='self'||(op.event!=='press'&&op.event!=='release'))return 'Рывок доступен только при нажатии или отпускании'
       return dashDirections.includes(op.direction)?check('range',op.range):'Неизвестное направление рывка'
-    case 'create':return check('speed',op.speed)||check('energy',op.energy)
+    case 'create':return check('speed',op.speed)||check('energy',op.energy)||(op.angle===undefined?'':check('angle',op.angle))
     case 'turn':return check('rate',op.rate)||(op.nearest===undefined?'':check('radius',op.nearest))
     case 'field':return check('size',op.size)||(['absorb','reflect'].includes(op.mode)?'':'Выберите absorb или reflect')
     case 'shoot':return check('power',op.power)||check('interval',op.interval)
@@ -56,14 +57,14 @@ export function checkOp(op:Instruction){
   }
 }
 
-const fields:Record<string,string[]>={dash:['direction','range'],create:['speed','energy'],turn:['rate','nearest','incoming','home'],
+const fields:Record<string,string[]>={dash:['direction','range'],create:['speed','energy','angle'],turn:['rate','nearest','incoming','home'],
   field:['size','mode'],shoot:['power','interval'],stop:[],burst:[],split:['count','spread']}
 
 // Accept a program built outside the editor. Known fields are copied one by one,
 // so nothing else from the data reaches the simulation. Returns a reason on failure.
 export function readProgram(value:unknown):Program|string{
   const data=value as {version?:unknown,ops?:unknown}|null
-  if(!data||typeof data!=='object'||data.version!==5||!Array.isArray(data.ops))return 'Нужна программа версии 5'
+  if(!data||typeof data!=='object'||data.version!==VERSION||!Array.isArray(data.ops))return 'Нужна программа версии '+VERSION
   if(!data.ops.length||data.ops.length>MAX_OPS)return 'Нужно от 1 до '+MAX_OPS+' команд'
   const ops:Instruction[]=[]
   for(const raw of data.ops as Record<string,unknown>[]){
@@ -80,7 +81,7 @@ export function readProgram(value:unknown):Program|string{
   if(!ops.some(op=>op.op==='create'||op.op==='dash'))return 'Добавьте создание снаряда или рывок'
   for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
     return 'Строка '+op.line+' · Нет создания снаряда '+op.handle
-  return {version:5,ops}
+  return {version:VERSION,ops}
 }
 
 // What all programs see in one step. With live positions a hero would react to the
@@ -141,7 +142,7 @@ export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number,
   lab.down=input.fire
   lab.spaceDown=input.dash
   if(me.dead)return
-  if(program.version!==5||program.ops.length>MAX_OPS){lab.error='Строка 1 · Недопустимая программа';return}
+  if(program.version!==VERSION||program.ops.length>MAX_OPS){lab.error='Строка 1 · Недопустимая программа';return}
   if(program.ops.some(op=>op.event!=='tick'&&op.key&&actions[op.key]==='press')){
     lab.spent=0;lab.error='';lab.notice=''
   }
@@ -200,7 +201,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
       energy-=op.energy
       used++
       if(s)delete s.handle
-      const shot=spawn({aim:input.aim,power:op.energy,speed:op.speed/HZ,radius:9,
+      const shot=spawn({aim:input.aim+(op.angle??0)*rad,power:op.energy,speed:op.speed/HZ,radius:9,
         turn:0,bounces:0,blast:false,split:false},position,me.id,w.tick)
       shot.life=4*HZ
       shot.born=w.tick

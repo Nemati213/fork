@@ -17,7 +17,7 @@ const modes={absorb:'Поглощает выстрелы',reflect:'Отража�
 const guards={always:'Каждый шаг',after:'Спустя время',near:'Когда цель рядом',both:'Спустя время, если цель рядом'}
 const sliders:[Key,string,keyof typeof limits,string][]=[
   ['after','Через','after',' мс'],['near','Цель ближе','radius',''],
-  ['speed','Скорость','speed',''],['energy','Энергия','energy',''],['range','Дальность','range',''],
+  ['speed','Скорость','speed',''],['energy','Энергия','energy',''],['angle','Угол','angle','°'],['range','Дальность','range',''],
   ['nearest','Радиус поиска','radius',''],['rate','Поворот','rate','°/с'],['count','Осколки','count',''],['spread','Разлёт','spread','°'],
   ['size','Радиус','size',''],['power','Сила','power',''],['interval','Пауза','interval',' мс']]
 
@@ -51,7 +51,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     return node
   }
   function slider(ops:Op[],index:number,key:Key,title:string,limit:keyof typeof limits,unit:string){
-    const value=(ops[index] as Record<string,unknown>)[key] as number
+    const value=((ops[index] as Record<string,unknown>)[key]??0) as number
     const own=tunedBy(source(),index,ops[index],key),[min,max]=own??limits[limit]
     const row=document.createElement('label'),range=document.createElement('input'),out=document.createElement('b')
     Object.assign(range,{type:'range',min:String(min),max:String(max),step:'1',value:String(value)})
@@ -61,7 +61,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     out.textContent=value+unit
     range.oninput=()=>{
       if(change({set:index,op:{...now()[index],[key]:Number(range.value)} as Op},'slide'))out.textContent=range.value+unit
-      else range.value=String((now()[index] as Record<string,unknown>)[key])
+      else range.value=String((now()[index] as Record<string,unknown>)[key]??0)
     }
     range.onchange=()=>write(source(),'settle',false)
     row.append(title,range,out)
@@ -107,7 +107,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     if(op.op==='dash')node.append(choice('Направление рывка',Object.fromEntries(dashDirections.map(d=>[d,directions[d]])),
       op.direction,index+':direction',direction=>set({direction})))
     if(op.op==='field')node.append(choice('Что делает поле',modes,op.mode,index+':mode',mode=>set({mode})))
-    for(const [key,label,limit,unit] of sliders)if((op as Record<string,unknown>)[key]!==undefined)
+    for(const [key,label,limit,unit] of sliders)if((op as Record<string,unknown>)[key]!==undefined||key==='angle'&&op.op==='create')
       node.append(slider(ops,index,key,label,limit,unit))
     return node
   }

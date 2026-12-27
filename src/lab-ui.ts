@@ -27,7 +27,7 @@ function complete(ctx:CompletionContext){
   const source=ctx.state.doc.toString()
   const names=Array.from(source.matchAll(/\blet\s+(\w+(?:\s*,\s*\w+)*)/g),m=>m[1].split(/\s*,\s*/)).flat()
   const params=Array.from(source.matchAll(/on\.tick\s*\(\s*(?:["'](?:Space|LMB)["']\s*,\s*)?\(?\s*(\w+)/g),m=>m[1])
-  const entries=['on.press','on.hold','on.release','on.tick','projectile.create','input.cursor','self.dash','speed','energy',
+  const entries=['on.press','on.hold','on.release','on.tick','projectile.create','input.cursor','self.dash','speed','energy','angle',
     ...params.flatMap(p=>[p+'.age',p+'.near']),
     ...new Set([...names,...params].flatMap(n=>['turnToward','split','stop','nearest','incoming','burst','shoot','field'].map(key=>n+'.'+key)))]
   return {from:token?.from??ctx.pos,options:entries.map(label=>({label,type:label.includes('.')?'method':'property'}))}
@@ -250,6 +250,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     else if(mouseOps.some(op=>op.op==='shoot'))text('labGesture','Отправьте дрона к мишеням')
     else if(mouseOps.some(op=>op.op==='stop')&&mouseOps.some(op=>op.near!==undefined))text('labGesture','Поставьте мину на пути бота')
     else if(mouseOps.some(op=>op.op==='turn'&&op.nearest!==undefined))text('labGesture','Стреляйте чуть в сторону от цели')
+    else if(mouseOps.some(op=>op.op==='turn'&&op.event==='tick'&&op.nearest===undefined))text('labGesture','Выстрелите и ведите курсором')
     else if(mouseOps.some(op=>op.after!==undefined))text('labGesture','Запустите снаряд с таймером')
     else if(mouseOps.some(op=>op.op==='dash'))text('labGesture','Рывок')
     if(spaceOps.length){

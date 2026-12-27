@@ -1,6 +1,6 @@
 import {parse,type Node,type Expression,type Statement} from 'acorn'
 import {dashDirections} from './abilities.ts'
-import {checkOp,limits,MAX_OPS,type Program,type Trigger,type Guard,type LabKey} from './lab.ts'
+import {checkOp,limits,MAX_OPS,VERSION,type Program,type Trigger,type Guard,type LabKey} from './lab.ts'
 
 type Context=Guard & {key?:LabKey}
 
@@ -131,6 +131,16 @@ on.press("LMB", () => {
 on.tick(p => {
   if (p.age >= out) p.turnToward(self, 400)
 })`],
+  ['Клещи',`let left, right
+
+on.press("LMB", () => {
+  left = projectile.create({ speed: 420, energy: 18, angle: -70 })
+  right = projectile.create({ speed: 420, energy: 18, angle: 70 })
+})
+
+on.tick(p => {
+  if (p.age >= 200) p.turnToward(input.cursor, 230)
+})`],
   ['Рывок и мина',`let mine, shot
 
 on.press("Space", () => {
@@ -168,6 +178,11 @@ export class LabError extends Error{
     super(message)
     this.line=line
   }
+}
+// A whole number may have a minus in front of it.
+const literal=(e:Node):number=>{
+  const {type,operator,argument,value}=e as Node & {operator?:string,argument?:Node,value?:unknown}
+  return type==='Literal'&&typeof value==='number'?value:type==='UnaryExpression'&&operator==='-'&&argument!.type==='Literal'?-literal(argument!):NaN
 }
 function line(node:Node){return node.loc!.start.line}
 function fail(node:Node,message:string):never{throw new LabError(line(node),message)}
@@ -217,14 +232,15 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     throw new LabError(err.loc?.line??1,err.loc?'Проверьте синтаксис около столбца '+(err.loc.column+1):'Слишком сложная запись')
   }
   const ops:Program['ops']=[],handles=new Set<string>(),constants=new Map<string,number>()
-  function number(e:Expression){
-    if(e.type==='Literal'&&typeof e.value==='number')return e.value
+  function number(e:Expression):number{
+    if(!Number.isNaN(literal(e)))return literal(e)
+    if(e.type==='UnaryExpression'&&e.operator==='-'&&e.argument.type==='Identifier')return -number(e.argument)
     if(e.type==='Identifier'&&constants.has(e.name))return constants.get(e.name)!
     return fail(e,'Укажите число или числовую константу')
   }
   function tunable(name:string,e:Expression){
     if(e.type!=='CallExpression')return number(e)
-    const nums=e.arguments.map(a=>a.type==='Literal'&&typeof a.value==='number'?a.value:NaN)
+    const nums=e.arguments.map(literal)
     if(e.callee.type!=='Identifier'||e.callee.name!=='param'||nums.length!==3||!nums.every(Number.isInteger))
       return fail(e,'Ожидается param(значение, минимум, максимум) из целых чисел')
     const [value,min,max]=nums
@@ -241,19 +257,20 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
       const {object,method,args}=call(e.right)
       const options=args[0]
       if(object!=='projectile'||method!=='create'||args.length!==1||options.type!=='ObjectExpression')
-        return fail(e,'Ожидается projectile.create({ speed, energy })')
+        return fail(e,'Ожидается projectile.create({ speed, energy }) и по желанию angle')
       const values=new Map<string,number>()
       for(const p of options.properties){
         if(p.type!=='Property'||p.kind!=='init'||p.computed||p.key.type!=='Identifier'||
-          !['speed','energy'].includes(p.key.name)||values.has(p.key.name))
-          return fail(p,'Укажите speed и energy по одному разу')
-        const key=p.key.name as 'speed'|'energy'
+          !['speed','energy','angle'].includes(p.key.name)||values.has(p.key.name))
+          return fail(p,'Укажите speed, energy и, если нужен, angle по одному разу')
+        const key=p.key.name as 'speed'|'energy'|'angle'
         const value=number(p.value),[min,max]=limits[key]
         if(!Number.isInteger(value)||value<min||value>max)return fail(p,key+' — целое число от '+min+' до '+max)
         values.set(key,value)
       }
-      if(values.size!==2)return fail(options,'Нужны оба параметра speed и energy')
-      return {event,line:line(e),op:'create',handle,speed:values.get('speed')!,energy:values.get('energy')!}
+      if(!values.has('speed')||!values.has('energy'))return fail(options,'Нужны оба параметра speed и energy')
+      return {event,line:line(e),op:'create',handle,speed:values.get('speed')!,energy:values.get('energy')!,
+        ...(values.has('angle')&&{angle:values.get('angle')!})}
     }
     const {object:handle,method,args}=call(e)
     if(handle==='self'){
@@ -353,5 +370,5 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
   if(!ops.some(op=>op.op==='create'||op.op==='dash'))throw new LabError(1,'Добавьте projectile.create или self.dash')
   for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
     throw new LabError(op.line,'Нет создания снаряда '+op.handle)
-  return {version:5,ops}
+  return {version:VERSION,ops}
 }

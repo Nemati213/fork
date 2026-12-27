@@ -5,14 +5,14 @@ import type {Program,LabKey,Trigger} from './lab.ts'
 // Blocks and code are two views of one program. A block edit describes the
 // wanted commands, and revise() finds the text that compiles to exactly them.
 export type Op=Program['ops'][number]
-const keys=['event','key','op','handle','speed','energy','rate','nearest','incoming','home','size','mode','power','interval',
+const keys=['event','key','op','handle','speed','energy','angle','rate','nearest','incoming','home','size','mode','power','interval',
   'count','spread','direction','range','after','near'] as const
 export type Key=typeof keys[number]
 type Value=string|number|boolean|undefined
-// An absent option and false mean the same.
+// An absent option and false mean the same, a launch without an angle is straight.
 function read(op:Op,key:Key){
   const value=(op as Partial<Record<Key,Value>>)[key]
-  return value===false?undefined:value
+  return value===false||key==='angle'&&!value?undefined:value
 }
 // In on.tick the name is only a parameter of the function, so it never matters.
 const plain=(op:Op)=>JSON.stringify(keys.map(key=>key==='handle'&&op.event==='tick'?null:read(op,key)??null))
@@ -21,7 +21,7 @@ export const sameGroup=(a:Op,b:Op)=>a.event===b.event&&a.key===b.key
 
 function command(op:Op,name:string){
   switch(op.op){
-    case 'create':return `${name} = projectile.create({ speed: ${op.speed}, energy: ${op.energy} })`
+    case 'create':return `${name} = projectile.create({ speed: ${op.speed}, energy: ${op.energy}${op.angle?', angle: '+op.angle:''} })`
     case 'dash':return `self.dash("${op.direction}", ${op.range})`
     case 'turn':{
       const target=op.home?'self':op.nearest===undefined?'input.cursor':`${name}.${op.incoming?'incoming':'nearest'}(${op.nearest})`
@@ -68,6 +68,7 @@ export function print(ops:Op[]){
 
 type Tree=Node & Record<string,any>
 type Command={expr:Tree,path:Tree[],fn:Tree}
+const whole=(n:Tree):number=>n.type==='UnaryExpression'?-n.argument.value:n.value
 type Constant={value?:Tree,range?:[number,number]}
 type Cut={from:number,to:number,insert:string}
 
@@ -88,8 +89,7 @@ function outline(source:string){
   count(tree)
   for(const node of tree.body as Tree[]){
     if(node.type==='VariableDeclaration'&&node.kind==='const')for(const {id,init} of node.declarations)
-      constants.set(id.name,init.type==='Literal'?{value:init}:init.type==='CallExpression'?
-        {value:init.arguments[0],range:[init.arguments[1].value,init.arguments[2].value]}:{})
+      constants.set(id.name,init.type==='CallExpression'?{value:init.arguments[0],range:init.arguments.slice(1).map(whole)}:init.type==='Identifier'?{}:{value:init})
     if(node.type!=='ExpressionStatement')continue
     const fn=node.expression.arguments.at(-1) as Tree
     const visit=(stmt:Tree,path:Tree[])=>{
@@ -172,8 +172,14 @@ function setCuts(o:Outline,i:number,was:Op,now:Op):Cut[]|undefined{
   }
   for(const key of keys){
     if(read(was,key)===read(now,key)||key==='home'||key==='incoming'||target&&key==='nearest'||key==='handle'&&was.event==='tick')continue
-    const value=read(now,key),place=o.locate(i,was,key),node=place?.node
-    if(!node||value===undefined)return
+    const value=read(now,key)??(key==='angle'?0:undefined),place=o.locate(i,was,key),node=place?.node
+    if(value===undefined)return
+    if(!node&&key==='angle'){
+      const at=(expr.right.arguments[0].properties as Tree[]).at(-1)!.end
+      cuts.push({from:at,to:at,insert:', angle: '+value})
+      continue
+    }
+    if(!node)return
     const c=o.own(node)
     if(c&&(!c.range||(value as number)>=c.range[0]&&(value as number)<=c.range[1]))
       cuts.push({from:c.value!.start,to:c.value!.end,insert:String(value)})

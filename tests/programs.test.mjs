@@ -87,8 +87,8 @@ test('a program from outside is copied field by field and refused with a reason'
   const base=()=>JSON.parse(JSON.stringify(compile(starter)))
   const edit=change=>{const p=base();change(p);return readProgram(p)}
   assert.equal('evil' in edit(p=>{p.ops[0].evil=1;p.extra=1}).ops[0],false)
-  for(const value of [null,5,[],{},{version:4,ops:[]},{version:5,ops:[]},{version:5,ops:[null]},{version:5,ops:[{op:'constructor',line:1}]},
-    {version:5,ops:Array(17).fill(base().ops[0])}])assert.equal(typeof readProgram(value),'string')
+  for(const value of [null,5,[],{},{version:5,ops:base().ops},{version:6,ops:[]},{version:6,ops:[null]},{version:6,ops:[{op:'constructor',line:1}]},
+    {version:6,ops:Array(17).fill(base().ops[0])}])assert.equal(typeof readProgram(value),'string')
   assert.match(edit(p=>{p.ops[0].speed=9999}),/Строка 4.*speed/)
   assert.match(edit(p=>{p.ops[0].energy='40'}),/energy/)
   assert.match(edit(p=>{p.ops[1].handle='other'}),/Нет создания снаряда other/)

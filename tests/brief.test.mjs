@@ -22,7 +22,7 @@ test('every method and limit of the engine is named, the program and its error c
   const text=brief('let mine // моя','Строка 1 · Добавьте projectile.create')
   const used=new Set(samples.flatMap(([,s])=>[...s.matchAll(/\.(\w+)\(/g)].map(m=>m[1])))
   for(const method of [...used,'press','hold','release','tick','param'])assert.ok(text.includes(method+'('),method)
-  for(const [key,range] of Object.entries(limits))assert.ok(text.includes(range.join('–')),key)
+  for(const [key,range] of Object.entries(limits))assert.ok(text.includes(range.join(range[0]<0?'…':'–')),key)
   assert.match(text,/МОЯ ПРОГРАММА СЕЙЧАС\nlet mine \/\/ моя\n\nОШИБКА\nСтрока 1/)
   assert.doesNotMatch(brief(starter),/ОШИБКА|undefined|NaN/)
   assert.ok(text.length<8000,String(text.length))

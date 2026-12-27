@@ -58,6 +58,19 @@ on.press("LMB", () => { shot = projectile.create({speed, energy}) })`
   assert.equal(set(short,0,{speed:700}),short.replace('{speed,','{speed: 700,'))
 })
 
+test('a launch angle appears, changes and keeps its setting',()=>{
+  const source=sample('Дробовик'),turned=set(source,0,{angle:-45})
+  assert.match(turned,/energy: 35, angle: -45\n/)
+  assert.equal(set(turned,0,{angle:30}),turned.replace('-45','30'))
+  const tuned=turned.replace('-45','-a').replace('let shot','let shot\nconst a = param(20, -90, 90)')
+  assert.equal(compile(tuned).ops[0].angle,-20)
+  assert.match(set(tuned,0,{angle:10}),/angle: 10/)
+  const direct=tuned.replace('-a','a')
+  assert.deepEqual(tunedBy(direct,0,compile(direct).ops[0],'angle'),[-90,90])
+  assert.match(set(direct,0,{angle:-60}),/param\(-60, -90, 90\)/)
+  assert.throws(()=>compile(direct.replace('-90, 90','-190, 90')),/a = -190/)
+})
+
 test('the slider of a block obeys the range of the author',()=>{
   const source=sample('Дробовик'),{ops}=compile(source)
   assert.deepEqual(tunedBy(source,1,ops[1],'count'),[3,12])
@@ -164,7 +177,7 @@ test('random block edits always give exactly the asked commands',()=>{
   const random=n=>((seed=Math.imul(seed,1103515245)+12345&0x7fffffff)>>>12)%n
   const events=[['press','LMB'],['hold','LMB'],['release','LMB'],['press','Space'],['release','Space'],['tick'],['tick','LMB']]
   const fields={speed:'speed',energy:'energy',rate:'rate',count:'count',spread:'spread',range:'range',after:'after',near:'radius',
-    nearest:'radius',size:'size',power:'power',interval:'interval'}
+    nearest:'radius',size:'size',power:'power',interval:'interval',angle:'angle'}
   let kept=0,total=0
   for(const [name,start] of samples){
     let source='// метка\n'+start

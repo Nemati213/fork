@@ -92,6 +92,22 @@ def boomerang():
     return game
 
 
+def pincers():
+    game = Program()
+
+    @game.press("LMB")
+    def launch():
+        for name, angle in (("left", -70), ("right", 70)):
+            game.shot(name).create(speed=420, energy=18, angle=angle)
+
+    @game.tick()
+    def close(p):
+        with p.after(200):
+            p.turn_toward(game.cursor, 230)
+
+    return game
+
+
 def dash_and_mine():
     game = Program()
     bomb, shot = game.shot("mine"), game.shot("shot")
@@ -120,6 +136,7 @@ EXAMPLES = {
     "Перехватчик": interceptor,
     "Дрон-стрелок": drone,
     "Бумеранг": boomerang,
+    "Клещи": pincers,
     "Рывок и мина": dash_and_mine,
 }
 
