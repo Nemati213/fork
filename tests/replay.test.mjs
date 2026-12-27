@@ -69,15 +69,16 @@ test('several network frames of one step keep every effect once',()=>{
   assert.deepEqual(replay.frames.map(f=>[f.tick,f.effects.map(e=>e.id)]),[[5,[1,2]],[6,[]]])
 })
 
-test('a player of a network battle sees the same, with the killer under his local number',()=>{
+for(const rate of [60,30])test('a player of a network battle sees the same at '+rate+' frames a second, the fatal hit included',()=>{
   const wire=v=>JSON.parse(JSON.stringify(v)),MS=1000/HZ,room=new Room(),load={kit:kits[0]}
   room.join('A',load,'a')
   const seat=room.join('B',load,'b'),view=new Remote(seat.id,wire(load)),replay=new Replay(),times=[],bursts=[]
-  let starts=0,ended=false
+  let starts=0,span=0,ended=false
   for(let t=1;t<HZ*90&&!ended;t++){
     room.receive(seat,wire([view.tick(idle)]))
     room.tick()
     if(t%2===0)view.receive(wire(room.snapshot(seat)),t*MS)
+    if(t%(HZ/rate))continue
     const w=view.view(t*MS)
     if(!w)continue
     w.effects=view.effects(t*MS)
@@ -87,11 +88,35 @@ test('a player of a network battle sees the same, with the killer under his loca
       starts+=Number(past.start)
       times.push(past.world.tick+past.fraction)
       assert.equal(past.world.focus,view.swap(room.hero(seat.id).killer))
-      bursts.push(...past.fresh.flatMap(f=>f.effects.filter(e=>e.kind==='hit'&&e.id===0)))
+      bursts.push(...past.fresh.flatMap(f=>f.effects.filter(e=>e.kind==='burst'&&e.id===0)))
+      // The hero stands in the picture until the hit that kills him arrives.
+      assert.ok(!past.world.heroes[0].dead||past.world===undefined||past.world.effects.some(e=>e.kind==='burst'&&e.id===0))
+      span=replay.frames.at(-1).tick-replay.frames[0].tick
     }else ended=starts>0
   }
   assert.ok(ended,'the hero dies and returns')
   assert.equal(starts,1)
-  assert.ok(times.length>60&&times.every((t,i)=>!i||t>=times[i-1]))
-  assert.ok(bursts.length>0,'the hits are in the record')
+  assert.ok(span>60&&span<=71,'1.2 seconds at any frame rate: '+span)
+  assert.ok(times.length>rate*.9&&times.every((t,i)=>!i||t>=times[i-1]))
+  assert.equal(bursts.length,1)
+})
+
+test('a pause, a stalled connection and a missing effect do not spoil the record',()=>{
+  const replay=new Replay(),w=create()
+  step(w,{})
+  const frame=(tick,effects=[],dead=0)=>({...w,tick,effects,heroes:w.heroes.map((h,i)=>i?h:{...h,dead})}),spark={kind:'shot',id:0,p:{x:0,y:0}}
+  for(let t=100;t<150;t++)replay.feed(frame(t))
+  // The Lab was open for a while.
+  replay.feed(frame(400))
+  assert.deepEqual(replay.frames.map(f=>f.tick),[400])
+  for(let i=0;i<5000;i++)replay.feed(frame(401,[spark]))
+  assert.ok(replay.frames.at(-1).effects.length<=200)
+  // The burst never comes. The record still ends and is shown.
+  for(let t=402;t<440;t++)replay.feed(frame(t,[],t<410?0:RETURN-(t-410)))
+  assert.ok(replay.frames.at(-1).tick<=422)
+  assert.ok(replay.show(frame(440,[],60),0))
+  // A player who joins while his hero is dead has nothing to see.
+  const late=new Replay()
+  for(let t=1;t<50;t++)late.feed(frame(t,[],RETURN-t))
+  assert.equal(late.show(frame(50,[],50),0),undefined)
 })

@@ -59,6 +59,16 @@ test('what Lab cannot repeat is said in comments, a strange name stays inside it
   const code=kitCode({...examples[2],speed:26,curve:50,layout:'row'})
   for(const word of ['Скорость','Волны','поворота','веером'])assert.match(code,new RegExp('^// .*'+word,'m'),word)
   assert.doesNotMatch(kitCode({...examples[0],speed:15}),/\/\/ (Скорость|Волны)/)
+  // Everything that acts in another way is named.
+  const base={...examples[0],speed:12}
+  for(const [change,word] of [[{blast:true,count:1},'у стены его нет'],[{split:true,bounce:true},'не отскакивают'],
+    [{action:'pulse',origin:'end',wait:20},'не идёт за героем'],[{action:'copy',count:9,split:true,power:24,direction:'stay'},'Эхо собрано из осколков']])
+    assert.ok(kitCode({...base,...change}).includes(word),word)
+  // The echo keeps the side the barrels look to, delayed drones wait.
+  const side=compile(kitCode({...base,layout:'manual',angles:Array(9).fill(90),count:9,power:24,action:'copy',range:80})).ops
+  assert.ok(side.filter(o=>o.key==='Space'&&o.op==='create').every(o=>o.angle===90))
+  const drones=compile(kitCode({...base,action:'orbit',wait:45,force:36})).ops
+  assert.equal(drones.find(o=>o.op==='shoot').after,750)
   const odd=kitCode({...examples[0],name:'a\nlet x'})
   assert.ok(compile(odd))
 })

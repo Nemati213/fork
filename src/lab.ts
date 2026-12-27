@@ -292,7 +292,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
   let energy=me.energy,notice=lab.notice
   // A successful dash replaces the walking step. On failure keep normal movement.
   let dashCool=me.dashCool
-  let position=!dashCool&&active.some(op=>op.op==='dash'||op.op==='jump')?me.prev:me.p,jumped=false
+  let position=!dashCool&&active.some(op=>op.op==='dash'||op.op==='jump')?me.prev:me.p,jumped=false,{aim}=input
   const instance=target?{...target}:undefined
   const shots=w.shots.slice()
   const effects:Effect[]=[],moves:[number,Point][]=[]
@@ -338,6 +338,8 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
       effects.push({kind:'jump',id:me.id,p:position,end})
       position=end
       jumped=true
+      // From the new place the cursor lies in another direction.
+      if(input.cursor&&distance(end,input.cursor)>1)aim=angle(end,input.cursor)
       notice='Прыжок к снаряду · −'+cost+' энергии'
       continue
     }
@@ -348,7 +350,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
       energy-=cost
       used++
       if(s)delete s.handle
-      const shot=spawn({aim:input.aim+(op.angle??0)*rad,power:op.energy,speed:op.speed/HZ,radius:BODY,
+      const shot=spawn({aim:aim+(op.angle??0)*rad,power:op.energy,speed:op.speed/HZ,radius:BODY,
         turn:0,bounces:op.bounces??0,blast:false,split:false},position,me.id,w.tick)
       shot.life=4*HZ
       shot.born=w.tick

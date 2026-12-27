@@ -219,6 +219,34 @@ on.release("Space", () => {
 on.press("LMB", () => {
   shot = projectile.create({ speed: 620, energy: power })
 })`],
+  ['Налёт',`let home, charge, shot
+
+on.press("Space", () => {
+  home = projectile.create({ speed: 80, energy: 3 })
+  home.stop()
+  self.dash("aim", 160)
+})
+
+on.press("LMB", () => {
+  shot = projectile.create({ speed: 820, energy: 20 })
+})
+
+on.release("Space", () => {
+  charge = projectile.create({ speed: 80, energy: 16 })
+  charge.burst()
+  self.jump(home)
+})`],
+  ['Косой дубль',`let first, wing, second
+
+on.press("LMB", () => {
+  first = projectile.create({ speed: 370, energy: 22 })
+  wing = projectile.create({ speed: 480, energy: 3, angle: -75 })
+})
+
+on.release("LMB", () => {
+  self.jump(wing)
+  second = projectile.create({ speed: 650, energy: 22 })
+})`],
   ['Рывок и мина',`let mine, shot
 
 on.press("Space", () => {

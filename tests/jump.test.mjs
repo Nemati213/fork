@@ -143,3 +143,32 @@ test('the bundled teleport works in Lab and is predicted without a jump back ove
   assert.equal(shown,3)
   assert.ok(worst<.5,String(worst))
 })
+
+test('the raid returns and leaves a charge, the slanted double hits from two sides at once',()=>{
+  const code=name=>samples.find(([n])=>n===name)[1]
+  const duel=(name,gap)=>{
+    const w=createBattle(compile(code(name)))
+    w.crates=[];w.gems=[]
+    for(const h of w.heroes){h.dead=h.id>1?1e6:0;h.shield=0}
+    const [me,foe]=w.heroes
+    me.p=me.prev={x:-175,y:40}
+    foe.p=foe.prev={x:-175+gap,y:40}
+    return {w,me,foe}
+  }
+  const raid=duel('Налёт',240),aim={cursor:{x:65,y:40},aim:0}
+  for(let t=0;t<90;t++){
+    step(raid.w,{0:{...idle,...aim,dash:t<72,fire:t>5&&t<9}})
+    if(t===40)assert.ok(raid.me.p.x>-30,'the dash went in')
+  }
+  assert.ok(distance(raid.me.p,{x:-175,y:40})<1,raid.w.codes[0].error)
+  // 20 by the shot and the charge of 12 next to the pursuer.
+  assert.equal(raid.foe.hp,100-20-12)
+  const pair=duel('Косой дубль',350),hits=[]
+  for(let t=0;t<90;t++){
+    step(pair.w,{0:{...idle,cursor:{x:175,y:40},aim:Math.atan2(40-pair.me.p.y,175-pair.me.p.x),fire:t<22}})
+    if(pair.w.effects.some(e=>e.kind==='hit'&&e.id===1))hits.push(t)
+  }
+  assert.equal(pair.foe.hp,100-44)
+  assert.ok(hits.at(-1)-hits[0]<10,hits.join())
+  assert.ok(Math.abs(pair.me.p.y-40)>100)
+})

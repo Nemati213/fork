@@ -103,6 +103,8 @@ window.onkeydown=e=>{
   if(inLab){if(!e.defaultPrevented)lab?.keydown(e);return}
   if(el<HTMLDialogElement>('saveDialog').open||el<HTMLDialogElement>('netDialog').open)return
   if(e.metaKey||e.altKey||e.ctrlKey)return
+  // Tab closes the workshop. Shift+Tab walks over its buttons, and from then on Tab does too.
+  if(e.code==='Tab'&&panel.open&&(e.shiftKey||walking)){walking=true;return}
   if(e.code==='Escape'||e.code==='Tab'){
     e.preventDefault()
     if(e.repeat)return
@@ -165,8 +167,9 @@ function keyButtons(){
   text('arrows',[8,7,9,10].map(i=>keyName(bindings[i])).join(' '))
   el('hint').querySelector('kbd')!.textContent=bindings.slice(0,4).map(keyName).join('')
 }
+let walking=false
 function show(next:string){
-  redraw=true
+  redraw=true;walking=false
   release();capture=-1;notice='';expires=0;mode=next
   const over=world.mode==='round'&&world.tick>=ROUND
   const editing=mode==='builder'
@@ -207,8 +210,14 @@ function show(next:string){
   if(!panel.open)panel.showModal()
   el(editing?'applyKit':'resume').focus({preventScroll:true})
 }
+// Nothing of one battle may show up in another.
+function forget(){
+  recap.clear();replay.clear()
+  offer.until=0
+  replaying=false
+}
 function switchTo(range:boolean){
-  recap.clear();replay.clear();offer.until=0
+  forget()
   if(online){
     // Practice runs locally while the hero waits in the network battle.
     world=range?create(current,'range'):match
@@ -319,7 +328,7 @@ function joinNet(host:string,name:string,loadout:Loadout){
     for(const p of game.remote.players)names[game.remote.swap(p.id)]=p.human?p.name:botNames[game.remote.swap(p.id)]
     names[0]='Вы'
     rankingKey=''
-    if(dialog.open){recap.clear();dialog.close();if(panel.open)panel.close();started=true;acc=0}
+    if(dialog.open){forget();dialog.close();if(panel.open)panel.close();started=true;acc=0}
   })
 }
 el('codeMode').onclick=async()=>{

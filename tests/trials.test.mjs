@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {idle,HZ} from '../src/abilities.ts'
 import {compile,samples} from '../src/lab-compiler.ts'
-import {Attempt,better,readMarks,trials} from '../src/trials.ts'
+import {Attempt,better,merge,readMarks,trials} from '../src/trials.ts'
 import {angle,obstruction,valid} from '../src/map.ts'
 
 const shot=(speed,energy,more='')=>`let a\non.press("LMB", () => { a = projectile.create({speed: ${speed}, energy: ${energy}${more}}) })`
@@ -159,7 +159,24 @@ test('poison drops are not hits and attempts repeat exactly',()=>{
   assert.deepEqual(twice[0],twice[1])
 })
 
+test('a late jump fails and the counter of energy tells the truth',()=>{
+  const [source]=solutions.through[1]
+  let left=0
+  const late=play('through',source,(t,w)=>{
+    const s=w.shots[0],ready=!!s&&!s.speed
+    if(ready)left++
+    // Leaves the place first and jumps 31 steps later.
+    return {fire:t<3,at:round(s),x:ready?1:0,dash:left>32}
+  })
+  assert.match(late.lost,/больше половины секунды/)
+  const all=play('thrift',shot(540,90),t=>({fire:t<3}),90)
+  assert.equal(all.status,'90 энергии из 90')
+  assert.ok(!all.mark&&!all.lost)
+})
+
 test('marks keep the best of two numbers and survive bad data',()=>{
+  assert.deepEqual(merge({corner:{ops:5,energy:50},pull:{ops:1,energy:9}},{corner:{ops:3,energy:60},sync:{ops:2,energy:2}}),
+    {corner:{ops:3,energy:50},pull:{ops:1,energy:9},sync:{ops:2,energy:2}})
   assert.deepEqual(better(undefined,{ops:5,energy:40}),{ops:5,energy:40})
   assert.deepEqual(better({ops:5,energy:40},{ops:3,energy:60}),{ops:3,energy:40})
   assert.deepEqual(readMarks('{"corner":{"ops":3,"energy":40},"volley":{"ops":0,"energy":1},"else":{"ops":1,"energy":1}}'),{corner:{ops:3,energy:40}})

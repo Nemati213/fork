@@ -54,7 +54,7 @@ export const trials:Trial[]=[
     total:1,unit:'',start:{x:140,y:-12},still:true,bot:2,foes:{2:{x:528,y:-12}},
     act:({heroes:[,,h]},{quiet})=>({2:walk(h.p,{x:528,y:quiet>=2*HZ&&(quiet-2*HZ)%110<60?200:-12},1)}),
     check:(w,run)=>run.quiet>=2*HZ?struck(w).length:0},
-  {id:'runner',name:'Бегун',goal:'Попадите в бегуна три раза за 3 секунды. Один залп считается за один раз.',
+  {id:'runner',name:'Бегун',goal:'Попадите в бегуна три раза за 3 секунды. Попадания чаще трёх в секунду считаются за одно.',
     hint:'turnToward(p.nearest(200), 300) в on.tick ведёт снаряд к цели сам. Медленный снаряд поворачивает круче быстрого.',
     total:3,unit:'из 3',start:home,bot:1,foes:{1:{x:150,y:90}},
     // Uneven turns, so that a steady lead does not work.
@@ -65,8 +65,9 @@ export const trials:Trial[]=[
     }},
   {id:'thrift',name:'Бережливость',goal:'Уничтожьте мишень, потратив не больше '+BUDGET+' энергии. Прямого урона на это не хватит.',
     hint:'В on.hit команда poison превращает 2 энергии в 3 урона. Яд оставляет 1 HP, добивает только попадание.',
-    total:BUDGET,unit:'энергии из '+BUDGET,start:home,still:true,foes:{1:{x:120,y:40}},
-    check:w=>w.lab!.used>BUDGET?'Потрачено больше '+BUDGET+' энергии':w.effects.some(e=>e.kind==='burst'&&e.id)?BUDGET:Math.min(BUDGET-1,w.lab!.used)},
+    // The last point of progress is the kill itself.
+    total:BUDGET+1,unit:'энергии из '+BUDGET,start:home,still:true,foes:{1:{x:120,y:40}},
+    check:w=>w.lab!.used>BUDGET?'Потрачено больше '+BUDGET+' энергии':w.effects.some(e=>e.kind==='burst'&&e.id)?BUDGET+1:w.lab!.used},
   {id:'guard',name:'Не пускать',goal:'12 секунд не пускайте бота в круг.',
     hint:'push с силой больше нуля отталкивает, slow в on.hit замедляет. Снаряд живёт 4 секунды, запаса на все сразу не хватит.',
     total:12,unit:'с из 12',start:home,waits:true,bot:2,foes:{2:{x:270,y:120}},ring:{x:-20,y:60,r:60},
@@ -86,7 +87,7 @@ export const trials:Trial[]=[
       const {p}=w.heroes[0]
       if(!run.hits.length&&distance(p,w.starts![0])>1)run.hits.push(run.ticks)
       if(!run.hits.length)return 0
-      return distance(p,w.ring!)<=w.ring!.r?1:run.ticks-run.hits[0]>HZ/2?'Дорога заняла больше половины секунды':0
+      return run.ticks-run.hits[0]>HZ/2?'Дорога заняла больше половины секунды':Number(distance(p,w.ring!)<=w.ring!.r)
     }}
 ]
 
@@ -129,6 +130,12 @@ export class Attempt{
 
 // Fewest commands and least energy may come from two different programs.
 export const better=(old:Mark|undefined,now:Mark):Mark=>old?{ops:Math.min(old.ops,now.ops),energy:Math.min(old.energy,now.energy)}:now
+// Another tab may have better numbers for some trials and worse for others.
+export function merge(a:Record<string,Mark>,b:Record<string,Mark>){
+  const all={...a}
+  for(const [id,mark] of Object.entries(b))all[id]=better(all[id],mark)
+  return all
+}
 export const TRIALS_KEY='fork:trials:1'
 export function readMarks(raw:string|null):Record<string,Mark>{
   const marks:Record<string,Mark>={}

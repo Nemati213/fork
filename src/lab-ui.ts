@@ -17,7 +17,7 @@ import {blockEditor} from './lab-blocks-ui.ts'
 import {brief} from './lab-brief.ts'
 import {kitCode} from './kit-code.ts'
 import type {Program} from './lab.ts'
-import {Attempt,better,readMarks,trials,TRIALS_KEY,type Mark,type Trial} from './trials.ts'
+import {Attempt,better,merge,readMarks,trials,TRIALS_KEY,type Mark,type Trial} from './trials.ts'
 
 const el=(id:string)=>document.getElementById(id)!
 const plural=new Intl.PluralRules('ru')
@@ -53,13 +53,20 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   let shelf=loadShelf()
   // Restore the last session unless the link asks for a particular example.
   const safe=(source:string)=>{try{compile(source);return source}catch{return ''}}
-  let working=initial<0?safe(shelf.working)||samples[0][1]:samples[initial][1],previous='',program=compile(working)
+  let working=initial<0?safe(shelf.working)||samples[0][1]:samples[initial][1],program=compile(working)
   let world=createLab(program,program.ops.some(op=>op.op==='field'))
   let acc=0,down=false,queued=false,damage=0,message='',until=0,slow=false
   let compileError='',status='Код применён. Зажмите ЛКМ на поле.'
   let attempt:Attempt|undefined
   const stored=()=>{try{return readMarks(localStorage.getItem(TRIALS_KEY))}catch{return {}}}
   let marks:Record<string,Mark>=stored()
+  // Programs that were in force before, the newest last. A draft is kept with the program
+  // it was written over when somebody else's code takes its place.
+  const past:{source:string,draft?:string}[]=[]
+  function keepPast(source:string,draft?:string){
+    past.push({source,draft})
+    if(past.length>30)past.shift()
+  }
   const keys=new Set<string>()
   const space=el('labSpace')
   let spaceQueued=false,spacePointer=false,cancelHeld=false
@@ -133,6 +140,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       Object.assign(range,{type:'range',min:String(min),max:String(max),step:'1',value:String(value)})
       range.setAttribute('aria-label',name)
       out.textContent=String(value)
+      // One pull of a slider is one step back.
+      let from=''
       range.oninput=()=>{
         const p=paramsOf(current()).find(q=>q.name===name)
         if(!p)return
@@ -149,10 +158,18 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
         sliding=false
         out.textContent=range.value
         // A slider acts at once. Edits of the code itself still wait for Apply.
-        if(clean)live(name+' = '+range.value+'. Уже действует.')
+        if(clean){
+          from||=working
+          live(name+' = '+range.value+'. Уже действует.')
+        }
         if(blocks)showBlocks()
       }
-      range.onchange=()=>field.focus({preventScroll:true})
+      range.onchange=()=>{
+        if(from&&from!==working)keepPast(from)
+        from=''
+        field.focus({preventScroll:true})
+        refresh()
+      }
       row.append(name,range,out)
       return row
     }))
@@ -175,7 +192,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   }
   const board=blockEditor(el('labBlocks'),current,(source,phase,lost)=>{
     if(phase==='settle'){
-      if(before&&before!==working&&current()===working)previous=before
+      if(before&&before!==working&&current()===working)keepPast(before)
       before=''
       refresh()
       return
@@ -186,7 +203,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     sliding=false
     if(!clean)return
     if(phase==='slide')before||=old
-    else previous=old
+    else keepPast(old)
     live(lost?'Часть комментариев или param пропала. «Откатить» вернёт прежний код.':'Блоки изменены. Уже действует.')
   },reason=>{status=reason;refresh();text('labMessage',message=reason);until=performance.now()+2500})
   function showBlocks(){
@@ -217,7 +234,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     text('labStatus',err||(dirty?'Черновик · на поле действует прежний код':status))
     el('labStatus').className=err?'error':dirty?'draft':'ok'
     const undo=el('labUndo') as HTMLButtonElement
-    undo.disabled=!dirty&&!previous&&!back
+    undo.disabled=!dirty&&!past.length
   }
   function release(){
     keys.clear()
@@ -243,7 +260,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     refresh()
   }
   const trialBox=el('labTrials') as HTMLDialogElement
-  const score=({ops,energy}:Mark)=>ops+' '+({one:'команда',few:'команды'} as Record<string,string>)[plural.select(ops)]+' · '+energy+' энергии'
+  const score=({ops,energy}:Mark)=>ops+' '+({one:'команда',few:'команды',many:'команд'} as Record<string,string>)[plural.select(ops)]+' · '+energy+' энергии'
   function choose(trial?:Trial){
     trialBox.close()
     if(trial&&trial!==attempt?.trial)note('Задача «'+trial.name+'»')
@@ -254,7 +271,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   }
   function listTrials(){
     release()
-    marks=stored()
+    marks=merge(marks,stored())
     el('labList').replaceChildren(...trials.map((trial,i)=>{
       const row=document.createElement('button'),name=document.createElement('b'),goal=document.createElement('span'),best=document.createElement('i')
       const mark=marks[trial.id]
@@ -290,7 +307,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   function win(mark:Mark){
     const {id,name}=attempt!.trial
     // Another tab may have solved something as well.
-    marks={...stored(),...marks,[id]:better(marks[id],mark)}
+    marks=merge(marks,stored())
+    marks[id]=better(marks[id],mark)
     try{localStorage.setItem(TRIALS_KEY,JSON.stringify(marks))}catch{ /* the mark stays until the page reloads */ }
     note('Решена «'+name+'»: '+score(mark))
   }
@@ -353,7 +371,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     help(false)
     editor.dispatch({changes:{from:0,to:editor.state.doc.length,insert:source},selection:{anchor:0},scrollIntoView:true})
   }
-  function apply(){
+  function apply(record=true){
     help(false)
     const source=editor.state.doc.toString()
     try{program=compile(source)}
@@ -365,24 +383,27 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     }
     compileError=''
     const preset=source!==working&&samples.some(([,s])=>s===source)
-    if(source!==working){previous=working;working=source}
+    if(source!==working){
+      if(record)keepPast(working)
+      working=source
+    }
     remember()
     reset(preset?program.ops.some(op=>op.op==='field'):world.lab!.armed)
     field.focus({preventScroll:true})
     return true
   }
-  // A visit to the Lab may have left both a different draft and a different
-  // applied program. Undo should restore the actual loadout even after edits.
-  let back:{code:string,source:string,draft:string}|undefined
+  // source is the program the player came with. A visit to the Lab may have left another one.
   function bring(name:string,code:string,source:string){
-    // Somebody else's code is for looking at, not for the current trial.
+    const draft=current()===working?undefined:current()
+    if(source!==working)keepPast(working)
+    keepPast(source,draft)
+    // Somebody else's code is for looking at, not for the current trial, and it has no saved name.
     attempt=undefined
-    if(!back||back.source!==source||current()!==working)back={code,source,draft:current()}
-    back.code=code
+    chosen=''
     view(false)
     setSource(code)
-    apply()
-    status='Код «'+name+'» применён. До перезагрузки «Откатить» вернёт ваш код'+(back.draft!==source?' и черновик':'')+'.'
+    apply(false)
+    status='Код «'+name+'» применён. До перезагрузки «Откатить» вернёт ваш код'+(draft===undefined?'':' и черновик')+'.'
     refresh()
   }
   select.onchange=()=>{
@@ -436,7 +457,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   el('labAsCode').onclick=()=>view(false)
   el('labAsBlocks').onclick=()=>view(true)
   el('labFight').onclick=()=>{if(apply())fight(program,title())}
-  el('labApply').onclick=apply
+  el('labApply').onclick=()=>apply()
   el('labBrief').onclick=async()=>{
     const words=brief(current(),compileError||world.lab!.error,attempt?.trial.goal)
     const copied=await copyText(words,el('labDocs'))
@@ -468,15 +489,13 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   el('labHelp').onclick=()=>help(!!el('labDocs').hidden)
   el('labUndo').onclick=()=>{
     if(editor.state.doc.toString()!==working){setSource(working);refresh()}
-    // Own edits of the borrowed code are taken back first.
-    else if(back?.code===working){
-      const {source,draft}=back
-      back=undefined
-      view(false)
+    else if(past.length){
+      const {source,draft}=past.pop()!
+      if(draft!==undefined)view(false)
       setSource(source)
-      apply()
-      if(draft!==source)setSource(draft)
-    }else if(previous){setSource(previous);apply()}
+      apply(false)
+      if(draft!==undefined)setSource(draft)
+    }
   }
   function keydown(e:KeyboardEvent){
     if(box.open||trialBox.open)return

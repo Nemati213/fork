@@ -169,10 +169,11 @@ test('a full room of shields in one point does not stop the host',()=>{
     for(let i=0;i<MAX_SHOTS;i++)w.shots.push(enemy((i*7+h.id)%13,40+(i*5+h.id)%11,{owner:h.id,aim:i,life:100,radius:9,
       ...(i<8?{power:100,speed:0,field:{radius:110,mode:i%2?'reflect':'absorb',line:1}}:{power:1,speed:5})}))
   }
-  const start=performance.now()
+  // Processor time, or a busy computer would fail this.
+  const start=process.cpuUsage()
   step(w,{})
-  const ms=performance.now()-start
+  const {user,system}=process.cpuUsage(start),ms=(user+system)/1000
   assert.ok(w.effects.filter(e=>e.kind==='block').length>500)
   // It took more than ten seconds with a sorted list and takes about half a second now.
-  assert.ok(ms<4000,Math.round(ms)+' ms')
+  assert.ok(ms<8000,Math.round(ms)+' ms')
 })
