@@ -245,7 +245,8 @@ el('netMode').onclick=async()=>{
   if(online){leaveNet();show('pause');return}
   const input=el<HTMLInputElement>
   // The host serves the game itself, the dev server lives on another port.
-  input('netHost').value=saved('fork:host')||(location.port==='8790'?location.host:location.hostname+':8790')
+  // The built page comes from the host itself, whatever its port is.
+  input('netHost').value=saved('fork:host')||(import.meta.env.DEV?location.hostname+':8790':location.host)
   input('netName').value=saved('fork:name')
   text('netHint','')
   const {program,title}=await openLaboratory()
