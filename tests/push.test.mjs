@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {compile} from '../src/lab-compiler.ts'
 import {idle,HZ} from '../src/abilities.ts'
 import {createBattle,labState,step} from '../src/world.ts'
-import {PUSH_LIMIT} from '../src/lab.ts'
+import {actionCost,PUSH_LIMIT} from '../src/lab.ts'
 import {valid} from '../src/map.ts'
 
 const well=(force=-170,energy=60)=>`let a
@@ -46,6 +46,28 @@ test('a push goes the other way, stops at a wall and ignores protected or hidden
   assert.deepEqual(w.heroes[2].p,{x:-145,y:120})
 })
 
+test('a hero at a wall costs the pusher nothing',()=>{
+  const w=arena(well(200),{0:{x:200,y:0},1:{x:320.99,y:0}})
+  if(!valid(w.heroes[1].p,23.98)||valid({x:322,y:0},23.98))return assert.fail('the wall has moved')
+  for(let i=0;i<30;i++)step(w,{0:{...fire,aim:-Math.PI/2}})
+  assert.equal(w.shots.find(s=>s.push)?.power,59)
+  assert.ok(Math.abs(w.heroes[1].p.x-320.99)<.02)
+})
+
+test('a dash next to a pusher still meets everything on its way',()=>{
+  const hit=push=>{
+    const w=arena(well(200),{0:{x:280,y:-150},1:{x:280,y:-83}})
+    const still=(p,power,more)=>({owner:0,p,aim:0,speed:0,radius:9,power,life:200,turn:0,bounces:0,split:false,blast:false,...more})
+    if(push)w.shots.push(still({x:280,y:-150},50,{born:0,originKey:'LMB',handle:'a'}))
+    w.shots.push(still({x:400,y:-115},99,{}))
+    w.codes[1]=labState(compile('on.press("Space", () => { self.dash("aim", 240) })'))
+    step(w,{1:{...idle,dash:true}})
+    return w.heroes[1].hp
+  }
+  assert.equal(hit(false),1)
+  assert.equal(hit(true),1)
+})
+
 test('many wells together stay slower than a walking hero, an empty well costs nothing',()=>{
   const names=['a','b','c','d','e']
   const w=arena(`let ${names}
@@ -80,8 +102,8 @@ test('bounces are paid at launch, used one by one and refused without energy',()
   const life=n=>{
     const w=arena(code(n),{0:{x:-145,y:40}})
     step(w,{0:{...fire,aim:-Math.PI/2}})
-    assert.equal(w.shots[0].power,30-3*n)
-    assert.equal(w.heroes[0].energy,70)
+    assert.equal(w.shots[0].power,30)
+    assert.equal(w.heroes[0].energy,70-3*n)
     let i=0,turns=0,aim=w.shots[0].aim
     for(;w.shots.length&&i<HZ*5;i++){
       step(w,{})
@@ -93,6 +115,6 @@ test('bounces are paid at launch, used one by one and refused without energy',()
   assert.equal(none.turns,0)
   assert.equal(two.turns,2)
   assert.ok(two.i>none.i)
-  assert.throws(()=>compile(code(2).replace('energy: 30','energy: 6')),/минимум 7/)
+  assert.equal(actionCost(compile(code(5)),'LMB'),45)
   assert.throws(()=>compile(code(6)),/bounces/)
 })

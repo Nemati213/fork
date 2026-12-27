@@ -82,12 +82,12 @@ def boomerang():
 
     @game.press("LMB")
     def throw():
-        blade.create(speed=420, energy=32)
+        blade.create(speed=300, energy=32)
 
     @game.tick()
     def back(p):
-        with p.after(450):
-            p.turn_toward(game.hero, 400)
+        with p.after(600):
+            p.turn_toward(game.hero, 200)
 
     return game
 
@@ -98,12 +98,12 @@ def pincers():
     @game.press("LMB")
     def launch():
         for name, angle in (("left", -70), ("right", 70)):
-            game.shot(name).create(speed=420, energy=18, angle=angle)
+            game.shot(name).create(speed=300, energy=18, angle=angle)
 
     @game.tick()
     def close(p):
         with p.after(200):
-            p.turn_toward(game.cursor, 230)
+            p.turn_toward(game.cursor, 200)
 
     return game
 

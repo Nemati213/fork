@@ -29,13 +29,20 @@ export const limits={speed:[80,900],energy:[1,100],rate:[0,720],angle:[-180,180]
 const rad=Math.PI/180
 // Inertia. A round at speed v turns at most GRIP/v degrees per second, so a fast
 // homing shot flies a wide arc and can be dodged. Slow and stopped objects are free.
-export const GRIP=100000
+export const GRIP=60000
+// A burst goes off 0.15 s after the command. Without the pause a sensor turns any
+// fast round into one with a 116 unit body, and no other program had an answer.
+export const FUSE=9
 export const turnRate=(rate:number,speed:number)=>speed*HZ*rate>GRIP?GRIP/(speed*HZ):rate
 
-// A bounce costs as much as in a kit. A push takes 1 energy of the object for
+// A bounce costs the hero as much as in a kit. A push takes 1 energy of the object for
 // every 20 units of forced way. All pushes together stay slower than a walking
 // hero (4.7 per step), so it is always possible to walk away.
+// Fields are checked against every foreign round, so their number is limited too.
+export const MAX_FIELDS=8
 export const BOUNCE_COST=3,PUSH_UNITS=20,PUSH_LIMIT=3.5
+
+export const launchCost=(op:{energy:number,bounces?:number})=>op.energy+(op.bounces??0)*BOUNCE_COST
 
 export function checkOp(op:Instruction){
   const check=(key:keyof typeof limits,value:number)=>{
@@ -54,7 +61,7 @@ export function checkOp(op:Instruction){
       if(op.handle!=='self'||(op.event!=='press'&&op.event!=='release'))return 'Рывок доступен только при нажатии или отпускании'
       return dashDirections.includes(op.direction)?check('range',op.range):'Неизвестное направление рывка'
     case 'create':return check('speed',op.speed)||check('energy',op.energy)||(op.angle===undefined?'':check('angle',op.angle))||
-      (op.bounces===undefined?'':check('bounces',op.bounces)||(op.energy>op.bounces*BOUNCE_COST?'':'Для '+op.bounces+' отскоков нужно минимум '+(op.bounces*BOUNCE_COST+1)+' энергии'))
+      (op.bounces===undefined?'':check('bounces',op.bounces))
     case 'turn':return check('rate',op.rate)||(op.nearest===undefined?'':check('radius',op.nearest))
     case 'field':return check('size',op.size)||(['absorb','reflect'].includes(op.mode)?'':'Выберите absorb или reflect')
     case 'shoot':return check('power',op.power)||check('interval',op.interval)
@@ -126,14 +133,16 @@ function scan(seen:Seen,s:Shot,radius:number,incoming=false){
 export function shove(w:World,{moves}:Seen){
   for(const h of w.heroes){
     const m=moves.get(h.id)
-    if(m&&(m.x||m.y))h.p=travel(h.p,Math.atan2(m.y,m.x),Math.min(PUSH_LIMIT,Math.hypot(m.x,m.y)))
+    // Hits are checked along prev → p, so nothing may bend the line of a dash.
+    if(!m||!m.x&&!m.y||distance(h.prev,h.p)>2*PUSH_LIMIT)continue
+    h.p=travel(h.p,Math.atan2(m.y,m.x),Math.min(PUSH_LIMIT,Math.hypot(m.x,m.y)))
   }
 }
 
 // Energy of the hero that one press, hold step or release can ask for at most.
 export function actionCost(program:Program,key:LabKey){
   const costs=(['press','hold','release'] as const).map(event=>program.ops.reduce((n,op)=>
-    n+(op.key!==key||op.event!==event?0:op.op==='create'?op.energy:op.op==='dash'?price(op.range):0),0))
+    n+(op.key!==key||op.event!==event?0:op.op==='create'?launchCost(op):op.op==='dash'?price(op.range):0),0))
   return Math.max(...costs)
 }
 
@@ -147,7 +156,7 @@ export function dashPreview(program:Program,start:Point,input:Input){
   const path=dashPath(start,input,action.direction,action.range)
   let total=path.cost
   for(const op of program.ops){
-    if(op.key===action.key&&op.event===action.event&&op.op==='create')total+=op.energy
+    if(op.key===action.key&&op.event===action.event&&op.op==='create')total+=launchCost(op)
   }
   return {...path,total}
 }
@@ -213,11 +222,12 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
     const s=instance??shots.find(b=>b.owner===me.id&&b.handle===handle)
     if(op.op==='create'){
       if(used>=MAX_SHOTS)return fail(line,'Лимит '+MAX_SHOTS+' снарядов')
-      if(energy<op.energy)return fail(line,'Нужно '+op.energy+' энергии, доступно '+Math.floor(energy))
-      energy-=op.energy
+      const cost=launchCost(op)
+      if(energy<cost)return fail(line,'Нужно '+cost+' энергии, доступно '+Math.floor(energy))
+      energy-=cost
       used++
       if(s)delete s.handle
-      const shot=spawn({aim:input.aim+(op.angle??0)*rad,power:op.energy-(op.bounces??0)*BOUNCE_COST,speed:op.speed/HZ,radius:9,
+      const shot=spawn({aim:input.aim+(op.angle??0)*rad,power:op.energy,speed:op.speed/HZ,radius:9,
         turn:0,bounces:op.bounces??0,blast:false,split:false},position,me.id,w.tick)
       shot.life=4*HZ
       shot.born=w.tick
@@ -225,7 +235,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
       shot.handle=handle
       shots.push(shot)
       effects.push({kind:'shot',id:me.id,p:position,aim:shot.aim})
-      notice='Запуск · −'+op.energy+' энергии'
+      notice='Запуск · −'+cost+' энергии'
     }else if(s){
       if(op.after!==undefined&&(s.born===undefined||(w.tick-s.born)*1000<op.after*HZ))continue
       if(op.near!==undefined){
@@ -237,6 +247,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
           if(s.field.radius!==op.size||s.field.mode!==op.mode)return fail(line,'У снаряда уже есть другое поле')
           continue
         }
+        if(shots.filter(b=>b.owner===me.id&&b.field).length>=MAX_FIELDS)return fail(line,'Не больше '+MAX_FIELDS+' полей одновременно')
         const cost=Math.ceil(op.size/20)
         if(s.power<=cost)return fail(line,'Для поля нужно минимум '+(cost+1)+' энергии')
         s.field={radius:op.size,mode:op.mode,line}
@@ -261,9 +272,11 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
           const d=distance(s.p,h.p)
           if(h.id===s.owner||d>op.reach||!step||obstruction(s.p,h.p,0)!==Infinity)continue
           // Pull no further than to the center itself.
-          const size=op.force<0?Math.min(step,d):step,a=d>.01?angle(s.p,h.p):s.aim,k=Math.sign(op.force)*size
-          moves.push([h.id,{x:Math.cos(a)*k,y:Math.sin(a)*k}])
-          way+=size
+          const a=d>.01?angle(s.p,h.p):s.aim
+          const to=op.force<0?travel(h.p,a+Math.PI,Math.min(step,d)):travel(h.p,a,step)
+          moves.push([h.id,{x:to.x-h.p.x,y:to.y-h.p.y}])
+          // A hero held by a wall costs nothing.
+          way+=distance(h.p,to)
         }
         const cost=Math.floor((way+1e-8)/PUSH_UNITS)
         if(s.power<=cost)return fail(line,'На притяжение не осталось энергии снаряда')
@@ -280,7 +293,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         if(s.power<=4)return fail(line,'Для взрыва нужно минимум 5 энергии')
         s.power-=4
         s.speed=0
-        s.life=1
+        s.life=Math.min(s.life,FUSE)
         s.blast=true
         delete s.handle
         delete s.born

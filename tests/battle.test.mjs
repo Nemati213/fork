@@ -4,6 +4,7 @@ import {compile,samples} from '../src/lab-compiler.ts'
 import {idle,examples,MAX_SHOTS,HZ} from '../src/abilities.ts'
 import {bots,create,createBattle,createLab,labState,step} from '../src/world.ts'
 import {SHOT_LIFE} from '../src/flight.ts'
+import {X} from '../src/map.ts'
 
 const source=name=>samples.find(([label])=>label===name)[1]
 const battle=(name='Управляемая ракета')=>createBattle(compile(source(name)))
@@ -143,8 +144,9 @@ test('fast rounds turn wide, slow samples keep their requested rate',()=>{
     return w.shots[0].aim*180/Math.PI*HZ
   }
   assert.ok(Math.abs(turned(210,240)-240)<1e-6)
-  assert.ok(Math.abs(turned(180,540)-540)<1e-6)
-  assert.ok(Math.abs(turned(900,720)-100000/900)<1e-6)
+  assert.ok(Math.abs(turned(180,300)-300)<1e-6)
+  assert.ok(Math.abs(turned(180,540)-60000/180)<1e-6)
+  assert.ok(Math.abs(turned(900,720)-60000/900)<1e-6)
   assert.ok(Math.abs(turned(900,60)-60)<1e-6)
 })
 
@@ -201,7 +203,7 @@ on.tick(p => { ${body} })`)))
     return Math.abs(w.shots[0].aim-before)*180/Math.PI*HZ
   }
   // The hold and every tick command ask for the same shot.
-  assert.ok(turned('p.turnToward(self, 720);'.repeat(14))<=100000/900+1e-6)
+  assert.ok(turned('p.turnToward(self, 720);'.repeat(14))<=60000/900+1e-6)
   assert.ok(turned('p.turnToward(self, 1)',100)<=720+1e-6)
 })
 
@@ -236,4 +238,46 @@ test('a reflected round leaves its old path, fields behind it stay untouched',()
   step(w,{})
   assert.deepEqual(w.shots.map(s=>[s.owner,s.power]),[[0,38],[1,50],[0,10]])
   assert.ok(w.shots[2].p.x<-45&&w.shots[2].p.y>40)
+})
+
+const still=(owner,p,more={})=>({owner,p,aim:0,speed:0,radius:9,power:96,life:200,turn:0,bounces:0,split:false,blast:false,...more})
+const mirrors=(ids,field)=>{
+  const w=duel(battle()),code=compile(source('Зеркальный щит'))
+  for(const h of w.heroes){h.dead=1e6;h.p=h.prev={x:-600,y:700}}
+  w.codes=Object.fromEntries(ids.map(id=>[id,labState(code)]))
+  return w
+}
+
+test('a round between two touching mirrors does not drain them',()=>{
+  const w=mirrors([0,1])
+  const field={radius:40,mode:'reflect',line:1}
+  w.shots=[still(0,{x:-45,y:0},{field}),still(1,{x:45,y:0},{field:{...field}}),still(2,{x:-20,y:0},{speed:15,power:1,radius:5})]
+  for(let i=0;i<60;i++)step(w,{})
+  const left=w.shots.filter(s=>s.field).map(s=>s.power)
+  assert.equal(left.length,2)
+  assert.ok(left.every(p=>p>=86),left.join())
+})
+
+test('a bounce right at the edge of a shield does not open it',()=>{
+  for(const gap of [0,.01]){
+    const w=mirrors([0]),x=X-9-gap
+    // At the very wall the first leg of the bounce has no length.
+    Object.assign(w.heroes[0],{dead:0,p:{x:x-47,y:0},prev:{x:x-47,y:0},shield:0})
+    w.shots=[still(0,{x:x-47,y:0},{power:60,field:{radius:36,mode:'absorb',line:1}}),still(1,{x,y:0},{speed:15,power:10,bounces:1})]
+    for(let i=0;i<3;i++)step(w,{})
+    assert.equal(w.heroes[0].hp,100,String(gap))
+    assert.equal(w.codes[0].blocked,10)
+  }
+})
+
+test('hundreds of overlapping fields stay within a moment',()=>{
+  const ids=[...Array(13).keys()],w=mirrors(ids)
+  // Every hero fills the quotas: 8 fields and 28 more rounds.
+  w.shots=ids.flatMap(id=>Array.from({length:MAX_SHOTS},(_,n)=>still(id,{x:n%3,y:0},{power:2,radius:9,
+    ...(n<8&&{field:{radius:16,mode:n%2?'absorb':'reflect',line:1}})})))
+  const start=performance.now()
+  step(w,{})
+  const time=performance.now()-start
+  console.log('104 поля и 364 снаряда в одной точке:',time.toFixed(0),'мс')
+  assert.ok(time<500,String(time))
 })

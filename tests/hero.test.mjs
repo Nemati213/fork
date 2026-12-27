@@ -178,5 +178,5 @@ test('a boomerang comes back to a hero who moved away and then circles nearby',(
   }
   assert.ok(far>200,'far '+far)
   assert.ok(near<60,'near '+near)
-  assert.throws(()=>compile(source.replace('self, 400','hero, 400')),/self/)
+  assert.throws(()=>compile(source.replace('self, 200','hero, 200')),/self/)
 })

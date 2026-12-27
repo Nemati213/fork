@@ -6,7 +6,9 @@ import type {World} from './world.ts'
 import type {LabState} from './lab.ts'
 
 type Leg=Segment & {bounces:number}
-type Motion={s:Shot,legs:Leg[],until:number}
+type Motion={s:Shot,legs:Leg[],until:number,gone?:boolean}
+// The fourth mirror swallows a round, or two touching shields would play with it forever.
+const MAX_ECHO=3
 const mix=(a:Point,b:Point,t:number)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t})
 
 // A round can curve and bounce, so its step is a chain of straight legs.
@@ -16,7 +18,11 @@ function motion(w:World,s:Shot,old:boolean,start=0):Motion{
   const last=legs[legs.length-1],radius=s.radius
   let until=last.wall?last.to:Infinity
   for(const {a,b,from,to} of legs){
-    const meet=(c:Point,d:Point,r:number)=>{until=Math.min(until,from+(to-from)*contact(a,b,c,d,radius+r))}
+    const meet=(c:Point,d:Point,r:number)=>{
+      const t=contact(a,b,c,d,radius+r)
+      // A leg may have no length right after a bounce, and 0 * Infinity is not a time.
+      if(t!==Infinity)until=Math.min(until,from+(to-from)*t)
+    }
     for(const h of w.heroes){
       if(h.id===s.owner||h.dead||h.shield)continue
       meet(old?mix(h.prev,h.p,from):h.p,old?mix(h.prev,h.p,to):h.p,R)
@@ -33,7 +39,14 @@ function at(m:Motion,t:number){
   return to>from?mix(a,b,Math.max(0,Math.min(1,(t-from)/(to-from)))):b
 }
 function meeting(round:Motion,field:Motion){
-  const r=field.s.field!.radius+round.s.radius
+  const r=field.s.field!.radius+round.s.radius,p=round.legs[0].a,q=field.legs[0].a
+  // Nobody travels further than the speed, even around corners.
+  const reach=r+round.s.speed+field.s.speed+1,x=p.x-q.x,y=p.y-q.y
+  if(x*x+y*y>reach*reach)return Infinity
+  if(round.legs.length===1&&field.legs.length===1){
+    const [a]=round.legs,[b]=field.legs
+    if(!a.from&&!b.from&&a.to===1&&b.to===1)return contact(a.a,a.b,b.a,b.b,r)
+  }
   for(const x of round.legs)for(const y of field.legs){
     const lo=Math.max(x.from,y.from),hi=Math.min(x.to,y.to)
     if(lo>hi)continue
@@ -54,23 +67,30 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
   const take=(id:number,n:number)=>{used[id]=(used[id]??0)+n}
   for(const s of w.shots)take(s.owner,slots(s))
   for(const e of w.queue)for(const p of e.packets)take(e.owner,slots(p))
-  let contacts:{field:Motion,round:Motion,t:number}[]=[]
-  function meet(field:Motion,round:Motion){
+  type Contact={field:Motion,round:Motion,t:number}
+  const contacts:Contact[]=[],late:Contact[]=[]
+  function meet(field:Motion,round:Motion):Contact|undefined{
     if(round.s.owner===field.s.owner||!field.s.field)return
     const t=meeting(round,field)
-    if(t<round.until&&t<field.until)contacts.push({field,round,t})
+    if(t<round.until&&t<field.until)return {field,round,t}
   }
-  for(const field of fields)for(const round of rounds)meet(field,round)
+  for(const field of fields)for(const round of rounds){
+    const c=meet(field,round)
+    if(c)contacts.push(c)
+  }
   contacts.sort((a,b)=>a.t-b.t)
   const reflected=new Map<Shot,number>()
-  while(contacts.length){
-    const {field,round,t}=contacts.shift()!
+  // Hundreds of fields can overlap, so the sorted list is only read. Contacts after
+  // a reflection wait in a short second list, its end holds the earliest one.
+  for(let i=0;i<contacts.length||late.length;){
+    const {field,round,t}=late.length&&!(contacts[i]?.t<=late[late.length-1].t)?late.pop()!:contacts[i++]
+    if(field.gone||round.gone)continue
     const emitter=field.s,bullet=round.s,lab=codes[emitter.owner]
     // An emitter can itself be caught by a hostile field earlier in this step.
     if(!lab||!emitter.field||!bullet.power||!emitter.power||bullet.owner===emitter.owner)continue
     const center=at(field,t),point=at(round,t)
     if(obstruction(center,point,0)!==Infinity)continue
-    const {mode,line}=emitter.field!
+    const {mode:wanted,line}=emitter.field!,mode=(bullet.echo??0)<MAX_ECHO?wanted:'absorb'
     const price=bullet.power+(mode==='reflect'?2:0)
     if(emitter.power<price){
       lab.error='Строка '+line+' · для защиты нужно '+price+' энергии, осталось '+emitter.power
@@ -91,6 +111,7 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
       bullet.aim=2*normal+Math.PI-course-(bullet.turn||0)
       bullet.bounces=Math.max(0,leg.bounces)
       bullet.p=point
+      bullet.echo=(bullet.echo??0)+1
       take(bullet.owner,-slots(bullet))
       bullet.owner=emitter.owner
       // A returned object is a plain round. Its author's program stays with the author.
@@ -98,10 +119,15 @@ export function resolveFields(w:World,codes:Record<number,LabState>,oldCount:num
       reflected.set(bullet,t)
       take(bullet.owner,slots(bullet))
       // The old path ends here. Only fields on the way back can catch the round now.
-      contacts=contacts.filter(c=>c.round!==round&&c.field!==round)
+      round.gone=true
       const back=motion(w,bullet,w.shots.indexOf(bullet)<oldCount,t)
-      for(const other of fields)meet(other,back)
-      contacts.sort((a,b)=>a.t-b.t)
+      for(const other of fields){
+        const c=meet(other,back)
+        if(!c)continue
+        let place=late.length
+        while(place&&late[place-1].t<=c.t)place--
+        late.splice(place,0,c)
+      }
       lab.notice='Отражено · −'+price+' энергии щита'
     }else{
       bullet.power=0

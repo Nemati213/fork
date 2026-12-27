@@ -253,7 +253,11 @@ export function revise(source:string,edit:Edit):{source:string,lost:boolean}|str
     const text=patch(source,cuts)
     try{
       if(sameOps(compile(text).ops,next))return {source:text,lost:'set' in edit&&outline(text).comments()<o.comments()}
-    }catch(e){if(!(e instanceof LabError))throw e}
+    }catch(e){
+      if(!(e instanceof LabError))throw e
+      // The rest of the text forbids this number. Better refuse than drop its settings.
+      if('set' in edit)return e.message
+    }
   }
   return {source:whole,lost:o.comments()>0||[...o.constants.values()].some(c=>c.range)}
 }

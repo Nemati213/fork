@@ -4,7 +4,7 @@ import {ZONE,BULLET,type World,type Hero,type Effect} from './world.ts'
 import {BLAST,volley,type Kit} from './abilities.ts'
 import {satellite,spawn,traceShot} from './flight.ts'
 import {shell,drawDrone} from './shell.ts'
-import type {dashPreview} from './lab.ts'
+import {FUSE,type dashPreview} from './lab.ts'
 
 export const colors=['#358aff','#ff5366','#a16aff','#ff9e32','#00ba96','#f057a2','#796aff','#14b7d4','#eb6c44','#90bc21','#e54748','#c250ee','#efa719',
   '#0083a8','#c02f75','#339843','#924bdb','#ff876f','#3471c4','#9d7421','#3fd1ba','#a94334','#7e91bb',
@@ -405,6 +405,11 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
         circle(target.x,target.y,36,'',tone,2)
       }
       c.restore()
+    }
+    // A burst waits for a moment. Show how far it reaches.
+    if(s.blast&&!s.speed){
+      circle(head.x,head.y,BLAST,'#ff7b2918','#ff7b29b0',2)
+      circle(head.x,head.y,BLAST*Math.max(0,1-s.life/FUSE),'','#ff7b29',3)
     }
     if(s.push){
       const {reach,force}=s.push

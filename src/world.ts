@@ -241,7 +241,8 @@ export function step(w:World,inputs:Record<number,Input>){
   const seen=w.codes&&look(w)
   if(w.codes)for(const h of w.heroes){
     const code=w.codes[h.id],player=inputs[h.id]??idle
-    if(code&&validInput(player))remaining=runLab(w,code,h,player,remaining,seen)??remaining
+    // A hero that returns at the end of this step has not seen the button yet.
+    if(code&&validInput(player)&&!returning.includes(h))remaining=runLab(w,code,h,player,remaining,seen)??remaining
   }
   if(seen)shove(w,seen)
   for(const h of returning){

@@ -297,10 +297,11 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   }
   const box=el('labDialog') as HTMLDialogElement,name=el('labName') as HTMLInputElement
   // The menu may change under an open dialog, so remember what the question was about.
-  let removing=false,doomed=''
+  let removing=false,doomed='',doomedText=''
   function ask(remove:boolean){
     removing=remove
     doomed=chosen
+    doomedText=shelf.saved.find(p=>p.name===doomed)?.source??''
     text('labDialogTitle',remove?'Удалить «'+chosen+'»?':'Сохранить программу')
     text('labDialogHint',remove?'Код останется в редакторе, пока вы его не замените.':'Программа хранится в этом браузере. Такое же название перезапишет прежнюю.')
     text('labConfirm',remove?'Удалить':'Сохранить')
@@ -318,7 +319,15 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     // Read again, another tab may have added programs.
     const next={...loadShelf(),working,draft:current()}
     let issue=''
-    if(removing)next.saved=next.saved.filter(p=>p.name!==doomed)
+    if(removing){
+      const now=next.saved.find(p=>p.name===doomed)
+      if(now&&now.source!==doomedText){
+        doomedText=now.source
+        text('labDialogHint','В другой вкладке сохранили новую версию этой программы. Нажмите ещё раз, чтобы удалить и её.')
+        return
+      }
+      next.saved=next.saved.filter(p=>p!==now)
+    }
     else issue=keep(next,name.value,current())
     issue||=storeShelf(next)
     if(issue){text('labDialogHint',issue);return}

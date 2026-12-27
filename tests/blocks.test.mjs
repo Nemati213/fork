@@ -75,7 +75,9 @@ test('bounces join a launch that has none, a push is added with a name',()=>{
   const source=sample('Клещи'),{ops}=compile(source)
   assert.match(set(source,1,{bounces:2}),/angle: 70, bounces: 2 \}/)
   assert.match(change(source,add(source,ops,'push','tick')),/p\.push\(150, -150\)/)
-  assert.match(revise(source,{set:0,op:{...ops[0],energy:10,bounces:5}}),/16 энергии/)
+  // At the size limit a longer number is refused, the settings of the text stay.
+  const full=sample('Рикошет').padEnd(8192),first=compile(full).ops
+  assert.match(revise(full,{set:0,op:{...first[0],energy:100}}),/8192/)
 })
 
 test('the slider of a block obeys the range of the author',()=>{

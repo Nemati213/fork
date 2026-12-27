@@ -169,3 +169,41 @@ on.tick(p => p.push(170, -170))`)
   assert.equal(well.owner,author.id)
   assert.ok(last.shots.filter(s=>s!==well).every(s=>s.push===undefined))
 })
+
+test('a player who comes back with the same program finds the objects already paid for',()=>{
+  const program=compile(`let a
+on.press("LMB", () => { a = projectile.create({speed: 80, energy: 100}); a.stop() })`)
+  for(const size of [undefined,32]){
+    const room=new Room(size),load={program,title:'Мина'}
+    const seat=room.join('А',load,'t')
+    // The button is down since the first step. Large rooms put the hero in place a step later.
+    for(let seq=1;seq<=4;seq++){room.receive(seat,[{...idle,seq,fire:true}]);room.tick()}
+    const own=()=>room.world.shots.filter(s=>s.owner===seat.id).length
+    assert.equal(own(),1,String(size))
+    room.leave(seat)
+    assert.equal(room.join('А',wire(load),'t2','t'),seat)
+    assert.equal(own(),1)
+    room.join('А',kit,'t3','t')
+    assert.equal(own(),0)
+  }
+})
+
+test('a round shown ahead of time bounces instead of entering the wall',()=>{
+  const room=new Room(16),seat=room.join('А',kit,'a'),remote=new Remote(seat.id,kit)
+  for(const h of room.world.heroes)if(h.id!==seat.id)h.dead=1e6
+  room.world.crates=[]
+  for(let i=0;i<8;i++){
+    room.world.shots=room.world.shots.filter(s=>s.owner!==seat.id)
+    if(i===2)room.world.shots.push({owner:5,p:{x:285,y:0},aim:0,speed:15,radius:9,power:9,life:200,turn:0,bounces:3,split:false,blast:false})
+    room.tick()
+    remote.receive(wire(room.snapshot(seat)),i*1000/60)
+  }
+  let seen=0
+  for(let now=0;now<500;now+=4){
+    const s=remote.view(now)?.shots.find(s=>s.owner===remote.swap(5))
+    if(!s)continue
+    seen++
+    assert.ok(valid(s.p,8.9),JSON.stringify(s.p))
+  }
+  assert.ok(seen>5)
+})

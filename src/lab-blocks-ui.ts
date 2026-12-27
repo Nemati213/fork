@@ -95,13 +95,13 @@ export function blockEditor(host:HTMLElement,source:()=>string,
     if(op.event==='tick'){
       const guard=op.after===undefined?op.near===undefined?'always':'near':op.near===undefined?'after':'both'
       node.append(choice('Когда выполнять',guards,guard,index+':guard',key=>set({
-        after:key==='after'||key==='both'?op.after??600:undefined,near:key==='near'||key==='both'?op.near??100:undefined})))
+        after:key==='after'||key==='both'?now()[index].after??600:undefined,near:key==='near'||key==='both'?now()[index].near??100:undefined})))
     }
     if(op.op==='turn'){
       const target=op.home?'home':op.nearest===undefined?'cursor':op.incoming?'incoming':'nearest'
       node.append(choice('Куда повернуть',targets,target,index+':target',key=>{
-        const seeks=key==='nearest'||key==='incoming'
-        set({home:key==='home'||undefined,nearest:seeks?op.nearest??200:undefined,incoming:seeks?key==='incoming':undefined})
+        const seeks=key==='nearest'||key==='incoming',radius=(now()[index] as {nearest?:number}).nearest
+        set({home:key==='home'||undefined,nearest:seeks?radius??200:undefined,incoming:seeks?key==='incoming':undefined})
       }))
     }
     if(op.op==='dash')node.append(choice('Направление рывка',Object.fromEntries(dashDirections.map(d=>[d,directions[d]])),

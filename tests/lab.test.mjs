@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {compile,starter,samples,LabError} from '../src/lab-compiler.ts'
 import {idle,MAX_SHOTS} from '../src/abilities.ts'
+import {FUSE} from '../src/lab.ts'
 import {createLab,create,step} from '../src/world.ts'
 
 const setup=(source=starter)=>createLab(compile(source))
@@ -251,6 +252,6 @@ on.tick(p => { if (p.age >= 600) p.burst() })`)),start=pulse.heroes[0].p
     step(pulse,{0:{...idle,dash:i===0}})
     blast??=pulse.effects.find(e=>e.kind==='blast')&&{i,p:pulse.effects.find(e=>e.kind==='blast').p}
   }
-  assert.ok(Math.abs(blast.i-36)<=1)
+  assert.ok(Math.abs(blast.i-36-FUSE)<=1)
   assert.ok(Math.hypot(blast.p.x-start.x,blast.p.y-start.y)<3&&pulse.heroes[0].p.x>start.x+150)
 })

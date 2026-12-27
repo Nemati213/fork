@@ -1,6 +1,6 @@
 import {HZ,type Input} from './abilities.ts'
 import {along,distance,type Point} from './map.ts'
-import type {Shot} from './flight.ts'
+import {pathOf,type Shot} from './flight.ts'
 import {create,labState,step,type Effect,type Hero,type World} from './world.ts'
 import type {Loadout,Player,Sent,Snapshot,WireSnapshot} from './room.ts'
 
@@ -139,7 +139,8 @@ export class Remote{
     }
     const ahead=Math.max(0,Math.min(DELAY,time-a.snap.t))
     const shots=a.snap.shots.map(s=>{
-      const speed=s.speed??0,p=along(s.p!,s.aim!,speed*ahead)
+      // Look ahead by the same rules, or a round would enter the wall before it bounces.
+      const speed=s.speed??0,p=ahead&&speed?pathOf({...s,speed:speed*ahead,turn:0} as Shot).at(-1)!.b:s.p!
       return {...s,owner:swap(s.owner!),p,prev:along(p,s.aim!+Math.PI,speed)} as Shot
     })
     const {zone,control}=last.snap,{crates,gems}=this.supplies

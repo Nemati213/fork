@@ -120,16 +120,16 @@ on.release("LMB", () => {
   barrier.stop()
 })`],
   ['Бумеранг',`let blade
-const out = param(450, 250, 900)
+const out = param(600, 300, 1200)
 
 on.press("LMB", () => {
   blade = projectile.create({
-    speed: 420, energy: 32
+    speed: 300, energy: 32
   })
 })
 
 on.tick(p => {
-  if (p.age >= out) p.turnToward(self, 400)
+  if (p.age >= out) p.turnToward(self, 200)
 })`],
   ['Рикошет',`let ball
 const bounces = param(4, 1, 5)
@@ -153,12 +153,12 @@ on.tick(p => {
   ['Клещи',`let left, right
 
 on.press("LMB", () => {
-  left = projectile.create({ speed: 420, energy: 18, angle: -70 })
-  right = projectile.create({ speed: 420, energy: 18, angle: 70 })
+  left = projectile.create({ speed: 300, energy: 18, angle: -70 })
+  right = projectile.create({ speed: 300, energy: 18, angle: 70 })
 })
 
 on.tick(p => {
-  if (p.age >= 200) p.turnToward(input.cursor, 230)
+  if (p.age >= 200) p.turnToward(input.cursor, 200)
 })`],
   ['Рывок и мина',`let mine, shot
 
