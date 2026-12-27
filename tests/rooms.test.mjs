@@ -12,8 +12,10 @@ import {host,roomSize,snapshots} from '../host/main.mjs'
 
 test('the default world matches every recorded step',()=>{
   const room=new Room(),hash=createHash('sha256')
+  // By name: a new sample in the list must not change this battle.
+  const played=['Управляемая ракета','Дробовик','Самонаведение','Дрон-стрелок'].map(name=>samples.find(([n])=>n===name))
   for(let id=0;id<8;id++)room.join('P'+id,id%2?{kit:examples[id%examples.length]}:
-    {program:compile(samples[id][1]),title:samples[id][0]},'t'+id)
+    {program:compile(played[id/2][1]),title:played[id/2][0]},'t'+id)
   for(let seq=1;seq<=1800;seq++){
     for(const [id,seat] of room.seats){
       const aim=seq/25+id
