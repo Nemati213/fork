@@ -16,7 +16,7 @@ export function kind({ops}:Program){
 // The sniper is good against almost everyone, so he is named only where nothing else is.
 export const choices={
   homing:['Зеркальный щит','Воронка'], // 95/73. Guided shots fly into the mirror.
-  cursor:['Зеркальный щит','Воронка','Самонаведение'], // 98/96/88. Catch the rocket before it splits.
+  cursor:['Зеркальный щит','Воронка','Самонаведение'], // 96/91/79. Catch the rocket before it splits.
   mine:['Снайпер','Воронка','Самонаведение'], // 91/77/63. Shoot the trap setter from outside the pull.
   shield:['Воронка','Зеркальный щит','Дрон-стрелок'], // 95/83/81. A field cannot block the pull.
   drone:['Снайпер','Воронка','Самонаведение'], // 98/97/91. Attack the owner while the drone sets up.

@@ -56,6 +56,11 @@ test('a lost duel is shown again exactly as it was counted',()=>{
   }
 })
 
+test('the pilot rams with a rocket that would scatter around the target',()=>{
+  const {wins,dealt}=share(check('Управляемая ракета').sum)
+  assert.ok(wins>15&&dealt>45,wins+' '+dealt)
+})
+
 test('comments do not make another program, a number does',()=>{
   const [,source]=samples.find(([n])=>n==='Мина')
   assert.ok(alike(compile(source),compile('// note\n\n'+source)))

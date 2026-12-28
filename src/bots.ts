@@ -127,7 +127,10 @@ function intent(w:World,h:Hero):Input{
   // Guide the last launch until it can spread just in front of the target.
   if(down&&program.ops.some(op=>op.key==='LMB'&&op.event==='release')){
     const shot=w.shots.find(s=>s.owner===id&&s.handle&&s.originKey==='LMB')
-    input.fire=!!target&&!!shot&&w.tick-shot.born!<55&&distance(shot.p,target)>65
+    // A wide split sends most of the energy past the target. Ram with the whole round
+    // and split it only after a miss.
+    const wide=program.ops.some(op=>op.op==='split'&&op.key==='LMB'&&op.event==='release'&&op.spread>120)
+    input.fire=!!target&&!!shot&&(wide?w.tick-shot.born!<90:w.tick-shot.born!<55&&distance(shot.p,target)>65)
     input.dash=false
   }else if(fire||threat){
     // Alternate a second attack with the first. Save a movement skill for dodging.
