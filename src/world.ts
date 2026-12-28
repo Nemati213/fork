@@ -35,6 +35,8 @@ export type World={
   codes?:Record<number,LabState>,lab?:LabState,rivals?:Record<number,string>,pool?:Rival[],
   // The last rival who changed his program because of the player.
   answered?:{id:number,name:string,tick:number},
+  // The program that beat the player. Its owner may already hold another one.
+  beaten?:string,
   // The range has fixed places. targets and ring only change the picture.
   starts?:Point[],targets?:number[],ring?:Point&{r:number},
   // The hero a replay points at.
@@ -264,6 +266,7 @@ function impacts(w:World,oldCount:number){
       // Poison never kills, so the kill belongs to the hits of this step.
       h.killer=credit(new Map([...hits].map(([id,n])=>[id,n-(drips?.get(id)??0)])))
       heal(h)
+      if(!h.id&&w.rivals)w.beaten=w.rivals[h.killer]
       const killer=w.heroes[h.killer]
       killer.kills++
       if(w.mode==='free')killer.score+=KILL_VALUE

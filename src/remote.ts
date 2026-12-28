@@ -2,7 +2,7 @@ import {HZ,type Input} from './abilities.ts'
 import {distance,travel,type Point} from './map.ts'
 import {pathOf,type Shot} from './flight.ts'
 import {create,labState,step,type Effect,type Hero,type World} from './world.ts'
-import {unpackShots,type Loadout,type Player,type Sent,type Snapshot,type WireSnapshot} from './room.ts'
+import {unpackShots,type Lesson,type Loadout,type Player,type Sent,type Snapshot,type WireSnapshot} from './room.ts'
 
 // The player's side of a network match. Own hero and own rounds run ahead on
 // unconfirmed input, everyone else is shown a little in the past.
@@ -23,20 +23,22 @@ export class Remote{
   local:Effect[]=[]
   due:{t:number,effect:Effect}[]=[]
   corrections=0
-  since=0
+  gear=0
+  // The program that won over the player last, if its author shows it.
+  lesson?:Lesson
   supplies:Pick<World,'crates'|'gems'>={crates:[],gems:[]}
-  constructor(me:number,loadout:Loadout){
+  constructor(me:number,loadout:Loadout,gear=0){
     this.me=me
     // A world with one hero runs the very same rules as the server.
     this.mini={...create(),crates:[],gems:[]}
     this.mini.heroes=[this.mini.heroes[0]]
-    this.equip(loadout)
+    this.equip(loadout,gear)
   }
-  equip(loadout:Loadout){
+  equip(loadout:Loadout,gear=this.gear+1){
     this.mini.shots=[];this.mini.queue=[]
     // Steps made with the old weapon must not be replayed with the new one.
     this.pending=[]
-    this.since=this.seq
+    this.gear=gear
     if('program' in loadout)this.mini.codes={0:labState(loadout.program)}
     else{
       delete this.mini.codes
@@ -74,7 +76,9 @@ export class Remote{
         gems:snap.stock.gems.map((wait,i)=>({...gems[i],wait}))
       }
     }
-    if(snap.ack>=this.since)this.reconcile(snap)
+    if(snap.lesson!==undefined)this.lesson=snap.lesson??undefined
+    // A state of the old weapon still holds its rounds, and the new one would control them.
+    if(snap.gear===this.gear)this.reconcile(snap)
     this.remember(snap,now)
   }
   reconcile(snap:Snapshot){
@@ -89,7 +93,11 @@ export class Remote{
     // Own rounds break crates and crystals refill energy without waiting for the server.
     mini.crates=structuredClone(this.supplies.crates)
     mini.gems=structuredClone(this.supplies.gems)
-    if(mini.codes&&snap.code)Object.assign(mini.codes[0],snap.code)
+    if(mini.codes&&snap.code){
+      // Known fields only, the program itself never comes from the host.
+      const {down,spaceDown,error,notice,blocked,spent}=snap.code
+      Object.assign(mini.codes[0],{down,spaceDown,error,notice,blocked,spent})
+    }
     for(const input of this.pending)this.advance(input)
     const after=mini.heroes[0].p,gap=distance(before,after)
     if(gap>.01)this.corrections++

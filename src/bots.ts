@@ -1,6 +1,6 @@
 import {angle,along,contact,distance,docks,obstruction,R,valid,walls,type Point} from './map.ts'
 import {idle,type Input} from './abilities.ts'
-import {actionCost} from './lab.ts'
+import {actionCost,jumpWait} from './lab.ts'
 import type {World,Hero} from './world.ts'
 
 function nearest<T extends Point>(p:Point,points:T[],limit=Infinity){
@@ -111,7 +111,7 @@ function intent(w:World,h:Hero):Input{
     // a short head start, or the return trip costs more than a full tank.
     const key=jump.key,held=key==='Space'?spaceDown:down
     const anchor=held&&w.shots.find(s=>s.owner===id&&s.handle===jump.handle)
-    const hold=!!anchor&&(anchor.speed?w.tick-anchor.born!<13:h.dashCool>1)
+    const hold=!!anchor&&(jumpWait(anchor)>0||!anchor.speed&&h.dashCool>1)
     const ready=!h.dashCool&&h.energy>=75
     if(key==='LMB'){
       input.fire=held?hold:fire&&ready

@@ -197,3 +197,21 @@ test('battles with answers replay exactly for any order of heroes',()=>{
   assert.deepEqual(play(true),once)
   assert.ok(once[0].length>0,'somebody answered in a minute')
 })
+
+test('the program that beat the player keeps its name while its owner takes another one',()=>{
+  const w=createBattle(rocket,samples),[me]=w.heroes,rival=w.heroes.find(h=>h.id===2)
+  for(const h of w.heroes)if(h!==me&&h!==rival)h.dead=1e6
+  const shot=(owner,target)=>({owner,p:{x:target.p.x-20,y:target.p.y},aim:0,speed:9,radius:9,power:50,life:60,turn:0,bounces:0,blast:false,split:false})
+  Object.assign(me,{p:{x:0,y:40},prev:{x:0,y:40},shield:0,hp:20,kills:LEARNING})
+  Object.assign(rival,{p:{x:140,y:40},prev:{x:140,y:40},shield:0,hp:20})
+  // The rival falls first and returns first, with an answer.
+  w.shots=[shot(0,rival)]
+  step(w,{})
+  w.shots=[shot(2,me)]
+  for(let t=0;t<9;t++)step(w,{})
+  assert.ok(rival.dead&&me.dead>rival.dead&&me.killer===2)
+  while(rival.dead)step(w,{})
+  assert.ok(me.dead)
+  assert.equal(w.beaten,'Мина')
+  assert.notEqual(w.rivals[2],'Мина')
+})

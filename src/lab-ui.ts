@@ -202,6 +202,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   function live(message:string){
     working=current()
     program=world.lab!.program=compile(working)
+    dim()
     // A mark belongs to one program, so a trial starts again.
     if(attempt)reset()
     gestures()
@@ -256,6 +257,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   }
   const worked=new Map<number,number>()
   let shown='',failed={line:0,until:0}
+  // The lines belong to the program that ran them.
+  function dim(){worked.clear();failed.until=0}
   function glow(now:number){
     const {ops}=world.lab!.program,clean=current()===working
     const on=[...worked].filter(([i,at])=>now-at<240&&ops[i]).map(([i])=>i)
@@ -263,7 +266,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     if(key===shown)return
     shown=key
     editor.dispatch({effects:light.of({ran:clean?on.map(i=>ops[i].line):[],failed:line})})
-    for(const card of el('labBlocks').querySelectorAll<HTMLElement>('.block'))card.classList.toggle('ran',on.includes(Number(card.dataset.op)))
+    for(const card of el('labBlocks').querySelectorAll<HTMLElement>('.block'))card.classList.toggle('ran',clean&&on.includes(Number(card.dataset.op)))
   }
   function release(){
     keys.clear()
@@ -279,7 +282,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     el('labBot').title=armed?'Остановить огонь бота':'Бот будет стрелять раз в 1,5 с'
   }
   function reset(armed=world.lab!.armed){
-    release()
+    release();dim()
     if(attempt)attempt=new Attempt(attempt.trial,program)
     world=attempt?.world??createLab(program,armed)
     showBot();showGoal()
@@ -600,7 +603,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     glow(now)
     if(attempt)showGoal()
     const me=world.heroes[0],energy=me.energy
-    const preview=space.hidden?undefined:dashPreview(program,me.p,input,world.shots)
+    const preview=space.hidden?undefined:dashPreview(program,me.p,input,world.shots,lab.spaceDown)
     if(!space.hidden){
       const wait=Math.max(me.dashCool,preview?.wait??0),cooling=!!preview&&wait>0
       text('labReady',!preview?'':cooling?(Math.ceil(wait*10/HZ)/10).toFixed(1).replace('.',',')+' с':

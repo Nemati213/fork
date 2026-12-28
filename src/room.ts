@@ -9,14 +9,19 @@ import {bots,create,labState,step,type Effect,type Hero,type World} from './worl
 export const SEATS=8,SNAPSHOT_TICKS=2,HOLD_SEAT=HZ*60,MAX_QUEUE=6
 export type Sent=Input & {seq:number}
 // open lets the players this program has beaten read it.
+export type Lesson={id:number,title:string,program:Program}
 export type Loadout={kit:Kit}|{program:Program,title:string,open?:boolean}
 // A held seat of a disconnected player is driven by a bot and shown as one.
-export type Player={id:number,name:string,kit:Kit,title:string,human:boolean,program?:Program}
+export type Player={id:number,name:string,kit:Kit,title:string,human:boolean}
 export type Snapshot={
   t:number,ack:number,me:Omit<Hero,'kit'>,code?:Pick<LabState,'down'|'spaceDown'|'error'|'notice'|'blocked'|'spent'>,
   own:Shot[],queue:World['queue'],others:number[][],shots:Partial<Shot>[],zone:Point,control:number,
   // Supplies change rarely. They are sent when they do and with the first snapshot.
-  supplies?:Pick<World,'crates'|'gems'>,effects:Effect[]
+  supplies?:Pick<World,'crates'|'gems'>,effects:Effect[],
+  // The number of the weapon this state was made with, as the client counts them.
+  gear:number,
+  // Sent once after a death, null when the winner keeps his program to himself.
+  lesson?:Lesson|null
 }
 // Public rounds only. Coordinates already have one decimal place and all
 // speeds are whole units per second. Keep angles at full precision.
@@ -62,7 +67,8 @@ export type WireSnapshot=Omit<Snapshot,'shots'>&{
 
 type Seat={
   id:number,name:string,token:string,queue:Sent[],newest:number,ack:number,last:Input,
-  online:boolean,left:number,loadout:Loadout,crowded:number,effects:Effect[],stocked:string,starved:number
+  online:boolean,left:number,loadout:Loadout,crowded:number,effects:Effect[],stocked:string,starved:number,
+  gear:number,lesson?:Lesson|null
 }
 const plain=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v)
 
@@ -109,12 +115,12 @@ export class Room{
     this.capacity=size??SEATS
   }
 
-  join(name:unknown,loadout:Loadout,token:string,returning?:unknown):Seat|undefined{
+  join(name:unknown,loadout:Loadout,token:string,returning?:unknown,gear=0):Seat|undefined{
     let seat=typeof returning==='string'?[...this.seats.values()].find(s=>s.token===returning):undefined
     if(!seat){
       const id=this.world.heroes.map(h=>h.id).sort((a,b)=>a-b).find(id=>!this.seats.has(id))
       if(id===undefined||this.seats.size>=this.capacity)return
-      seat={id,name:'',token,queue:[],newest:0,ack:0,last:idle,online:true,left:0,loadout,crowded:0,effects:[],stocked:'',starved:0}
+      seat={id,name:'',token,queue:[],newest:0,ack:0,last:idle,online:true,left:0,loadout,crowded:0,effects:[],stocked:'',starved:0,gear}
       this.seats.set(id,seat)
       const h=this.hero(id)
       // A player starts from zero, the bot's score does not carry over.
@@ -123,18 +129,20 @@ export class Room{
       h.dead=1
     }
     // A new connection counts its inputs from one again.
-    Object.assign(seat,{online:true,queue:[],newest:0,ack:0,last:idle,effects:[],stocked:'',starved:0})
+    Object.assign(seat,{online:true,queue:[],newest:0,ack:0,last:idle,effects:[],stocked:'',starved:0,lesson:undefined})
     seat.name=cleanName(name,'Игрок '+(seat.id+1))
     // The same weapon after a lost connection keeps the objects that were paid for.
     if(returning!==undefined&&seat.loadout!==loadout&&same(seat.loadout,loadout)){
       seat.loadout=loadout
+      seat.gear=gear
       this.changed=true
-    }else this.equip(seat,loadout)
+    }else this.equip(seat,loadout,gear)
     return seat
   }
-  equip(seat:Seat,loadout:Loadout){
+  equip(seat:Seat,loadout:Loadout,gear=seat.gear+1){
     const {id}=seat,w=this.world
     seat.loadout=loadout
+    seat.gear=gear
     // Waiting steps were made for the old weapon.
     seat.queue=[]
     seat.last={...idle,aim:seat.last.aim}
@@ -207,6 +215,11 @@ export class Room{
       }
     }
     step(w,inputs)
+    for(const {kind,id,source} of w.effects){
+      const seat=kind==='burst'&&this.seats.get(id),load=this.seats.get(source!)?.loadout
+      // Nobody else gets the program, and it stays the one that won, whatever its author takes next.
+      if(seat)seat.lesson=load&&'program' in load&&load.open?{id:source!,title:load.title,program:load.program}:null
+    }
     for(const seat of this.seats.values())if(seat.online){
       seat.effects.push(...w.effects)
       // A stalled connection takes no snapshots. Old sparks are not worth keeping.
@@ -216,8 +229,7 @@ export class Room{
   players():Player[]{
     return this.world.heroes.map(h=>{
       const seat=this.seats.get(h.id),load=seat?.loadout
-      return {id:h.id,name:seat?.name??'',kit:h.kit,title:load&&'title' in load?load.title:h.kit.name,human:!!seat?.online,
-        ...(load&&'program' in load&&load.open&&{program:load.program})}
+      return {id:h.id,name:seat?.name??'',kit:h.kit,title:load&&'title' in load?load.title:h.kit.name,human:!!seat?.online}
     }).sort((a,b)=>a.id-b.id)
   }
   // Build the public view once per broadcast, including the supply change key.
@@ -235,14 +247,15 @@ export class Room{
   }
   privateSnapshot(seat:Seat,stock:string){
     const w=this.world,{id}=seat,{kit:_,...me}=this.hero(id),code=w.codes![id]
-    const effects=seat.effects
+    const {effects,lesson,gear}=seat
     seat.effects=[]
+    seat.lesson=undefined
     const fresh=stock!==seat.stocked
     seat.stocked=stock
     return {
       t:w.tick,ack:seat.ack,me,queue:w.queue.filter(e=>e.owner===id),own:w.shots.filter(s=>s.owner===id),effects,
       ...(code?{code:{down:code.down,spaceDown:code.spaceDown,error:code.error,notice:code.notice,blocked:code.blocked,spent:code.spent}}:{}),
-      zone:w.zone,control:w.control,...(fresh?{supplies:{crates:w.crates,gems:w.gems}}:{})
+      zone:w.zone,control:w.control,gear,...(lesson===undefined?{}:{lesson}),...(fresh?{supplies:{crates:w.crates,gems:w.gems}}:{})
     }
   }
 }

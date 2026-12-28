@@ -120,3 +120,19 @@ test('a pause, a stalled connection and a missing effect do not spoil the record
   for(let t=1;t<50;t++)late.feed(frame(t,[],RETURN-t))
   assert.equal(late.show(frame(50,[],50),0),undefined)
 })
+
+test('a second death after a visit to the Lab does not show the first one',()=>{
+  const replay=new Replay(),w=create()
+  step(w,{})
+  const frame=(tick,dead=0,killer=-1,effects=[])=>({...w,tick,effects,heroes:w.heroes.map((h,i)=>i?h:{...h,dead,killer})})
+  const burst=[{kind:'burst',id:0,p:{x:0,y:0}}]
+  const die=(tick,killer)=>replay.feed(frame(tick,RETURN,killer,burst))
+  for(let t=20;t<100;t++)replay.feed(frame(t))
+  die(100,1)
+  // Longer than any gap, the record of this death has to stay.
+  for(let t=101;t<180;t++)replay.feed(frame(t,RETURN-(t-100),1))
+  assert.equal(replay.show(frame(180,RETURN-80,1),0).world.focus,1)
+  // He returned and died again behind the Lab.
+  for(let t=341;t<380;t++)replay.feed(frame(t,RETURN-(t-320),2))
+  assert.equal(replay.show(frame(380,RETURN-60,2),0),undefined)
+})

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {compile,samples,LabError} from '../src/lab-compiler.ts'
 import {HZ,idle,price,SKILL_COOLDOWN} from '../src/abilities.ts'
-import {createBattle,createLab,labState,step} from '../src/world.ts'
+import {bots,create,createBattle,createLab,labState,step} from '../src/world.ts'
 import {berth,dashPreview,JUMP_COST,JUMP_WAIT,jumpCost,readProgram,VERSION} from '../src/lab.ts'
 import {along,distance,valid,walls} from '../src/map.ts'
 import {Room} from '../src/room.ts'
@@ -212,4 +212,36 @@ test('the raid returns and leaves a charge, the slanted double hits from two sid
   assert.equal(pair.foe.hp,100-44)
   assert.ok(hits.at(-1)-hits[0]<10,hits.join())
   assert.ok(Math.abs(pair.me.p.y-40)>100)
+})
+
+test('while Space is held the preview shows what its release does',()=>{
+  const w=lab(samples.find(([n])=>n==='Налёт')[1],{x:-145,y:40}),me=w.heroes[0],act=dash=>({...idle,dash,cursor:{x:300,y:40}})
+  const first=dashPreview(w.lab.program,me.p,act(true),w.shots,w.lab.spaceDown)
+  step(w,{0:act(true)})
+  assert.ok(distance(first.end,me.p)<1,'the press is a dash')
+  for(let t=0;t<72;t++)step(w,{0:act(true)})
+  const back=dashPreview(w.lab.program,me.p,act(true),w.shots,w.lab.spaceDown),{energy}=me
+  step(w,{0:act(false)})
+  assert.equal(w.lab.error,'')
+  assert.ok(distance(back.end,me.p)<1&&Math.abs(energy-me.energy-back.total)<.3)
+})
+
+test('the pilot of the bots waits until a jump is allowed',()=>{
+  const sniper=compile(samples.find(([n])=>n==='Снайпер')[1])
+  for(const name of ['Косой дубль','Телепорт','Налёт']){
+    let jumps=0
+    for(let i=0;i<8;i++){
+      const w=create(undefined,'round')
+      w.heroes.length=2;w.gems=[];w.tick=i*71
+      w.rivals={0:name,1:'Снайпер'}
+      w.codes={0:labState(compile(samples.find(([n])=>n===name)[1])),1:labState(sniper)}
+      w.heroes[0].p={x:-100,y:0};w.heroes[1].p={x:100,y:10}
+      for(let t=0;t<8*HZ&&!w.heroes.some(h=>h.dead);t++){
+        step(w,bots(w,true))
+        assert.doesNotMatch(w.codes[0].error,/До прыжка/,name)
+        jumps+=w.effects.filter(e=>e.kind==='jump').length
+      }
+    }
+    assert.ok(jumps,name)
+  }
 })

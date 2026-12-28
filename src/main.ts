@@ -242,7 +242,7 @@ function fight(program:Program,name:string){
   note('Программа «'+name+'» в бою')
   programName=name
   if(online){
-    online.equip({program,title:name,open:saved('fork:open')!=='no'})
+    online.equip({program,title:name})
     switchTo(false)
     location.hash=''
     return
@@ -293,7 +293,7 @@ el('netMode').onclick=async()=>{
     if(!host){text('netHint','Проверьте адрес. Пример: 192.168.0.5:8790');return}
     try{localStorage.setItem('fork:host',host);localStorage.setItem('fork:name',name);localStorage.setItem('fork:open',input('netOpen').checked?'yes':'no')}catch{ /* private mode */ }
     if(list.value==='program')programName=title
-    joinNet(host,name,list.value==='program'?{program,title,open:input('netOpen').checked}:{kit:current})
+    joinNet(host,name,list.value==='program'?{program,title}:{kit:current},input('netOpen').checked)
   }
   el<HTMLDialogElement>('netDialog').showModal()
 }
@@ -308,9 +308,9 @@ function explainLoss(){
   text('summary',lostNet)
   lostNet=''
 }
-function joinNet(host:string,name:string,loadout:Loadout){
+function joinNet(host:string,name:string,loadout:Loadout,open:boolean){
   hangUp()
-  const game:Online=online=new Online(host,name,loadout,()=>{
+  const game:Online=online=new Online(host,name,loadout,open,()=>{
     if(online!==game)return
     const dialog=el<HTMLDialogElement>('netDialog')
     if(game.status==='closed'&&!game.remote){
@@ -420,9 +420,9 @@ function hud(now:number){
   el('hint').hidden=started||world.range
   text('hintTab',code?'Изменить код':'Мастерская')
   // Over the network only an author who agreed to show his program sends it along.
-  const author=online?.remote?.players.find(p=>online!.remote!.swap(p.id)===me.killer)
-  const rival=me.dead&&(online?author?.program&&author.title:world.rivals?.[me.killer])
-  if(rival)offer={name:rival,until:now+5000,program:author?.program}
+  const remote=online?.remote,lesson=remote?.lesson&&remote.swap(remote.lesson.id)===me.killer?remote.lesson:undefined
+  const rival=me.dead&&(online?lesson?.title:world.beaten)
+  if(rival)offer={name:rival,until:now+5000,program:lesson?.program}
   const message=me.dead?names[me.killer]+' уничтожил вас'+(rival?' · «'+rival+'»':'')+
     ' · Возрождение через '+Math.ceil(me.dead/HZ)+' с'+(code?' · Tab — изменить код':'')+
     (recap.text?'\n'+recap.text:''):now<expires?notice:''
@@ -589,7 +589,7 @@ function frame(now:number){
   }
   field.classList.toggle('keyboard',controls.keyboardAim!==null)
   const preview=world.codes&&dashPreview(world.codes[0].program,world.heroes[0].p,
-    {...idle,...controls.direction(),aim:controls.keyboardAim??aim()},world.shots)
+    {...idle,...controls.direction(),aim:controls.keyboardAim??aim()},world.shots,world.codes[0].spaceDown)
   const past=panel.open||world.range?undefined:replay.show(world,acc)
   if(past){
     if(past.start)resetCamera(past.world.heroes[0].p)
