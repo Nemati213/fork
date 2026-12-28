@@ -80,6 +80,16 @@ test('a refused program gives the last accepted one back, a refused return ends 
     snap()
     assert.equal(game.remote.mini.tick,room.world.tick)
     assert.equal(game.status,'playing')
+    // A good one is confirmed while a bad one is already on its way.
+    game.equip({program,title:'Вторая'})
+    const second=sent.at(-1)
+    room.equip(seat,readLoadout(second.loadout),second.gear)
+    room.tick()
+    const late={type:'snap',snap:wire(room.snapshot(seat))}
+    game.equip(bad)
+    game.receive(late)
+    game.receive({type:'error',text:'нет',gear:sent.at(-1).gear})
+    assert.equal(game.loadout.title,'Вторая')
     game.receive({type:'error',text:'В комнате нет свободных мест'})
     assert.equal(game.status,'closed')
     assert.equal(closed,1)

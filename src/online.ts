@@ -32,6 +32,7 @@ export class Online{
   gear=0
   // The last weapon the host has shown a state of, and why it refused a newer one.
   accepted?:Loadout
+  worn=new Map<number,Loadout>()
   refused=''
   changed:()=>void
   socket?:WebSocket
@@ -42,6 +43,7 @@ export class Online{
   heard=0
   constructor(host:string,name:string,loadout:Loadout,open:boolean,changed:()=>void){
     this.host=host;this.name=name;this.loadout=loadout;this.open=open;this.changed=changed
+    this.worn.set(0,loadout)
     this.connect()
   }
   set(status:Status,message=''){
@@ -84,7 +86,10 @@ export class Online{
       if(sent!==undefined)this.ping+=(now-sent-this.ping)*(this.ping?.1:1)
       for(const seq of this.sentAt.keys())if(seq<=m.snap!.ack)this.sentAt.delete(seq)
       this.remote.receive(m.snap!,now)
-      if(m.snap!.gear===this.gear)this.accepted=this.loadout
+      // The state may belong to a weapon that has been changed once more since.
+      const {gear}=m.snap!
+      this.accepted=this.worn.get(gear)??this.accepted
+      for(const n of this.worn.keys())if(n<gear)this.worn.delete(n)
     }else if(m.type==='error'){
       // Another weapon is already on its way.
       if(m.gear!==undefined&&m.gear!==this.gear)return
@@ -102,6 +107,7 @@ export class Online{
   equip(loadout:Loadout){
     this.loadout=loadout
     this.gear++
+    this.worn.set(this.gear,loadout)
     this.remote?.equip(loadout,this.gear)
     this.send({type:'equip',...this.outfit})
   }
