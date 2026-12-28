@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {compile,starter,rivals,samples as bundled} from '../src/lab-compiler.ts'
+import {compile,lineup,starter,rivals,samples as bundled} from '../src/lab-compiler.ts'
 import {answers,choices,kind} from '../src/answers.ts'
 import {LEARNING} from '../src/bots.ts'
 import {actionCost,MAX_FIELDS} from '../src/lab.ts'
@@ -97,6 +97,29 @@ test('all five rivals fire, hit and replay within their own budgets',()=>{
     if(ops.some(op=>op.event==='hold'))assert.ok(held.has(id)&&split.has(id))
   }
   assert.deepEqual(w,copy)
+})
+
+test('every battle gets five openers of different kinds, and each of them can fight',()=>{
+  const names=new Set(),strong=['Снайпер','Воронка','Зеркальный щит'],fought=new Set()
+  for(let n=0;n<40;n++){
+    let seed=n*7919+1
+    const five=lineup(()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32)),pool=rivals(five)
+    assert.equal(five.length,5)
+    assert.equal(new Set(pool.slice(0,5).map(r=>kind(r.program))).size,5)
+    assert.deepEqual(pool.slice(0,5).map(r=>r.name),five)
+    // Every answer stays within reach whoever opens the battle.
+    for(const name of Object.values(choices).flat())assert.equal(pool.filter(r=>r.name===name).length,1)
+    assert.ok(!five.some(name=>strong.includes(name)))
+    five.forEach(name=>names.add(name))
+    if(five.every(name=>fought.has(name)))continue
+    const w=createBattle(rocket,pool)
+    for(let t=0;t<20*HZ;t++){
+      step(w,bots(w))
+      for(const e of w.effects)if(e.kind==='hit')for(const [id] of e.parts)if(w.rivals[id])fought.add(w.rivals[id])
+    }
+  }
+  assert.equal(names.size,12)
+  assert.deepEqual([...names].filter(name=>!fought.has(name)),[])
 })
 
 test('changing the player program leaves opponents, their controls and shots intact',()=>{

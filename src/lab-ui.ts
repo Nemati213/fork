@@ -746,7 +746,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   menu()
   knobs()
   reset()
-  return {frame,rivals:compiler.rivals,get source(){return working},
+  return {frame,rivals:compiler.rivals,lineup:compiler.lineup,get source(){return working},
     openSample(name:string,source:string){
       const sample=samples.find(([label])=>label===name)
       if(sample)bring(name,sample[1],source)

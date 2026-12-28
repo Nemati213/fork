@@ -1,5 +1,5 @@
 import {parse,type Node,type Expression,type Statement} from 'acorn'
-import {choices} from './answers.ts'
+import {choices,kind} from './answers.ts'
 import {dashDirections} from './abilities.ts'
 import {checkOp,limits,MAX_OPS,VERSION,type Program,type Trigger,type Guard,type LabKey} from './lab.ts'
 
@@ -317,9 +317,23 @@ on.press("LMB", () => {
 })`]
 ]
 
-export {answers,kind} from './answers.ts'
-export function rivals(){
-  const first=['Мина','Узкий веер','Самонаведение','Дрон-стрелок','Заморозка']
+export {answers} from './answers.ts'
+export {kind}
+const five=['Мина','Узкий веер','Самонаведение','Дрон-стрелок','Заморозка']
+// Everything between 25 and 55 percent in the duels of the Lab. Stronger programs come
+// only as answers, weaker ones would be no opponents.
+const openers=[...five,'Подпитка щита','Рывок и мина','Ракета и отскок','Заряженный выстрел','Залп по таймеру','Управляемая ракета','Защитный барьер']
+// Five openers of different kinds, so every battle has another company.
+export function lineup(random=Math.random){
+  const names=[...openers],sort=(name:string)=>kind(compile(samples.find(([n])=>n===name)![1]))
+  for(let i=names.length-1;i>0;i--){
+    const j=Math.floor(random()*(i+1))
+    ;[names[i],names[j]]=[names[j],names[i]]
+  }
+  const kinds=names.map(sort)
+  return names.filter((_,i)=>kinds.indexOf(kinds[i])===i).slice(0,5)
+}
+export function rivals(first=five){
   return [...new Set([...first,...Object.values(choices).flat()])].map(name=>{
     const [,source]=samples.find(([label])=>label===name)!
     return {name,program:compile(source)}

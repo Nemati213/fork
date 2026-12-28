@@ -95,6 +95,13 @@ function intent(w:World,h:Hero):Input{
     // can also lead an attack when the opponent holds fire.
     const incoming=w.shots.find(s=>s.owner!==id&&s.speed&&
       contact(s.p,along(s.p,s.aim,200),p,p,R+field.size/2)<1)
+    if(field.key==='Space'){
+      // The gun keeps its own rhythm. Four quick shots at the first threat used to kill a beginner at once.
+      const own=w.shots.find(s=>s.owner===id&&s.field)
+      input.dash=spaceDown?!!own&&w.tick-own.born!<150:!!incoming&&!own&&h.energy>=actionCost(program,'Space')
+      input.fire=fire&&(spaceDown||!input.dash)&&h.energy>=actionCost(program,'LMB')
+      return input
+    }
     if(incoming)input.aim=angle(p,incoming.p)
     input.dash=false
     input.fire=!down&&h.energy>=actionCost(program,'LMB')&&
