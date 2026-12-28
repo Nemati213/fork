@@ -414,8 +414,11 @@ function hud(now:number){
   const dock=docks.find(p=>distance(p,me.p)<650)
   if(free)text('district',dock?.name??(Math.abs(me.p.x)<820&&Math.abs(me.p.y)<660?'Центр':Math.abs(me.p.x)>Math.abs(me.p.y)?(me.p.x>0?'Восток':'Запад'):(me.p.y>0?'Юг':'Север')))
   const repairing=free&&dock&&distance(me.p,dock)<=DOCK_RADIUS&&me.hp<100&&!me.dead
+  // A phone has no Enter, there the line itself is the button.
+  const touching=document.body.classList.contains('touch'),invite=(touching?'Открыть код «':'Enter — открыть код «')+offer.name+'»'
   text('reward',replaying?'▶ Повтор':now<rewardUntil?reward:now<answerUntil?answer:repairing?(me.hurt?'Ремонт через '+Math.ceil(me.hurt/HZ)+' с':'Идёт ремонт'):
-    now<offer.until&&!me.dead?'Enter — открыть код «'+offer.name+'»':'')
+    now<offer.until&&!me.dead?invite:'')
+  el('reward').classList.toggle('offer',el('reward').textContent===invite)
   el('back').hidden=!world.range
   board.hidden=world.range
   const contested=world.control===-2&&distance(world.zone,me.p)<=ZONE&&!me.dead
@@ -450,7 +453,7 @@ function hud(now:number){
   const rival=me.dead&&(online?lesson?.title:world.beaten)
   if(rival)offer={name:rival,until:now+5000,program:lesson?.program}
   const message=me.dead?names[me.killer]+' уничтожил вас'+(rival?' · «'+rival+'»':'')+
-    ' · Возрождение через '+Math.ceil(me.dead/HZ)+' с'+(code?' · Tab — изменить код':'')+
+    ' · Возрождение через '+Math.ceil(me.dead/HZ)+' с'+(code&&!touching?' · Tab — изменить код':'')+
     (recap.text?'\n'+recap.text:''):now<expires?notice:''
   el('feedback').hidden=!message
   text('message',message)
@@ -485,6 +488,7 @@ el('openRival').onclick=()=>{
   if(offer.program)lab.openProgram(offer.name,offer.program)
   else lab.openSample(offer.name,battleSource)
 }
+el('reward').onclick=()=>el('openRival').click()
 // The same weapon as a program, a first step from sliders to code.
 el('asCode').onclick=async()=>{
   const lab=await openLaboratory()

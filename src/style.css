@@ -134,7 +134,8 @@ input{display:block;width:100%;accent-color:var(--blue);cursor:pointer;margin:8p
 @media(max-width:480px){#feedback:has(#openRival:not([hidden]))~#radar{visibility:hidden}}
 @media(max-width:365px){.brand{display:none}}
 @media(max-height:570px){#population,#district{display:none}#radar{zoom:.62}.board{zoom:.65}}
-.touch #hint,.touch #skills kbd,.touch #edit kbd{display:none}
+.touch #hint,.touch #skills kbd,.touch #edit kbd,.touch #openRival kbd{display:none}
+.touch #reward.offer{pointer-events:auto;text-decoration:underline;padding:9px 0;margin-top:-9px}
 #touchHint{position:absolute;bottom:calc(var(--margin) + 108px);left:50%;transform:translateX(-50%);white-space:nowrap;padding:5px 10px;font-size:13px}
 @media(max-width:950px),(max-height:670px){
  #touchHint{bottom:94px;font-size:12px}
