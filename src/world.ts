@@ -40,7 +40,9 @@ export type World={
   // The range has fixed places. targets and ring only change the picture.
   starts?:Point[],targets?:number[],ring?:Point&{r:number},
   // The hero a replay points at.
-  focus?:number
+  focus?:number,
+  // The name over the rival in a duel shown on the range.
+  caption?:string
 }
 function hero(id:number,p:Point,kit:Kit,aim:number):Hero{
   return {id,p,prev:p,kit,aim,hp:100,energy:100,cool:0,dashCool:0,held:false,

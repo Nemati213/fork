@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {compile,rivals,samples} from '../src/lab-compiler.ts'
-import {alike,duel,share,Sparring} from '../src/sparring.ts'
+import {alike,duel,LENGTH,share,Sparring} from '../src/sparring.ts'
+import {bots,step} from '../src/world.ts'
 
 const pool=rivals(),program=name=>compile(samples.find(([n])=>n===name)[1])
 function check(name,starts=6){
@@ -39,6 +40,20 @@ test('a check can stop at any duel and changes neither the program nor the rival
   assert.deepEqual([JSON.stringify(pool),JSON.stringify(s.program)],[before,own])
   const {points}=duel(pool[0],pool[1],3)
   assert.ok([0,.5,1].includes(points))
+})
+
+test('a lost duel is shown again exactly as it was counted',()=>{
+  const s=check('Мина'),lost=s.rows.findIndex(r=>r.name==='Снайпер')
+  assert.ok(s.rows[lost].lost!==undefined)
+  for(const j of s.rows.keys()){
+    const w=s.again(j),[me,rival]=w.heroes
+    // The page asks for the lines that worked, which must not change the fight.
+    w.codes[0].ran=[]
+    for(let t=0;t<LENGTH&&!me.dead&&!rival.dead;t++)step(w,bots(w,true))
+    const {points,dealt,taken}=duel(s.me,pool[j],s.rows[j].lost??0)
+    assert.deepEqual([100-rival.hp,100-me.hp],[dealt,taken])
+    if(s.rows[j].lost!==undefined)assert.equal(points,0,s.rows[j].name)
+  }
 })
 
 test('comments do not make another program, a number does',()=>{
