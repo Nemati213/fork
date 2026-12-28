@@ -5,6 +5,7 @@ import {BLAST,HZ,volley,type Kit} from './abilities.ts'
 import {satellite,spawn,traceShot} from './flight.ts'
 import {shell,drawDrone} from './shell.ts'
 import {calm,FUSE,type dashPreview} from './lab.ts'
+import {ring,type Touch} from './touch.ts'
 
 export const colors=['#358aff','#ff5366','#a16aff','#ff9e32','#00ba96','#f057a2','#796aff','#14b7d4','#eb6c44','#90bc21','#e54748','#c250ee','#efa719',
   '#0083a8','#c02f75','#339843','#924bdb','#ff876f','#3471c4','#9d7421','#3fd1ba','#a94334','#7e91bb',
@@ -368,14 +369,34 @@ function rangeGuide(me:Hero){
   c.stroke(trace.lines)
   c.restore()
 }
+function sticks(touch:Touch){
+  for(const s of [touch.left,touch.right]){
+    if(!s)continue
+    const left=s===touch.left
+    const {x,y,r}=ring(s,left,width,height,labView)
+    const tone=left?'#079e91':'#2177eb'
+    circle(x,y,r,'#ffffff50',tone+'99',2)
+    circle(x+s.x*r*.8,y+s.y*r*.8,r*.4,tone+'aa','white',2)
+  }
+}
 export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:number|null,fraction:number,
-  dash?:ReturnType<typeof dashPreview>){
+  dash?:ReturnType<typeof dashPreview>,touch?:Touch){
   const me=w.heroes[0]
   // Keep the gun at screen center even through a dash or a dropped frame.
   Object.assign(camera,smooth(me,fraction))
   if(w.lab)camera.x+=labOffset
   else clearSight(w)
-  const reticle=keyboardAim===null?mouse:along({x:width/2,y:height/2},keyboardAim,180*zoom)
+  const stick=keyboardAim===null?touch?.aim:null
+  let reticle=keyboardAim===null?mouse:along({x:width/2,y:height/2},keyboardAim,180*zoom)
+  if(stick!=null){
+    const center={x:width/2-(w.lab?labOffset*zoom:0),y:height/2}
+    const dx=Math.cos(stick),dy=Math.sin(stick)
+    // Keep the marker visible at short range and near the edge of a small Lab.
+    const pad=w.lab?96:dy>0?136:106
+    const limit=Math.min(((dx<0?center.x:width-center.x)-18)/Math.abs(dx),
+      (height/2-Math.min(height*.36,pad))/Math.abs(dy))
+    reticle=along(center,stick,Math.min(limit,Math.max(100,touch!.reach)*zoom))
+  }
   c.setTransform(ratio*zoom,0,0,ratio*zoom,ratio*width/2,ratio*height/2)
   c.translate(-camera.x,-camera.y)
   c.lineCap=c.lineJoin='round'
@@ -395,12 +416,12 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
   walls.forEach((v,i)=>{
     if(v.x<camera.x+a+40&&v.y<camera.y+b+40&&v.x+v.w+40>camera.x-a&&v.y+v.h+40>camera.y-b)block(v,i)
   })
-  if(w.range&&!w.lab&&!me.dead&&showCursor)rangeGuide(me)
+  if(w.range&&!w.lab&&!me.dead&&showCursor)rangeGuide(stick!=null?{...me,aim:stick}:me)
   else if(!me.dead&&showCursor){
     const target={x:camera.x+(reticle.x-width/2)/zoom,y:camera.y+(reticle.y-height/2)/zoom}
-    const origin=w.lab?me.p:camera
+    const origin=w.lab?(stick!=null?{x:camera.x-labOffset,y:camera.y}:me.p):camera
     for(let j=60;j<Math.min(distance(origin,target)-20,560);j+=15){
-      const p=along(origin,me.aim,j)
+      const p=along(origin,stick??me.aim,j)
       circle(p.x,p.y,2.5,'#388dffba')
     }
   }
@@ -543,7 +564,8 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     }
   }
   c.setTransform(ratio,0,0,ratio,0,0)
-  if(showCursor&&(!mouse.moved||keyboardAim!==null)){
+  if(touch)sticks(touch)
+  if(showCursor&&(!mouse.moved||keyboardAim!==null||stick!=null)){
     c.translate(reticle.x,reticle.y)
     circle(0,0,11,'#ffffff55','white',4)
     circle(0,0,11,'',ink,2)

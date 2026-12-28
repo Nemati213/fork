@@ -10,7 +10,8 @@ import {tags} from '@lezer/highlight'
 import {HZ,type Kit} from './abilities.ts'
 import {dashPreview,JUMP_WAIT,readProgram} from './lab.ts'
 import {bots,createLab,step,type World} from './world.ts'
-import {draw,record,aim,labCursor,mouse,resetCamera} from './view.ts'
+import {draw,record,aim,labCursor,resetCamera} from './view.ts'
+import {Controls} from './controls.ts'
 import {hear,unlock} from './audio.ts'
 import {keep,loadShelf,storeShelf} from './programs.ts'
 import {blockEditor} from './lab-blocks-ui.ts'
@@ -75,7 +76,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   const safe=(source:string)=>{try{compile(source);return source}catch{return ''}}
   let working=initial<0?safe(shelf.working)||samples[0][1]:samples[initial][1],program=compile(working)
   let world=createLab(program,program.ops.some(op=>op.op==='field'))
-  let acc=0,down=false,queued=false,damage=0,message='',until=0,slow=false
+  let acc=0,damage=0,message='',until=0,slow=false
   let compileError='',status='Код применён. Зажмите ЛКМ на поле.'
   let attempt:Attempt|undefined
   const stored=()=>{try{return readMarks(localStorage.getItem(TRIALS_KEY))}catch{return {}}}
@@ -87,9 +88,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     past.push({source,draft})
     if(past.length>30)past.shift()
   }
-  const keys=new Set<string>()
+  const controls=new Controls()
   const space=el('labSpace')
-  let spaceQueued=false,spacePointer=false,cancelHeld=false
   const select=el('labSample') as HTMLSelectElement
   // Own programs come first. A value starts with its list: m for mine, s for samples.
   const current=()=>editor.state.doc.toString()
@@ -271,13 +271,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     editor.dispatch({effects:light.of({ran:clean?on.map(i=>ops[i].line):[],failed:line})})
     for(const card of el('labBlocks').querySelectorAll<HTMLElement>('.block'))card.classList.toggle('ran',clean&&on.includes(Number(card.dataset.op)))
   }
-  function release(){
-    keys.clear()
-    down=queued=false
-    spacePointer=spaceQueued=false
-    // Focus changes cancel a held action, including abilities bound to release.
-    cancelHeld=true
-  }
+  function release(){controls.clear()}
   function showBot(){
     const armed=world.lab!.armed
     el('labBot').hidden=!!attempt
@@ -615,15 +609,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     text('labBrief',copied?'Скопировано. Вставьте в чат с ИИ':'Браузер не разрешил копирование')
     setTimeout(()=>text('labBrief','Скопировать описание для ИИ'),2500)
   }
-  space.onpointerdown=e=>{
-    if(e.button!==0)return
-    e.preventDefault();unlock()
-    field.focus({preventScroll:true})
-    space.setPointerCapture(e.pointerId)
-    spacePointer=spaceQueued=true
-  }
-  space.onlostpointercapture=()=>{spacePointer=false}
-  space.onclick=e=>{if(e.detail===0)spaceQueued=true}
+  space.onclick=e=>{if(e.detail===0)controls.taps.add('DashButton')}
   el('labBot').onclick=()=>{
     world.lab!.armed=!world.lab!.armed
     showBot()
@@ -662,38 +648,23 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     if(editor.hasFocus||e.ctrlKey||e.metaKey||e.altKey)return
     if(e.code==='Space'&&!space.hidden&&!(e.target instanceof HTMLSelectElement||e.target instanceof HTMLButtonElement)){
       e.preventDefault()
-      if(!e.repeat){unlock();spaceQueued=true;keys.add('Space')}
+      if(!e.repeat){unlock();controls.press('Space')}
     }else if(['KeyW','KeyA','KeyS','KeyD'].includes(e.code)){
-      e.preventDefault();keys.add(e.code)
+      e.preventDefault();controls.held.add(e.code)
     }
   }
   editor.contentDOM.addEventListener('focus',release)
-  function pointer(e:PointerEvent){
-    const rect=field.getBoundingClientRect()
-    mouse.x=e.clientX-rect.left;mouse.y=e.clientY-rect.top;mouse.moved=true
-    if(e.type==='pointerdown'&&e.button===0){
-      e.preventDefault();unlock()
-      field.focus({preventScroll:true})
-      field.setPointerCapture(e.pointerId)
-      // The hint covers a part of the field.
-      el('labHint').hidden=true
-      down=queued=true
-    }
-  }
   function frame(dt:number,now:number){
     runDuels()
     if(slow)dt/=4
     if(scene){perform(dt,now);return}
     acc+=dt*HZ
-    const key=(name:string)=>Number(keys.has('Key'+name))
     let lab=world.lab!
-    const input={x:key('D')-key('A'),y:key('S')-key('W'),aim:aim(),fire:down,dash:spacePointer||keys.has('Space'),cursor:labCursor()}
     while(acc>=1){
       const last=lab.notice,error=lab.error
-      const act={...input,fire:queued||down,dash:spaceQueued||input.dash,cancelHeld},solved=!!attempt?.mark
+      const act=controls.sample(aim(),0,false,world.heroes[0].p,labCursor()),solved=!!attempt?.mark
       if(attempt)attempt.step(act)
       else step(world,{0:act})
-      queued=spaceQueued=cancelHeld=false
       for(const i of lab.ran!)worked.set(i,now)
       if(lab.error&&lab.error!==error)failed={line:Number(/^Строка (\d+)/.exec(lab.error)?.[1]??0),until:now+700}
       record(world);hear(world)
@@ -724,6 +695,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     glow(now)
     if(attempt)showGoal()
     const me=world.heroes[0],energy=me.energy
+    const input={...controls.direction(),aim:controls.touch.aim??aim(),fire:lab.down,
+      dash:controls.held.has('DashButton')||controls.held.has('Space')}
     const preview=space.hidden?undefined:dashPreview(program,me.p,input,world.shots,lab.spaceDown)
     if(!space.hidden){
       const wait=Math.max(me.dashCool,preview?.wait??0),cooling=!!preview&&wait>0
@@ -741,7 +714,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     el('labDefense').hidden=!lab.armed&&!lab.blocked
     text('labDamage',damage)
     text('labMessage',now<until?message:'')
-    draw(world,dt,world.tick/HZ,true,null,acc,preview)
+    draw(world,dt,world.tick/HZ,true,null,acc,preview,controls.touch)
   }
   menu()
   knobs()
@@ -757,6 +730,6 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       if(text)bring(name,text,working)
     },
     openKit(kit:Kit){bring(kit.name,kitCode(kit),working)},
-    get program(){return program},get title(){return title()},keydown,pointer,release,keyup:(key:string)=>keys.delete(key),
-    up:()=>{down=false},open:()=>{resetCamera(world.heroes[0].p);editor.requestMeasure()}}
+    get program(){return program},get title(){return title()},keydown,controls,keyup:(key:string)=>controls.release(key),
+    open:()=>{resetCamera(world.heroes[0].p);editor.requestMeasure()}}
 }

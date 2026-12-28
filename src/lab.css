@@ -167,11 +167,6 @@
   .labGuide:has(#labSpace:not([hidden])) #labRelease{display:none}
   .labGuide div:not([hidden])~div{padding-left:0;border:none}
   .labMeter{zoom:.74;top:10px;left:10px}
-  #labBot{zoom:.8;top:10px;right:10px}
-  #lab #labTasks{zoom:.8;top:58px;right:10px}
-  #lab #labSpar{zoom:.8;top:106px;right:10px}
-  #labGoal,#labShow{zoom:.8;top:10px;right:10px;width:58%;padding:8px 10px}
-  #labGoal.busy #labTask,#labGoal.busy:not(.solved) .goalActions{display:none}
   #labGoal p{margin-bottom:5px}
   #labMessage:not(:empty){top:auto;bottom:43px;font-size:12px}
   .labTop{padding:0 8px;gap:2px}
@@ -202,4 +197,25 @@
   .labTop .brand{font-size:0}
   .labTop em{display:none}
   .labTop img{width:24px}
+}
+.touch .labGuide>div{display:none}
+.touch .labGuide:before{content:"Левый стик — ход · Правый — огонь"}
+.touch #lab #labSpace{min-height:42px;margin:0}
+@media(max-width:850px),(max-height:520px){
+  #labBot{zoom:.8;top:10px;right:10px}
+  #lab #labTasks,#lab #labSpar{zoom:.8;top:58px;right:10px;width:128px}
+  #lab #labSpar{right:146px}
+  #lab #labTasks svg,#lab #labSpar svg{display:none}
+  #labGoal,#labShow{zoom:.8;top:10px;right:10px;width:58%;padding:8px 10px}
+  #labGoal.busy #labTask,#labGoal.busy:not(.solved) .goalActions{display:none}
+  .touch .labGuide{bottom:4px;padding:4px 6px;gap:6px;white-space:normal;font-size:12px}
+  .touch .labGuide:has(#labSpace:not([hidden])):before{content:"Стики · Ход и огонь"}
+  .touch #lab #labSpace{font-size:12px;padding:4px 7px}
+  .touch #labSpace kbd{display:none}
+  .touch #labMessage:not(:empty){bottom:60px;font-size:12px;padding:5px 8px}
+}
+@media(max-height:520px) and (min-width:521px){
+  .labGuide:has(#labSpace:not([hidden])),.touch .labGuide{display:flex;bottom:4px;padding:4px 6px}
+  .labGuide>div{display:none}
+  #lab #labSpace{margin:0}
 }

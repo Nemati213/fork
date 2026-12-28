@@ -6,7 +6,7 @@ import { step, create, createBattle, changeProgram, bots, ROUND, ranking, ZONE, 
 import { actionCost, dashPreview, type Program } from './lab.ts'
 import { Controls, defaults, actions } from './controls.ts'
 import { hear, toggleSound, unlock } from './audio.ts'
-import { along, docks, DOCK_RADIUS, distance } from './map.ts'
+import { docks, DOCK_RADIUS, distance } from './map.ts'
 import { CRATE_VALUE, KILL_VALUE } from './arena.ts'
 import { Online, hostAddress } from './online.ts'
 import type { Loadout } from './room.ts'
@@ -28,7 +28,7 @@ let inLab=false
 let current=kits[0]
 const sessions:{free:World,round:World,code?:World}={free:create(current),round:create(current,'round')}
 let match=sessions.free,world=match
-let programName='',battleSource='',cancelHeld=false
+let programName='',battleSource=''
 const recap=new Recap(),journal=new Journal(),replay=new Replay()
 let replaying=false
 // The program that has just won. Its code can be opened for a few seconds after the return too.
@@ -60,46 +60,65 @@ const symbols:Record<string,string>={Mouse0:'ЛКМ',ArrowUp:'↑',ArrowLeft:'�
 const keyName=(key:string)=>symbols[key]??key.replace(/^Key|^Digit/,'')
 const controls=new Controls()
 const bindings=controls.bindings
-// A held Lab action must not fire its release handler because a menu opened.
-function release(){controls.clear();cancelHeld=true}
-function press(code:string){
-  if(panel.open)return
+const active=()=>inLab?lab!.controls:controls
+function release(){active().clear()}
+function start(){
   unlock()
+  if(inLab){field.focus({preventScroll:true});return}
   if(!started)journal.first('Первое нажатие',performance.now()/1000)
   started=true
-  controls.press(code)
+}
+let hintUntil=0
+window.addEventListener('pointerdown',e=>{
+  document.body.classList.toggle('touch',e.pointerType==='touch')
+  hintUntil=e.pointerType==='touch'?performance.now()+5000:0
+},true)
+function point(e:PointerEvent){
+  if(!inLab)return {x:e.clientX,y:e.clientY}
+  const rect=field.getBoundingClientRect()
+  return {x:e.clientX-rect.left,y:e.clientY-rect.top}
 }
 function position(e:PointerEvent){
-  if(inLab){lab?.pointer(e);return}
-  if(e.pointerType==='touch'&&e.target!==field)return
-  mouse.x=e.clientX;mouse.y=e.clientY;mouse.moved=true
-  controls.keyboardAim=null
+  Object.assign(mouse,point(e),{moved:true})
+  active().mouse()
   field.classList.remove('keyboard')
+  document.body.classList.remove('touch')
+  hintUntil=0
 }
-field.onpointermove=position
+field.onpointermove=e=>{
+  if(e.pointerType==='touch')active().move(e.pointerId,point(e))
+  else position(e)
+}
 field.onpointerdown=e=>{
-  if(inLab){lab?.pointer(e);return}
-  if(e.button===0){
-    e.preventDefault()
-    field.setPointerCapture(e.pointerId)
-    position(e);press('Mouse0')
+  if(e.button!==0||panel.open)return
+  e.preventDefault()
+  const c=active()
+  if(e.pointerType==='touch'){
+    if(!c.stick(e.pointerId,point(e),field.clientWidth,field.clientHeight,aim()))return
+  }else{
+    position(e)
+    c.button(e.pointerId,'Mouse0')
   }
+  field.setPointerCapture(e.pointerId)
+  if(inLab)el('labHint').hidden=true
+  start()
 }
-function releaseMouse(){if(inLab)lab?.up();else controls.release('Mouse0')}
-field.onlostpointercapture=releaseMouse
-for(const [id,code] of [['shoot','ShootButton'],['dash','DashButton']]){
+for(const [id,code] of [['shoot','ShootButton'],['dash','DashButton'],['labSpace','DashButton']]){
   const button=el(id)
   button.onpointerdown=e=>{
-    if(e.button!==0)return
+    if(e.button!==0||panel.open)return
     e.preventDefault()
     button.setPointerCapture(e.pointerId)
-    press(code)
+    active().button(e.pointerId,code)
+    start()
   }
-  button.onlostpointercapture=()=>controls.release(code)
 }
-window.onpointerup=e=>{if(e.button===0)releaseMouse()}
-window.onpointercancel=releaseMouse
+window.onpointerup=e=>active().up(e.pointerId)
+window.onlostpointercapture=e=>active().up(e.pointerId)
+window.onpointercancel=release
 window.onkeydown=e=>{
+  document.body.classList.remove('touch')
+  hintUntil=0
   if(inLab){if(!e.defaultPrevented)lab?.keydown(e);return}
   if(el<HTMLDialogElement>('saveDialog').open||el<HTMLDialogElement>('netDialog').open)return
   if(e.metaKey||e.altKey||e.ctrlKey)return
@@ -129,17 +148,17 @@ window.onkeydown=e=>{
   }
   if(bindings.includes(e.code)){
     e.preventDefault()
-    if(!e.repeat)press(e.code)
+    if(!e.repeat){start();controls.press(e.code)}
   }
 }
 window.onkeyup=e=>inLab?lab?.keyup(e.code):controls.release(e.code)
 window.onblur=()=>{
   online?.rest()
-  if(inLab){lab?.release();return}
   release()
+  if(inLab)return
   if((started||world.range)&&!panel.open)show('pause')
 }
-document.onvisibilitychange=()=>{if(document.hidden)online?.rest()}
+document.onvisibilitychange=()=>{if(document.hidden){online?.rest();release()}}
 const coded=()=>online?'program' in online.loadout:!!match.codes
 let redraw=true
 window.onresize=()=>{resize();redraw=true}
@@ -418,6 +437,7 @@ function hud(now:number){
   el('dash').classList.toggle('pressed',me.dashCool>SKILL_COOLDOWN-6)
   el('dash').classList.toggle('empty',me.energy<skill)
   el('hint').hidden=started||world.range
+  el('touchHint').hidden=now>=hintUntil||!!me.dead||now<expires
   text('hintTab',code?'Изменить код':'Мастерская')
   // Over the network only an author who agreed to show his program sends it along.
   const remote=online?.remote,lesson=remote?.lesson&&remote.swap(remote.lesson.id)===me.killer?remote.lesson:undefined
@@ -484,7 +504,7 @@ async function route(){
   }
   if(panel.open){if(mode==='builder')bench.close();panel.close()}
   el<HTMLDialogElement>('saveDialog').close()
-  release();lab?.release()
+  controls.clear();lab?.controls.clear()
   inLab=open
   if(open)note('Lab')
   document.title=open?'FORK Lab · JavaScript':'FORK · Арена'
@@ -534,10 +554,9 @@ function runOnline(game:Online,dt:number,now:number){
   while(netAcc>=1){
     netAcc--
     const me=match.heroes[0]
-    let input=busy?{...idle,aim:me.aim}:controls.sample(aim(),me.cool,!!me.dead)
-    if(!busy)input={...input,cursor:controls.keyboardAim===null?labCursor():along(me.p,input.aim,320)}
-    game.tick(busy||cancelHeld?{...input,cancelHeld:true}:input)
-    if(!busy)cancelHeld=false
+    // Prediction can advance several steps between two rendered frames.
+    const origin=controls.touch.aim!==null?game.remote!.mini.heroes[0].p:me.p
+    game.tick(busy?{...idle,aim:me.aim,cancelHeld:true}:controls.sample(aim(),me.cool,!!me.dead,origin,labCursor()))
   }
   game.flush()
   const view=game.frame(dt)
@@ -569,12 +588,8 @@ function frame(now:number){
     else if(started||world.range){
       acc+=dt*HZ
       while(acc>=1){
-        const input=controls.sample(aim(),me.cool,!!me.dead),code=world.codes?.[0],before=code?.error
-        if(code){
-          input.cursor=controls.keyboardAim===null?labCursor():along(me.p,input.aim,320)
-          input.cancelHeld=cancelHeld
-          cancelHeld=false
-        }
+        const code=world.codes?.[0],before=code?.error
+        const input=controls.sample(aim(),me.cool,!!me.dead,code?me.p:undefined,code?labCursor():undefined)
         step(world,{0:input,...bots(world)})
         if(code?.error&&(code.error!==before||world.tick%30===0)){notice=code.error;expires=now+1600}
         if(!replaying)record(world)
@@ -589,16 +604,16 @@ function frame(now:number){
   }
   field.classList.toggle('keyboard',controls.keyboardAim!==null)
   const preview=world.codes&&dashPreview(world.codes[0].program,world.heroes[0].p,
-    {...idle,...controls.direction(),aim:controls.keyboardAim??aim()},world.shots,world.codes[0].spaceDown)
+    {...idle,...controls.direction(),aim:controls.keyboardAim??controls.touch.aim??aim()},world.shots,world.codes[0].spaceDown)
   const past=panel.open||world.range?undefined:replay.show(world,acc)
   if(past){
     if(past.start)resetCamera(past.world.heroes[0].p)
     past.fresh.forEach(record)
-    draw(past.world,dt,clock,false,null,past.fraction)
+    draw(past.world,dt,clock,false,null,past.fraction,undefined,controls.touch)
   }else{
     // Sparks of the past have no place in the present.
     if(replaying&&!world.heroes[0].dead)resetCamera(world.heroes[0].p)
-    draw(world,panel.open?0:dt,clock,!panel.open,controls.keyboardAim,acc,preview)
+    draw(world,panel.open?0:dt,clock,!panel.open,controls.keyboardAim,acc,preview,controls.touch)
   }
   replaying=!!past
   hud(now)
