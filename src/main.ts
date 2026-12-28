@@ -249,7 +249,7 @@ function fight(program:Program,name:string){
   }
   battleSource=lab!.source
   if(sessions.code)changeProgram(sessions.code,program)
-  else sessions.code=createBattle(program,lab!.rivals(lab!.lineup()))
+  else sessions.code=createBattle(program,lab!.company())
   match=sessions.code
   switchTo(false)
   location.hash=''

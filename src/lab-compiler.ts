@@ -340,6 +340,19 @@ export function rivals(first=five){
   })
 }
 
+// With programs of his own the author meets one of them. It takes the first place, next
+// to the player, and the opener it replaces can still come as an answer.
+export function company(own:{name:string,source:string}[],random=Math.random){
+  const pool=rivals(lineup(random)),mine=own.flatMap(({name,source})=>{
+    try{return [{name:name+OWN,program:compile(source)}]}catch{return []}
+  })
+  if(!mine.length)return pool
+  const [first,...rest]=pool
+  return [mine[Math.floor(random()*mine.length)],...rest,first]
+}
+// Keeps the name apart from every bundled one.
+export const OWN=' (ваша)'
+
 export class LabError extends Error{
   line:number
   constructor(line:number,message:string){

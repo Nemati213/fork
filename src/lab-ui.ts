@@ -750,10 +750,10 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   menu()
   knobs()
   reset()
-  return {frame,rivals:compiler.rivals,lineup:compiler.lineup,get source(){return working},
+  return {frame,company:()=>compiler.company(loadShelf().saved.filter(p=>p.source!==working)),get source(){return working},
     openSample(name:string,source:string){
-      const sample=samples.find(([label])=>label===name)
-      if(sample)bring(name,sample[1],source)
+      const code=samples.find(([label])=>label===name)?.[1]??loadShelf().saved.find(p=>p.name+compiler.OWN===name)?.source
+      if(code)bring(name,code,source)
     },
     // The host only passes this program on, so check it like any other data from outside.
     openProgram(name:string,data:unknown){

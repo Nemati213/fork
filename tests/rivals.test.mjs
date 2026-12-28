@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {compile,lineup,starter,rivals,samples as bundled} from '../src/lab-compiler.ts'
+import {company,compile,lineup,OWN,starter,rivals,samples as bundled} from '../src/lab-compiler.ts'
 import {answers,choices,kind} from '../src/answers.ts'
 import {LEARNING} from '../src/bots.ts'
 import {actionCost,MAX_FIELDS} from '../src/lab.ts'
@@ -120,6 +120,20 @@ test('every battle gets five openers of different kinds, and each of them can fi
   }
   assert.equal(names.size,12)
   assert.deepEqual([...names].filter(name=>!fought.has(name)),[])
+})
+
+test('an own saved program joins the battle and no answer is lost',()=>{
+  const own=[{name:'Мина',source:bundled.find(([n])=>n==='Клещи')[1]},{name:'Сломана',source:'let'}]
+  for(let n=0;n<12;n++){
+    const pool=company(own,()=>(n+.5)/12),w=createBattle(rocket,pool)
+    assert.equal(w.rivals[2],'Мина'+OWN)
+    assert.deepEqual(w.codes[2].program,compile(own[0].source))
+    assert.equal(new Set(pool.map(r=>r.name)).size,pool.length)
+    for(const name of Object.values(choices).flat())assert.ok(pool.some(r=>r.name===name),name)
+    assert.equal(new Set(Object.values(w.rivals)).size,5)
+  }
+  // Nothing saved or nothing that still compiles: the usual company.
+  for(const none of [[],[own[1]]])assert.ok(company(none).every(r=>!r.name.endsWith(OWN)))
 })
 
 test('changing the player program leaves opponents, their controls and shots intact',()=>{
