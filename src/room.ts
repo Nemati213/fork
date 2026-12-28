@@ -129,7 +129,7 @@ export class Room{
       h.dead=1
     }
     // A new connection counts its inputs from one again.
-    Object.assign(seat,{online:true,queue:[],newest:0,ack:0,last:idle,effects:[],stocked:'',starved:0,lesson:undefined})
+    Object.assign(seat,{online:true,queue:[],newest:0,ack:0,last:idle,effects:[],stocked:'',starved:0})
     seat.name=cleanName(name,'Игрок '+(seat.id+1))
     // The same weapon after a lost connection keeps the objects that were paid for.
     if(returning!==undefined&&seat.loadout!==loadout&&same(seat.loadout,loadout)){

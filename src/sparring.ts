@@ -1,6 +1,6 @@
 import {HZ} from './abilities.ts'
 import {along} from './map.ts'
-import {bots,create,labState,step,type Rival} from './world.ts'
+import {bots,create,labState,step,type Rival,type World} from './world.ts'
 import type {Program} from './lab.ts'
 
 export const LENGTH=8*HZ
@@ -31,8 +31,8 @@ export function duel(a:Rival,b:Rival,i:number){
 // times more starts the total of no bundled program moves by more than 3 percent.
 export const STARTS=24
 export type Row={name:string,met:number,points:number,dealt:number,taken:number,
-  // The first start lost from the left side, where the own hero has number 0.
-  lost?:number}
+  // The first lost start. On the right side the own hero has number 1.
+  lost?:{start:number,right:boolean}}
 export class Sparring{
   readonly program:Program
   readonly rivals:Rival[]
@@ -48,21 +48,25 @@ export class Sparring{
   // The pilot plays a program only for a hero with a name.
   get me():Rival{return {name:'Вы',program:this.program}}
   // A lost duel teaches more than a won one.
-  again(j:number){return arrange(this.me,this.rivals[j],this.rows[j].lost??0)}
+  again(j:number){
+    const {me}=this,rival=this.rivals[j],{start,right}=this.rows[j].lost??{start:0,right:false}
+    return {world:right?arrange(rival,me,start):arrange(me,rival,start),right}
+  }
   get finished(){return this.done===this.total}
   // One duel takes a few milliseconds, so the caller decides how many fit in a frame.
   next(){
     if(this.finished)return
     // Rivals take turns, and the unfinished rows grow together.
     const n=this.rivals.length,j=this.done%n,round=Math.floor(this.done/n),row=this.rows[j]
-    const {me}=this,rival=this.rivals[j]
+    const {me}=this,rival=this.rivals[j],start=round>>1
     if(round%2){
-      const {points,dealt,taken}=duel(rival,me,round>>1)
+      const {points,dealt,taken}=duel(rival,me,start)
       row.points+=1-points;row.dealt+=taken;row.taken+=dealt
+      if(points===1)row.lost??={start,right:true}
     }else{
-      const {points,dealt,taken}=duel(me,rival,round>>1)
+      const {points,dealt,taken}=duel(me,rival,start)
       row.points+=points;row.dealt+=dealt;row.taken+=taken
-      if(!points)row.lost??=round>>1
+      if(!points)row.lost??={start,right:false}
     }
     row.met++
     this.done++
@@ -71,6 +75,14 @@ export class Sparring{
     const add=(key:'met'|'points'|'dealt'|'taken')=>this.rows.reduce((n,r)=>n+r[key],0)
     return {name:'Всего',met:add('met'),points:add('points'),dealt:add('dealt'),taken:add('taken')}
   }
+}
+// On screen the player is always hero 0. The fight itself keeps its numbers, or it could end differently.
+export function mirror(w:World):World{
+  const swap=(id:number)=>id===0?1:id===1?0:id,own=<T extends {owner:number}>(list:T[])=>list.map(v=>({...v,owner:swap(v.owner)}))
+  return {...w,heroes:w.heroes.map(h=>({...h,id:swap(h.id),killer:swap(h.killer)})).sort((a,b)=>a.id-b.id),shots:own(w.shots),queue:own(w.queue),
+    codes:{0:w.codes![1],1:w.codes![0]},rivals:{0:w.rivals![1],1:w.rivals![0]},
+    effects:w.effects.map(e=>({...e,id:swap(e.id),...(e.source===undefined?{}:{source:swap(e.source)}),
+      ...(e.parts?{parts:e.parts.map(([id,n])=>[swap(id),n] as [number,number])}:{})}))}
 }
 // Percent of points and the average damage of one duel.
 export function share({met,points,dealt,taken}:Row){

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {compile,rivals,samples} from '../src/lab-compiler.ts'
-import {alike,duel,LENGTH,share,Sparring} from '../src/sparring.ts'
+import {alike,duel,LENGTH,mirror,share,Sparring} from '../src/sparring.ts'
 import {bots,step} from '../src/world.ts'
 
 const pool=rivals(),program=name=>compile(samples.find(([n])=>n===name)[1])
@@ -46,14 +46,33 @@ test('a lost duel is shown again exactly as it was counted',()=>{
   const s=check('Мина'),lost=s.rows.findIndex(r=>r.name==='Снайпер')
   assert.ok(s.rows[lost].lost!==undefined)
   for(const j of s.rows.keys()){
-    const w=s.again(j),[me,rival]=w.heroes
+    const {world:w,right}=s.again(j)
     // The page asks for the lines that worked, which must not change the fight.
-    w.codes[0].ran=[]
-    for(let t=0;t<LENGTH&&!me.dead&&!rival.dead;t++)step(w,bots(w,true))
-    const {points,dealt,taken}=duel(s.me,pool[j],s.rows[j].lost??0)
-    assert.deepEqual([100-rival.hp,100-me.hp],[dealt,taken])
-    if(s.rows[j].lost!==undefined)assert.equal(points,0,s.rows[j].name)
+    w.codes[Number(right)].ran=[]
+    for(let t=0;t<LENGTH&&!w.heroes.some(h=>h.dead);t++)step(w,bots(w,true))
+    const {start}=s.rows[j].lost??{start:0},end=right?duel(pool[j],s.me,start):duel(s.me,pool[j],start)
+    assert.deepEqual(w.heroes.map(h=>100-h.hp),[end.taken,end.dealt])
+    if(s.rows[j].lost)assert.equal(end.points,Number(right),s.rows[j].name)
   }
+})
+
+test('a program that loses only from the right side still shows a lost duel, with the player as hero 0',()=>{
+  const s=new Sparring(program('Зеркальный щит'),pool.filter(r=>r.name==='Узкий веер'))
+  while(!s.finished)s.next()
+  const [row]=s.rows
+  assert.ok(row.points<row.met&&row.lost?.right)
+  const {world:w}=s.again(0)
+  let shots=0
+  for(let t=0;t<LENGTH&&!w.heroes.some(h=>h.dead);t++){
+    step(w,bots(w,true))
+    const view=mirror(w)
+    assert.deepEqual(view.heroes.map(h=>[h.id,h.hp]),[[0,w.heroes[1].hp],[1,w.heroes[0].hp]])
+    assert.equal(view.codes[0].program,s.program)
+    assert.deepEqual(view.shots.map(b=>b.owner),w.shots.map(b=>1-b.owner))
+    shots+=view.effects.filter(e=>e.kind==='shot'&&!e.id).length
+  }
+  const [me,rival]=mirror(w).heroes
+  assert.ok(shots&&me.hp<rival.hp)
 })
 
 test('the pilot rams with a rocket that would scatter around the target',()=>{

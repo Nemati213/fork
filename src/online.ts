@@ -30,6 +30,9 @@ export class Online{
   // another tab may store a different one.
   open:boolean
   gear=0
+  // The last weapon the host has shown a state of, and why it refused a newer one.
+  accepted?:Loadout
+  refused=''
   changed:()=>void
   socket?:WebSocket
   outbox:Sent[]=[]
@@ -66,7 +69,7 @@ export class Online{
     return {loadout:'program' in loadout?{...loadout,open}:loadout,gear}
   }
   send(value:unknown){if(this.socket?.readyState===1)this.socket.send(JSON.stringify(value))}
-  receive(m:{type:string,id?:number,token?:string,players?:Player[],snap?:Parameters<Remote['receive']>[0],text?:string}){
+  receive(m:{type:string,id?:number,token?:string,players?:Player[],snap?:Parameters<Remote['receive']>[0],text?:string,gear?:number}){
     const now=performance.now()
     if(m.type==='welcome'){
       this.tries=0;this.outbox=[];this.sentAt.clear()
@@ -81,7 +84,20 @@ export class Online{
       if(sent!==undefined)this.ping+=(now-sent-this.ping)*(this.ping?.1:1)
       for(const seq of this.sentAt.keys())if(seq<=m.snap!.ack)this.sentAt.delete(seq)
       this.remote.receive(m.snap!,now)
-    }else if(m.type==='error')this.set(this.remote?this.status:'closed',m.text!)
+      if(m.snap!.gear===this.gear)this.accepted=this.loadout
+    }else if(m.type==='error'){
+      // Another weapon is already on its way.
+      if(m.gear!==undefined&&m.gear!==this.gear)return
+      if(m.gear!==undefined&&this.accepted){
+        this.refused=m.text!
+        this.equip(this.accepted)
+        this.changed()
+        return
+      }
+      // Without a seat there is nothing to wait for.
+      this.set('closed',m.text!)
+      this.socket?.close(1000)
+    }
   }
   equip(loadout:Loadout){
     this.loadout=loadout

@@ -99,9 +99,8 @@ export function host({lag=0,jitter=0,dist=DIST,size}={}){
       if(m.type!=='join'&&m.type!=='equip')return
       const loadout=readLoadout(m.loadout),gear=Number.isSafeInteger(m.gear)?m.gear:0
       if(typeof loadout==='string'){
-        // The page already plays with it and waits for a state with this number.
-        if(link.seat&&m.type==='equip')link.seat.gear=gear
-        return tell(link,{type:'error',text:loadout})
+        // The page takes its last accepted weapon back when it reads the number.
+        return tell(link,{type:'error',text:loadout,...(link.seat&&m.type==='equip'?{gear}:{})})
       }
       if(m.type==='equip'){
         if(link.seat)room.equip(link.seat,loadout,gear)

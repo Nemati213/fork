@@ -45,6 +45,47 @@ test('a program is shown to others only when its author agrees',()=>{
   assert.deepEqual(duel().b.filter(s=>'lesson' in s).map(s=>s.lesson),[null])
 })
 
+test('a player who lost the connection while falling still gets the program after his return',()=>{
+  const room=new Room(),load=readLoadout(wire({program,title:'Ракета',open:true}))
+  const a=room.join('A',load,'a'),b=room.join('B',load,'b')
+  room.tick();room.snapshot(b)
+  room.leave(b)
+  b.lesson={id:a.id,title:'Ракета',program}
+  assert.equal(room.join('B',load,'b2','b'),b)
+  assert.deepEqual(wire(room.snapshot(b)).lesson,{id:a.id,title:'Ракета',program})
+  assert.ok(!('lesson' in wire(room.snapshot(b))))
+})
+
+test('a refused program gives the last accepted one back, a refused return ends the wait',()=>{
+  const sent=[],real=globalThis.WebSocket
+  let closed=0
+  globalThis.WebSocket=class{readyState=1;send(text){sent.push(JSON.parse(text))}close(){closed++}}
+  try{
+    const good={program,title:'Первая'},bad={program:{...program,version:1},title:'Чужая'}
+    const game=new Online('host:1','A',good,true,()=>{}),room=new Room()
+    game.socket.onopen()
+    const seat=room.join('A',readLoadout(sent[0].loadout),'a',undefined,sent[0].gear)
+    const snap=()=>{room.tick();game.receive({type:'snap',snap:wire(room.snapshot(seat))})}
+    game.receive({type:'welcome',id:seat.id,token:'a',players:room.players()})
+    snap()
+    // Two bad ones in a row. The answer about the first is already out of date.
+    game.equip(bad);game.equip({...bad,title:'Ещё одна'})
+    game.receive({type:'error',text:'нет',gear:1})
+    assert.equal(game.loadout.title,'Ещё одна')
+    game.receive({type:'error',text:'Нужна программа версии',gear:2})
+    assert.equal(game.loadout.title,'Первая')
+    assert.equal(game.refused,'Нужна программа версии')
+    const last=sent.at(-1)
+    room.equip(seat,readLoadout(last.loadout),last.gear)
+    snap()
+    assert.equal(game.remote.mini.tick,room.world.tick)
+    assert.equal(game.status,'playing')
+    game.receive({type:'error',text:'В комнате нет свободных мест'})
+    assert.equal(game.status,'closed')
+    assert.equal(closed,1)
+  }finally{globalThis.WebSocket=real}
+})
+
 test('the answer about showing the code belongs to the connection, not to the storage',()=>{
   const sent=[],real=globalThis.WebSocket
   globalThis.WebSocket=class{readyState=1;constructor(){this.at=sent.length}send(text){sent.push(JSON.parse(text))}close(){}}
