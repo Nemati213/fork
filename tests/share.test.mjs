@@ -80,6 +80,15 @@ test('a refused program gives the last accepted one back, a refused return ends 
     snap()
     assert.equal(game.remote.mini.tick,room.world.tick)
     assert.equal(game.status,'playing')
+    // Coming back to the weapon in hand keeps the rounds that were paid for.
+    room.receive(seat,[{...idle,seq:900,fire:true}]);room.hero(seat.id).dead=0;room.tick()
+    assert.equal(room.world.shots.filter(s=>s.owner===seat.id).length,1)
+    game.equip(bad)
+    game.receive({type:'error',text:'нет',gear:sent.at(-1).gear})
+    room.change(seat,readLoadout(sent.at(-1).loadout),sent.at(-1).gear)
+    assert.equal(room.world.shots.filter(s=>s.owner===seat.id).length,1)
+    snap()
+    assert.equal(game.remote.mini.shots.length,1)
     // A good one is confirmed while a bad one is already on its way.
     game.equip({program,title:'Вторая'})
     const second=sent.at(-1)

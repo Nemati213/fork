@@ -22,6 +22,9 @@ export class Controls {
   cancelHeld=false
   // A thumb on the aiming side that has not shown a direction yet.
   waiting?:{id:number,steps:number}
+  // Released and pressed again since the last step. The release must not get lost.
+  lifted=new Set<string>()
+  again=new Set<string>()
 
   clear(){
     this.held.clear()
@@ -31,6 +34,7 @@ export class Controls {
     this.touch.clear()
     this.pointers.clear()
     this.waiting=undefined
+    this.lifted.clear();this.again.clear()
     this.cancelHeld=true
   }
   mouse(){
@@ -41,7 +45,9 @@ export class Controls {
     if(side==='right'){
       this.keyboardAim=null
       // A shot at the first touch would fly where the last one went.
-      this.waiting={id,steps:0}
+      // With the button already down the thumb only takes the fire over.
+      if(this.held.has('ShootButton'))this.pointers.set(id,'ShootButton')
+      else this.waiting={id,steps:0}
     }
     return side
   }
@@ -64,17 +70,21 @@ export class Controls {
     // A quick tap repeats the last direction.
     if(this.waiting?.id===id){
       this.waiting=undefined
-      this.taps.add('ShootButton')
+      this.press('ShootButton');this.release('ShootButton')
     }
     const code=this.pointers.get(id)
     this.pointers.delete(id)
     if(code&&![...this.pointers.values()].includes(code))this.release(code)
   }
   press(code:string){
+    if(this.lifted.has(code))this.again.add(code)
     this.held.add(code)
     this.taps.add(code)
   }
-  release(code:string){this.held.delete(code)}
+  release(code:string){
+    // A press the last step has not seen is still a single tap.
+    if(this.held.delete(code)&&!this.taps.has(code))this.lifted.add(code)
+  }
   // Held movement for previews. Taps stay for the next step.
   direction(){
     const down=(i:number)=>Number(this.held.has(this.bindings[i]))
@@ -86,12 +96,13 @@ export class Controls {
   }
   sample(pointer:number,cool:number,dead:boolean,hero?:Point,cursor?:Point):Input {
     if(this.waiting&&++this.waiting.steps>PATIENCE)this.fire()
-    const active=(code:string)=>this.held.has(code)||this.taps.has(code)
+    const active=(code:string)=>!this.again.has(code)&&(this.held.has(code)||this.taps.has(code))
     const down=(i:number)=>Number(active(this.bindings[i]))
     const dx=down(10)-down(8),dy=down(9)-down(7)
     const arrows=!!(dx||dy)
     const firing=!!(arrows||down(4)||down(6)||active('ShootButton'))
-    const fresh=[4,6,7,8,9,10].some(i=>this.taps.has(this.bindings[i]))||this.taps.has('ShootButton')
+    const tapped=(code:string)=>this.taps.has(code)&&!this.again.has(code)
+    const fresh=[4,6,7,8,9,10].some(i=>tapped(this.bindings[i]))||tapped('ShootButton')
     if(arrows){
       this.keyboardAim=Math.atan2(dy,dx)
       this.touch.aim=null
@@ -109,7 +120,9 @@ export class Controls {
       this.touch.aim!==null?along(hero,input.aim,this.touch.reach):cursor
     if(this.cancelHeld){input.cancelHeld=true;this.cancelHeld=false}
     if(queued)this.buffered=null
-    this.taps.clear()
+    // The second press comes one step later, even if it was short.
+    this.taps=new Set(this.again)
+    this.again.clear();this.lifted.clear()
     return input
   }
 }

@@ -486,7 +486,7 @@ el('openRival').onclick=()=>{
   location.hash='lab'
   void route()
   if(offer.program)lab.openProgram(offer.name,offer.program)
-  else lab.openSample(offer.name,battleSource)
+  else lab.openSample(offer.name,battleSource,world.pool?.find(r=>r.name===offer.name)?.source)
 }
 el('reward').onclick=()=>el('openRival').click()
 // The same weapon as a program, a first step from sliders to code.

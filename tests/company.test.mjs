@@ -36,6 +36,8 @@ test('an own saved program joins the battle and no answer is lost',()=>{
     const pool=company(own,()=>(n+.5)/12),w=createBattle(rocket,pool)
     assert.equal(w.rivals[2],'Мина'+OWN)
     assert.deepEqual(w.codes[2].program,compile(own[0].source))
+    // The page opens this very text, whatever is saved under the name by then.
+    assert.equal(w.pool.find(r=>r.name===w.rivals[2]).source,own[0].source)
     assert.equal(new Set(pool.map(r=>r.name)).size,pool.length)
     for(const name of Object.values(choices).flat())assert.ok(pool.some(r=>r.name===name),name)
     assert.equal(new Set(Object.values(w.rivals)).size,5)

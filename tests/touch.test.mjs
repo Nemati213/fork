@@ -110,6 +110,39 @@ test('the first shot flies where the thumb points, a tap repeats the direction, 
   assert.equal(c.sample(0,0,false).fire,false)
 })
 
+test('fire passes from the button to the stick without a second shot',()=>{
+  const w=createLab(compile(starter)),c=new Controls(),tick=()=>step(w,{0:c.sample(0,0,false,w.heroes[0].p)})
+  c.button(3,'ShootButton');tick()
+  right(c);tick()
+  c.up(3);tick()
+  c.move(2,{x:340,y:200});tick()
+  assert.equal(w.shots.length,1)
+  assert.equal(w.lab.used,40)
+  c.up(2);tick()
+  assert.equal(w.shots.length,8)
+  assert.equal(w.lab.used,40)
+})
+
+test('a release and a new press between two steps are both seen, by touch and by mouse',()=>{
+  const act={
+    touch:c=>{right(c);c.move(2,{x:340,y:200})},
+    mouse:c=>c.button(2,'Mouse0'),
+    key:c=>c.press('KeyF')
+  }
+  for(const [name,down] of Object.entries(act))for(const short of [false,true]){
+    const c=new Controls(),up=()=>name==='key'?c.release('KeyF'):c.up(2),fire=()=>c.sample(0,0,false).fire
+    down(c)
+    assert.deepEqual([fire(),fire()],[true,true],name)
+    up();down(c)
+    if(short)up()
+    assert.deepEqual([fire(),fire(),fire()],[false,true,!short],name)
+  }
+  // Two quick taps before the first step stay one, nothing was held yet.
+  const c=new Controls()
+  for(let i=0;i<2;i++){c.press('KeyF');c.release('KeyF')}
+  assert.deepEqual([1,2,3].map(()=>c.sample(0,0,false).fire),[true,false,false])
+})
+
 test('third finger holds the skill while moving and firing, short button taps survive a tick',()=>{
   const c=both()
   c.button(3,'DashButton')

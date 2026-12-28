@@ -386,7 +386,7 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
   const me=w.heroes[0]
   // Keep the gun at screen center even through a dash or a dropped frame.
   Object.assign(camera,smooth(me,fraction))
-  if(w.lab)camera.x+=labOffset
+  if(w.lab)camera.x+=w.flip?-labOffset:labOffset
   else clearSight(w)
   const stick=keyboardAim===null?touch?.aim:null
   let reticle=keyboardAim===null?mouse:along({x:width/2,y:height/2},keyboardAim,180*zoom)

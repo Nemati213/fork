@@ -103,7 +103,7 @@ export function host({lag=0,jitter=0,dist=DIST,size}={}){
         return tell(link,{type:'error',text:loadout,...(link.seat&&m.type==='equip'?{gear}:{})})
       }
       if(m.type==='equip'){
-        if(link.seat)room.equip(link.seat,loadout,gear)
+        if(link.seat)room.change(link.seat,loadout,gear)
         return
       }
       if(link.seat)return

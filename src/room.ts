@@ -156,6 +156,13 @@ export class Room{
     }
     this.changed=true
   }
+  // The same weapon again, after a refused one for example, keeps the rounds that were paid for.
+  change(seat:Seat,loadout:Loadout,gear:number){
+    if(!same(seat.loadout,loadout)){this.equip(seat,loadout,gear);return}
+    seat.loadout=loadout
+    seat.gear=gear
+    this.changed=true
+  }
   leave(seat:Seat){
     seat.online=false
     seat.left=this.world.tick

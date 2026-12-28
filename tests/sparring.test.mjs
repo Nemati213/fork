@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {compile,rivals,samples} from '../src/lab-compiler.ts'
-import {alike,duel,LENGTH,mirror,share,Sparring} from '../src/sparring.ts'
+import {alike,arrange,duel,LENGTH,mirror,share,Sparring} from '../src/sparring.ts'
 import {bots,step} from '../src/world.ts'
 
 const pool=rivals(),program=name=>compile(samples.find(([n])=>n===name)[1])
@@ -81,6 +81,24 @@ test('a program that loses only from the right side still shows a lost duel, wit
 test('the pilot rams with a rocket that would scatter around the target',()=>{
   const {wins,dealt}=share(check('Управляемая ракета').sum)
   assert.ok(wins>15&&dealt>45,wins+' '+dealt)
+})
+
+test('the pilot raises a shield bound to Space, also when the field comes from on.tick',()=>{
+  const [,source]=samples.find(([n])=>n==='Подпитка щита')
+  const later=source.replace(/\n  shield\.field\([^\n]*/,'').replace(/let shield, bolt/,'let shield').replace(/\non\.press\("LMB"[\s\S]*$/,'')+
+    '\non.tick(p => p.field(90, "reflect"))'
+  for(const code of [source,later]){
+    const s=new Sparring(compile(code),pool.filter(r=>r.name==='Узкий веер'),4)
+    let raised=0
+    for(let i=0;i<4;i++){
+      const w=arrange(s.me,s.rivals[0],i)
+      for(let t=0;t<LENGTH&&!w.heroes.some(h=>h.dead);t++){
+        step(w,bots(w,true))
+        raised+=w.shots.some(b=>!b.owner&&b.field)?1:0
+      }
+    }
+    assert.ok(raised>30,String(raised))
+  }
 })
 
 test('comments do not make another program, a number does',()=>{

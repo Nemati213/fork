@@ -42,7 +42,9 @@ export type World={
   // The hero a replay points at.
   focus?:number,
   // The name over the rival in a duel shown on the range.
-  caption?:string
+  caption?:string,
+  // The own hero starts on the right, so the free side of the picture is on the left.
+  flip?:boolean
 }
 function hero(id:number,p:Point,kit:Kit,aim:number):Hero{
   return {id,p,prev:p,kit,aim,hp:100,energy:100,cool:0,dashCool:0,held:false,
@@ -70,7 +72,8 @@ export function createLab(program:Program,armed=false,starts:Point[]=labStarts){
 export function labState(program:Program,armed=false):LabState{
   return {program,down:false,spaceDown:false,spent:0,used:0,notice:'',error:'',armed,blocked:0}
 }
-export type Rival={name:string,program:Program}
+// source is kept for a program of the author, he may change the saved one during the battle.
+export type Rival={name:string,program:Program,source?:string}
 export function createBattle(program:Program,rivals:Rival[]=[]):World{
   const w:World={...create(),codes:{0:labState(program)}}
   // Two chase the zone, three guard different docks. Only local bots get sample names.

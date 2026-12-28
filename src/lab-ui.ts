@@ -426,7 +426,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     el('labDefense').hidden=!code.blocked
     text('labMessage',now<until?message:'')
     // Drawn like the range, without the zone and the map of the round.
-    draw({...w,range:true,lab:code,caption:duels!.rows[row].name},dt,w.tick/HZ,false,null,end?1:acc)
+    draw({...w,range:true,lab:code,caption:duels!.rows[row].name,flip:scene!.right},dt,w.tick/HZ,false,null,end?1:acc)
   }
   el('labShowAgain').onclick=()=>stage(scene!.row)
   function table(){stage();showDuels();duelBox.showModal()}
@@ -724,8 +724,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   knobs()
   reset()
   return {frame,company:()=>compiler.company(loadShelf().saved.filter(p=>p.source!==working)),get source(){return working},
-    openSample(name:string,source:string){
-      const code=samples.find(([label])=>label===name)?.[1]??loadShelf().saved.find(p=>p.name+compiler.OWN===name)?.source
+    openSample(name:string,source:string,own?:string){
+      const code=own??samples.find(([label])=>label===name)?.[1]
       if(code)bring(name,code,source)
     },
     // The host only passes this program on, so check it like any other data from outside.
