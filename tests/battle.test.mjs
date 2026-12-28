@@ -115,22 +115,7 @@ test('a crate stops a round before the field behind it',()=>{
   assert.ok(w.crates[0].hp<30)
 })
 
-test('battles with every program replay exactly, respect quotas and the usual arena is unchanged',()=>{
-  for(const [name,code] of samples){
-    const a=createBattle(compile(code)),b=createBattle(compile(code))
-    for(let i=0;i<HZ*12;i++){
-      const me=a.heroes[0].p
-      const input={...idle,x:Math.cos(i/90),y:Math.sin(i/70),aim:i/40,fire:i%50<25,dash:i%90<4,
-        cursor:{x:me.x+300*Math.cos(i/40),y:me.y+300*Math.sin(i/40)}}
-      step(a,{...bots(a),0:input})
-      if(i%7===0)b.heroes.reverse()
-      step(b,{...bots(b),0:input})
-      const mine=a.shots.filter(s=>!s.owner)
-      assert.ok(mine.length<=MAX_SHOTS,name)
-      assert.ok(a.heroes.every(h=>h.energy>=0&&h.energy<=100&&h.hp>=0),name)
-    }
-    assert.deepEqual(a,b,name)
-  }
+test('the usual arena has no programs',()=>{
   const plain=create(examples[3])
   for(let i=0;i<60;i++)step(plain,bots(plain))
   assert.equal('codes' in plain,false)

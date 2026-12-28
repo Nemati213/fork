@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {Controls} from '../src/controls.ts'
 import {ring} from '../src/touch.ts'
 import {idle,kits} from '../src/abilities.ts'
-import {compile,starter} from '../src/lab-compiler.ts'
+import {compile,samples,starter} from '../src/lab-compiler.ts'
 import {create,createLab,step} from '../src/world.ts'
 import {readInput} from '../src/room.ts'
 
@@ -83,6 +83,31 @@ test('Lab starter presses once, steers on hold and splits exactly once on releas
   assert.ok(w.effects.some(e=>e.kind==='split'))
   tick()
   assert.ok(!w.effects.some(e=>e.kind==='split'))
+})
+
+test('the first shot flies where the thumb points, a tap repeats the direction, a still thumb fires after 150 ms',()=>{
+  const sniper=samples.find(([n])=>n==='Снайпер')[1]
+  const w=createLab(compile(sniper)),c=new Controls(),tick=()=>step(w,{0:c.sample(0,0,false,w.heroes[0].p)})
+  right(c)
+  // The thumb needs a few steps to show the direction, and nothing flies the old way.
+  for(const y of [198,194,190]){c.move(2,{x:270,y});tick()}
+  assert.equal(w.shots.length,0)
+  c.move(2,{x:270,y:150});tick()
+  assert.equal(w.shots.length,1)
+  near(w.shots[0].aim,-Math.PI/2)
+  c.up(2);tick()
+  w.heroes[0].energy=100
+  right(c);c.up(2)
+  const tap=c.sample(0,0,false)
+  assert.ok(tap.fire)
+  near(tap.aim,-Math.PI/2)
+  assert.equal(c.sample(0,0,false).fire,false)
+  right(c)
+  const waits=Array.from({length:12},()=>c.sample(0,0,false).fire)
+  assert.deepEqual(waits,waits.map((_,i)=>i>=9))
+  // A menu that opens over a waiting thumb must not leave a shot behind.
+  c.clear();right(c);c.clear();c.up(2)
+  assert.equal(c.sample(0,0,false).fire,false)
 })
 
 test('third finger holds the skill while moving and firing, short button taps survive a tick',()=>{
@@ -181,7 +206,7 @@ test('rings fit each half between the top controls and skill buttons in both pho
 test('shoot button and stick share fire until the last pointer lifts',()=>{
   for(const first of [2,3]){
     const c=new Controls()
-    right(c);c.button(3,'ShootButton')
+    right(c);c.move(2,{x:340,y:200});c.button(3,'ShootButton')
     assert.ok(c.sample(0,0,false).fire)
     c.up(first)
     assert.ok(c.sample(0,0,false).fire)

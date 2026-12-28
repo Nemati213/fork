@@ -253,6 +253,8 @@ function robot(h:Hero,w:World,t:number,p:Point){
   const name=w.caption&&i?w.caption:w.lab&&i&&!target?(w.lab.armed?'Стрелок':'Бот'):w.range&&i?'Мишень':names[i]
   const above=target?-42:-57
   label(name,0,above,18,i?ink:'#1765db')
+  // In a battle with code it helps to know what the rival is going to do.
+  if(w.rivals?.[i]&&!w.caption)label(w.rivals[i],0,above-19,13,'#7240bf')
   if(!i)path([-8,above-25,8,above-25,0,above-16],colors[i],'white',2)
   const hy=target?40:50
   rect(-28,hy,56,8,4,ink,'white',1.8)

@@ -9,6 +9,8 @@ export const actions=['Вверх','Влево','Вниз','Вправо','За�
 
 // Keep presses shorter than a simulation tick. Only a fresh tap near the
 // end of a cooldown may reserve one shot, never a released held trigger.
+// The deflection, in units of the cursor, and the steps after which the aiming thumb fires.
+const AIMED=120,PATIENCE=9
 export class Controls {
   bindings=[...defaults]
   held=new Set<string>()
@@ -18,6 +20,8 @@ export class Controls {
   touch=new Touch()
   pointers=new Map<number,string>()
   cancelHeld=false
+  // A thumb on the aiming side that has not shown a direction yet.
+  waiting?:{id:number,steps:number}
 
   clear(){
     this.held.clear()
@@ -26,6 +30,7 @@ export class Controls {
     this.keyboardAim=null
     this.touch.clear()
     this.pointers.clear()
+    this.waiting=undefined
     this.cancelHeld=true
   }
   mouse(){
@@ -35,13 +40,20 @@ export class Controls {
     const side=this.touch.start(id,p,width,height,this.keyboardAim??aim)
     if(side==='right'){
       this.keyboardAim=null
-      this.button(id,'ShootButton')
+      // A shot at the first touch would fly where the last one went.
+      this.waiting={id,steps:0}
     }
     return side
   }
   move(id:number,p:Point){
     if(this.touch.right?.id===id)this.keyboardAim=null
     this.touch.move(id,p)
+    if(this.waiting?.id===id&&this.touch.reach>=AIMED)this.fire()
+  }
+  fire(){
+    const {id}=this.waiting!
+    this.waiting=undefined
+    this.button(id,'ShootButton')
   }
   button(id:number,code:string){
     this.pointers.set(id,code)
@@ -49,6 +61,11 @@ export class Controls {
   }
   up(id:number){
     this.touch.end(id)
+    // A quick tap repeats the last direction.
+    if(this.waiting?.id===id){
+      this.waiting=undefined
+      this.taps.add('ShootButton')
+    }
     const code=this.pointers.get(id)
     this.pointers.delete(id)
     if(code&&![...this.pointers.values()].includes(code))this.release(code)
@@ -68,6 +85,7 @@ export class Controls {
     return s&&(s.x||s.y)?{x:s.x,y:s.y}:{x,y}
   }
   sample(pointer:number,cool:number,dead:boolean,hero?:Point,cursor?:Point):Input {
+    if(this.waiting&&++this.waiting.steps>PATIENCE)this.fire()
     const active=(code:string)=>this.held.has(code)||this.taps.has(code)
     const down=(i:number)=>Number(active(this.bindings[i]))
     const dx=down(10)-down(8),dy=down(9)-down(7)

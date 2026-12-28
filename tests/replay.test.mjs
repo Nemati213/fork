@@ -136,3 +136,16 @@ test('a second death after a visit to the Lab does not show the first one',()=>{
   for(let t=341;t<380;t++)replay.feed(frame(t,RETURN-(t-320),2))
   assert.equal(replay.show(frame(380,RETURN-60,2),0),undefined)
 })
+
+test('two deaths with no frame between them are not mixed',()=>{
+  const replay=new Replay(),w=create()
+  step(w,{})
+  const frame=(tick,dead=0,killer=-1,effects=[])=>({...w,tick,effects,heroes:w.heroes.map((h,i)=>i?h:{...h,dead,killer})})
+  const burst=[{kind:'burst',id:0,p:{x:0,y:0}}]
+  for(let t=20;t<99;t++)replay.feed(frame(t))
+  replay.feed(frame(99,RETURN,1,burst))
+  for(let t=100;t<207;t++)replay.feed(frame(t,RETURN-(t-99),1))
+  // He came back and fell within one step, the next frame knows only the second death.
+  for(let t=208;t<240;t++)replay.feed(frame(t,RETURN-(t-208),2,t===208?burst:[]))
+  assert.equal(replay.show(frame(240,RETURN-32,2),0),undefined)
+})

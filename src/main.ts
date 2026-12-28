@@ -268,7 +268,7 @@ function fight(program:Program,name:string){
   }
   battleSource=lab!.source
   if(sessions.code)changeProgram(sessions.code,program)
-  else sessions.code=createBattle(program,lab!.rivals())
+  else sessions.code=createBattle(program,lab!.company())
   match=sessions.code
   switchTo(false)
   location.hash=''
@@ -337,10 +337,14 @@ function joinNet(host:string,name:string,loadout:Loadout,open:boolean){
       return
     }
     if(!game.remote){text('netHint',game.message);return}
+    if(game.refused){
+      notice='Хост не принял программу. '+game.refused;expires=performance.now()+5000
+      game.refused=''
+    }
     if(game.status==='closed'){
       const reason=game.message
       leaveNet()
-      lostNet=reason+' Вы вернулись в бой с ботами.'
+      lostNet=reason.replace(/[^.]$/,'$&.')+' Вы вернулись в бой с ботами.'
       // The menu lives in the arena. In the Lab it would be an invisible modal.
       if(!inLab)explainLoss()
       return
@@ -414,7 +418,7 @@ function hud(now:number){
   board.hidden=world.range
   const contested=world.control===-2&&distance(world.zone,me.p)<=ZONE&&!me.dead
   text('mode',world.range?'Полигон':world.control===0?(free?'Зона +10/с':'Зона ваша'):contested?'Идёт спор':online?'Бой по сети':code?'Бой с кодом':free?'Свободный бой':'Захват зоны')
-  text('kit',code?programName:online&&'kit' in online.loadout?online.loadout.kit.name:me.kit.name)
+  text('kit',code?(online&&'title' in online.loadout?online.loadout.title:programName):online&&'kit' in online.loadout?online.loadout.kit.name:me.kit.name)
   el('edit').title=code?'Изменить код в Lab (Tab)':'Мастерская (Tab)'
   const skillName=code?(code.program.ops.some(op=>op.op==='dash'&&op.key==='Space')?'Рывок':code.program.ops.some(op=>op.op==='jump'&&op.key==='Space')?'Прыжок':'Навык'):abilityName(me.kit)
   if(el('dashName').textContent!==skillName){

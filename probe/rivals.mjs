@@ -1,19 +1,22 @@
-// node probe/rivals.mjs [rocket|still|idle] [runs] [threads]
+// node probe/rivals.mjs [rocket|still|idle] [runs] [threads] [mixed]
+// mixed compares the constant five rivals with another company in every battle.
 // The same seeds and pilot face each lineup. Like newcomer.mjs, the stationary
 // novice shoots with a delay and a wide aim error, without walking or dodging.
 import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads'
 import {createBattle,bots,step} from '../src/world.ts'
-import {compile,starter,rivals} from '../src/lab-compiler.ts'
+import {compile,lineup,starter,rivals} from '../src/lab-compiler.ts'
 import {HZ,idle} from '../src/abilities.ts'
 import {along,angle,distance,obstruction} from '../src/map.ts'
 
 const passive=process.argv[2]==='idle',still=process.argv[2]==='still'
-const runs=Number(process.argv[3]??12),threads=Number(process.argv[4]??4)
+const runs=Number(process.argv[3]??12),threads=Number(process.argv[4]??4),mixed=process.argv[5]==='mixed'
 const rocket=compile(starter),opponents=rivals(),ticks=180*HZ
 
 function play([seed,after]){
-  const w=createBattle(rocket,after?opponents:[]),me=w.heroes[0]
   const rnd=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32)
+  let other=seed
+  const deal=()=>((other=Math.imul(other,1664525)+1013904223>>>0)/2**32)
+  const w=createBattle(rocket,after?mixed?rivals(lineup(deal)):opponents:mixed?opponents:[]),me=w.heroes[0]
   let aim=0,dir=0,cursor,look=0,turn=0,up=0,next=0,deaths=0,first=180
   for(let t=0;t<ticks;t++){
     if(!passive&&!me.dead&&t>=look){
@@ -53,7 +56,7 @@ if(isMainThread){
     const rows=results.filter(r=>r.after===after)
     const sum=k=>rows.reduce((n,r)=>n+r[k],0)
     const times=rows.map(r=>r.first).sort((a,b)=>a-b)
-    console.log(after?'После':'До','· гибели',sum('deaths'),'· победы',sum('kills'),'· первая гибель, с',
+    console.log(mixed?after?'Разный состав':'Постоянный состав':after?'После':'До','· гибели',sum('deaths'),'· победы',sum('kills'),'· первая гибель, с',
       (sum('first')/runs).toFixed(2),'в среднем, по боям',times.map(t=>t.toFixed(1)).join(' '))
   }
 }else parentPort.postMessage(workerData.map(play))

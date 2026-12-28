@@ -19,7 +19,7 @@ import {brief} from './lab-brief.ts'
 import {kitCode} from './kit-code.ts'
 import {written} from './lab-blocks.ts'
 import type {Program} from './lab.ts'
-import {alike,LENGTH,share,Sparring,type Row} from './sparring.ts'
+import {alike,LENGTH,mirror,share,Sparring,type Row} from './sparring.ts'
 import {Attempt,better,merge,readMarks,trials,TRIALS_KEY,type Mark,type Trial} from './trials.ts'
 
 const el=(id:string)=>document.getElementById(id)!
@@ -383,36 +383,38 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     node.append(play)
   }
   // One of the counted duels on the field, with the same start and the same end.
-  let scene:{world:World,row:number,left:number}|undefined
+  let scene:{world:World,right:boolean,row:number,left:number}|undefined
+  const seen=()=>scene!.right?mirror(scene!.world):scene!.world
   function stage(row?:number){
-    scene=row===undefined?undefined:{world:duels!.again(row),row,left:LENGTH}
+    scene=row===undefined?undefined:{...duels!.again(row),row,left:LENGTH}
     el('lab').classList.toggle('showing',!!scene)
     el('labShow').hidden=!scene
     release();dim()
     acc=until=0
     if(!scene)return
     duelBox.close()
-    scene.world.codes![0].ran=[]
-    resetCamera(scene.world.heroes[0].p)
+    seen().codes![0].ran=[]
+    resetCamera(seen().heroes[0].p)
     text('labShowName','Вы против «'+duels!.rows[scene.row].name+'»')
     field.focus({preventScroll:true})
   }
   function perform(dt:number,now:number){
-    const {world:w,row}=scene!,[me,rival]=w.heroes,code=w.codes![0]
-    const over=()=>scene!.left<=0||!!me.dead||!!rival.dead
+    const {world,row}=scene!,code=seen().codes![0]
+    const over=()=>scene!.left<=0||world.heroes.some(h=>h.dead)
     acc+=dt*HZ
     while(acc>=1){
       acc--
       if(over())continue
       const {error}=code
-      step(w,bots(w,true))
+      step(world,bots(world,true))
       scene!.left--
       for(const i of code.ran!)worked.set(i,now)
       if(code.error&&code.error!==error){message=code.error;until=now+1200}
+      const w=seen()
       record(w);hear(w)
     }
     glow(now)
-    const end=over()
+    const end=over(),w=seen(),[me,rival]=w.heroes
     text('labShowState',!end?'Обеими программами управляет пилот ботов':me.hp===rival.hp?'Ничья':
       me.hp>rival.hp?'Победа. У вас осталось '+me.hp:'Поражение. У соперника осталось '+rival.hp)
     text('labCharge',Math.floor(me.energy))
@@ -420,6 +422,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     text('labSpent',code.spent)
     text('labCount',w.shots.filter(s=>!s.owner).length)
     text('labDamage',100-rival.hp)
+    text('labBlocked',code.blocked)
+    el('labDefense').hidden=!code.blocked
     text('labMessage',now<until?message:'')
     // Drawn like the range, without the zone and the map of the round.
     draw({...w,range:true,lab:code,caption:duels!.rows[row].name},dt,w.tick/HZ,false,null,end?1:acc)
@@ -719,10 +723,10 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   menu()
   knobs()
   reset()
-  return {frame,rivals:compiler.rivals,get source(){return working},
+  return {frame,company:()=>compiler.company(loadShelf().saved.filter(p=>p.source!==working)),get source(){return working},
     openSample(name:string,source:string){
-      const sample=samples.find(([label])=>label===name)
-      if(sample)bring(name,sample[1],source)
+      const code=samples.find(([label])=>label===name)?.[1]??loadShelf().saved.find(p=>p.name+compiler.OWN===name)?.source
+      if(code)bring(name,code,source)
     },
     // The host only passes this program on, so check it like any other data from outside.
     openProgram(name:string,data:unknown){
