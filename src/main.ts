@@ -293,12 +293,14 @@ el('copyJournal').onclick=async()=>{
   text('copyJournal',done?'Скопировано':'Браузер не разрешил копирование')
   setTimeout(()=>text('copyJournal','Скопировать'),2500)
 }
+// A page from the host of somebody else was opened to play with him.
+const guest=import.meta.env.PROD&&!['localhost','127.0.0.1','[::1]'].includes(location.hostname)
 el('netMode').onclick=async()=>{
   if(online){leaveNet();show('pause');return}
   const input=el<HTMLInputElement>
   // The host serves the game itself, the dev server lives on another port.
   // The built page comes from the host itself, whatever its port is.
-  input('netHost').value=saved('fork:host')||(import.meta.env.DEV?location.hostname+':8790':location.host)
+  input('netHost').value=!guest&&saved('fork:host')||(import.meta.env.DEV?location.hostname+':8790':location.host)
   input('netName').value=saved('fork:name')
   input('netOpen').checked=saved('fork:open')!=='no'
   text('netHint','')
@@ -624,3 +626,4 @@ function frame(now:number){
 }
 resize()
 requestAnimationFrame(frame)
+if(guest&&!location.hash)el('netMode').click()
