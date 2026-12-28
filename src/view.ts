@@ -249,7 +249,7 @@ function robot(h:Hero,w:World,t:number,p:Point){
     for(const n of [0,1])drawDrone(c,satellite(pending?.anchor??p,n,w.tick),pending?.packets[n]?.aim??a,colors[i])
   }
   c.save();c.translate(x,y)
-  const name=w.lab&&i&&!target?(w.lab.armed?'Стрелок':'Бот'):w.range&&i?'Мишень':names[i]
+  const name=w.caption&&i?w.caption:w.lab&&i&&!target?(w.lab.armed?'Стрелок':'Бот'):w.range&&i?'Мишень':names[i]
   const above=target?-42:-57
   label(name,0,above,18,i?ink:'#1765db')
   if(!i)path([-8,above-25,8,above-25,0,above-16],colors[i],'white',2)

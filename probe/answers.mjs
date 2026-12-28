@@ -1,33 +1,17 @@
 // node probe/answers.mjs [starts] [threads]
 import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads'
-import {bots,create,labState,step} from '../src/world.ts'
+import {duel} from '../src/sparring.ts'
 import {compile,kind,samples} from '../src/lab-compiler.ts'
-import {along} from '../src/map.ts'
-import {HZ} from '../src/abilities.ts'
 
 const programs=samples.map(([,source])=>compile(source))
 const names=samples.map(([name])=>name)
 const starts=Number(process.argv[2]??48),threads=Math.min(4,Number(process.argv[3]??4))
 
-function duel(a,b,i){
-  // The round keeps both pilots near the centre, with no crates or learning handicap.
-  const w=create(undefined,'round')
-  w.heroes.length=2
-  w.gems=[]
-  w.tick=i*71%(82*HZ)
-  w.rivals={0:names[a],1:names[b]}
-  w.codes={0:labState(programs[a]),1:labState(programs[b])}
-  const r=65+i*73%175,angle=(i%5-2)*.24
-  for(const h of w.heroes)h.p=along({x:0,y:0},angle,h.id?r:-r)
-  const [left,right]=w.heroes
-  for(let t=0;t<8*HZ&&!left.dead&&!right.dead;t++)step(w,bots(w,true))
-  // A timeout with equal health or a double kill is half a point each.
-  return (1+Math.sign(left.hp-right.hp))/2
-}
+const rival=i=>({name:names[i],program:programs[i]})
 
 function pair([a,b]){
   let score=0
-  for(let i=0;i<starts;i++)score+=duel(a,b,i)+1-duel(b,a,i)
+  for(let i=0;i<starts;i++)score+=duel(rival(a),rival(b),i).points+1-duel(rival(b),rival(a),i).points
   return [a,b,score/(2*starts)]
 }
 

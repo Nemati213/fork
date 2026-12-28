@@ -163,6 +163,12 @@
       </div>
       <button id="labBot" class="tile" aria-pressed="false">Огонь бота <i></i></button>
       <button id="labTasks" class="tile" title="Короткие цели для своей программы"><svg viewBox="0 0 24 24"><path d="M5 22V3m0 1q5-3 9 0t6 0v10q-3 2-6 0t-9 0"/></svg>Задачи <b id="labSolved"></b></button>
+      <button id="labSpar" class="tile" title="Проверить программу против программ ботов"><svg viewBox="0 0 24 24"><path d="m4 20 11-11m-9 5 4 4M20 4l-1 5-3-3zM20 20 14 14m4 0-4 4M4 4l1 5 3-3z"/></svg>Дуэли <b id="labShare"></b></button>
+      <section id="labShow" class="tile" aria-label="Показ дуэли" hidden>
+        <b id="labShowName"></b>
+        <p id="labShowState" role="status"></p>
+        <div class="goalActions"><button id="labShowAgain">Ещё раз</button><button id="labShowBack" class="primary">К таблице</button></div>
+      </section>
       <section id="labGoal" class="tile" aria-label="Задача" hidden>
         <div class="goalHead"><b id="labTrial"></b><button id="labAll" title="Все задачи" aria-label="Все задачи"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/></svg></button><button id="labLeave" title="Закончить задачу" aria-label="Закончить задачу"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
         <p id="labTask"></p>
@@ -265,6 +271,15 @@
       <p>Подойдёт любая программа, которая достигает цели. Когда получится, попробуйте обойтись меньшим числом команд или меньшей энергией.</p>
       <div id="labList"></div>
       <div class="actions"><button id="labFree">Свободный полигон</button></div>
+    </dialog>
+    <dialog id="labDuels">
+      <h2>Дуэли с программами ботов</h2>
+      <p id="labDuelsHint"></p>
+      <div class="duelRow duelHead"><span>Соперник</span><span>Победы</span><span></span><span>Урон за дуэль</span><span></span></div>
+      <div id="labRivals"></div>
+      <div id="labTotal" class="duelRow"></div>
+      <p id="labDuelsNote" role="status"></p>
+      <div class="actions"><button id="labDuelsBack">К коду</button><button id="labDuelsFight" class="primary">В бой</button></div>
     </dialog>
     <dialog id="labDialog">
       <form id="labForm">

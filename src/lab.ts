@@ -209,8 +209,10 @@ function trigger(down:boolean,wasDown:boolean){
   return down?(wasDown?'hold':'press'):wasDown?'release':null
 }
 
-export function dashPreview(program:Program,start:Point,input:Input,shots:Shot[]=[]){
-  const action=program.ops.find(op=>(op.op==='dash'||op.op==='jump')&&op.key==='Space')
+export function dashPreview(program:Program,start:Point,input:Input,shots:Shot[]=[],held=false){
+  // A button that is already down can only be released, and that may be another move.
+  const moves=program.ops.filter(op=>(op.op==='dash'||op.op==='jump')&&op.key==='Space')
+  const action=moves.find(op=>op.event===(held?'release':'press'))??moves[0]
   if(!action)return
   let path,wait=0
   if(action.op==='dash')path=dashPath(start,input,action.direction,action.range)

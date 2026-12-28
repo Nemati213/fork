@@ -38,13 +38,16 @@
 #labBot[aria-pressed=true] i{background:#9157ec}
 #labBot[aria-pressed=true] i:before{margin-left:auto}
 #lab #labTasks{position:absolute;right:20px;top:74px;font-size:14px}
-#labTasks b{color:#1663c3;font-variant-numeric:tabular-nums}
-#labGoal{position:absolute;right:20px;top:20px;width:min(280px,46%);padding:12px 14px;font-size:14px;line-height:1.35}
+#lab #labSpar{position:absolute;right:20px;top:128px;font-size:14px}
+#labTasks b,#labSpar b{color:#1663c3;font-variant-numeric:tabular-nums}
+#lab.showing :is(#labBot,#labTasks,#labSpar,.labGuide){display:none}
+#labGoal,#labShow{position:absolute;right:20px;top:20px;width:min(280px,46%);padding:12px 14px;font-size:14px;line-height:1.35}
 .goalHead{display:flex;align-items:center;gap:4px}
 .goalHead b{font-size:17px;margin-right:auto}
 #lab .goalHead button{padding:4px;border-radius:8px;background:none}
 #lab .goalHead button:hover{background:#edf5ff}
-#labGoal p{margin:4px 0 8px;font-weight:700}
+#labGoal p,#labShow p{margin:4px 0 8px;font-weight:700}
+#labShow b{font-size:16px}
 #labGoal .labTrack{margin:0 0 6px}
 #labStep{display:block;height:100%;background:#12bba5;border-radius:6px}
 #labResult:empty{display:none}
@@ -65,6 +68,20 @@
 #lab #labList button.solved{background:#e6f8f2}
 #labList b{font-size:16px}
 #labList i{font-style:normal;color:#067d5f;font-weight:900}
+#labDuels{pointer-events:auto;width:min(560px,94vw);font-variant-numeric:tabular-nums}
+#labDuels p{margin:0 0 12px;font-weight:700}
+#labDuels .actions{margin-top:4px}
+.duelRow{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1.5fr) 34px 92px 32px;min-height:34px;gap:10px;align-items:center;font-size:15px}
+.duelHead{color:#607594;font-size:13px}
+.duelRow>span:nth-child(2){display:flex;align-items:center;gap:8px}
+.duelRow>span:nth-child(4){text-align:right}
+#lab .duelRow button{padding:4px 0;border-radius:8px;background:#edf3fb;color:#1663c3;font-size:12px;justify-content:center}
+.duelRow .labTrack{flex:1;margin:0;height:9px}
+.duelRow .labTrack i{display:block;height:100%;background:#287af2;border-radius:6px}
+.duelRow span b{width:42px;text-align:right}
+.duelRow .up{color:#067d5f}
+.duelRow .down{color:#c0392b}
+#labTotal{border-top:2px solid #e1e9f4;margin:6px 0 10px;padding-top:10px;font-weight:1000}
 .labGuide,#labMessage{left:50%;transform:translateX(-50%);white-space:nowrap;font-size:14px}
 .labGuide{padding:12px 17px;gap:14px;bottom:20px;border-radius:14px}
 .labGuide div:not([hidden])~div{border-left:1px solid #dbe5f0;padding-left:14px}
@@ -152,7 +169,8 @@
   .labMeter{zoom:.74;top:10px;left:10px}
   #labBot{zoom:.8;top:10px;right:10px}
   #lab #labTasks{zoom:.8;top:58px;right:10px}
-  #labGoal{zoom:.8;top:10px;right:10px;width:58%;padding:8px 10px}
+  #lab #labSpar{zoom:.8;top:106px;right:10px}
+  #labGoal,#labShow{zoom:.8;top:10px;right:10px;width:58%;padding:8px 10px}
   #labGoal.busy #labTask,#labGoal.busy:not(.solved) .goalActions{display:none}
   #labGoal p{margin-bottom:5px}
   #labMessage:not(:empty){top:auto;bottom:43px;font-size:12px}
@@ -160,6 +178,8 @@
   .labTop .brand{font-size:22px}
   .labTop img{width:30px}
   #lab button{padding:7px 9px;font-size:14px}
+  .duelRow{gap:6px;font-size:14px;grid-template-columns:minmax(0,1fr) 46px 30px 66px 30px}
+  .duelRow .labTrack{display:none}
 }
 @media(max-height:650px),(max-width:850px){
   .labCode{grid-template-rows:46px minmax(0,1fr) auto auto}

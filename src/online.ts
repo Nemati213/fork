@@ -26,6 +26,10 @@ export class Online{
   host:string
   name:string
   loadout:Loadout
+  // The player's answer for this connection. The page may be unable to keep it, and
+  // another tab may store a different one.
+  open:boolean
+  gear=0
   changed:()=>void
   socket?:WebSocket
   outbox:Sent[]=[]
@@ -33,8 +37,8 @@ export class Online{
   tries=0
   retry=0
   heard=0
-  constructor(host:string,name:string,loadout:Loadout,changed:()=>void){
-    this.host=host;this.name=name;this.loadout=loadout;this.changed=changed
+  constructor(host:string,name:string,loadout:Loadout,open:boolean,changed:()=>void){
+    this.host=host;this.name=name;this.loadout=loadout;this.open=open;this.changed=changed
     this.connect()
   }
   set(status:Status,message=''){
@@ -46,7 +50,7 @@ export class Online{
     try{socket=new WebSocket('ws://'+this.host+'/ws')}
     catch{this.set('closed','Браузер не разрешил подключиться к '+this.host);return}
     this.socket=socket
-    socket.onopen=()=>this.send({type:'join',name:this.name,loadout:this.loadout,token:memory.get(this.host)})
+    socket.onopen=()=>this.send({type:'join',name:this.name,token:memory.get(this.host),...this.outfit})
     socket.onmessage=e=>{if(this.socket===socket)this.receive(JSON.parse(String(e.data)))}
     socket.onclose=e=>{
       if(this.socket!==socket||this.status==='closed')return
@@ -57,12 +61,16 @@ export class Online{
       this.retry=window.setTimeout(()=>this.connect(),Math.min(4000,400*2**this.tries++))
     }
   }
+  get outfit(){
+    const {loadout,open,gear}=this
+    return {loadout:'program' in loadout?{...loadout,open}:loadout,gear}
+  }
   send(value:unknown){if(this.socket?.readyState===1)this.socket.send(JSON.stringify(value))}
   receive(m:{type:string,id?:number,token?:string,players?:Player[],snap?:Parameters<Remote['receive']>[0],text?:string}){
     const now=performance.now()
     if(m.type==='welcome'){
       this.tries=0;this.outbox=[];this.sentAt.clear()
-      this.remote=new Remote(m.id!,this.loadout)
+      this.remote=new Remote(m.id!,this.loadout,this.gear)
       this.remote.players=m.players!
       memory.set(this.host,m.token!)
       this.set('playing')
@@ -77,8 +85,9 @@ export class Online{
   }
   equip(loadout:Loadout){
     this.loadout=loadout
-    this.remote?.equip(loadout)
-    this.send({type:'equip',loadout})
+    this.gear++
+    this.remote?.equip(loadout,this.gear)
+    this.send({type:'equip',...this.outfit})
   }
   tick(input:Input){
     if(this.status!=='playing'||!this.remote)return

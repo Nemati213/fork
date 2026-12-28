@@ -12,15 +12,18 @@ export class Replay{
   private shown=0
   private time=0
   private fell=0
+  private at=0
 
-  clear(){this.frames=[];this.over=false;this.shown=this.time=this.fell=0}
+  clear(){this.frames=[];this.over=false;this.shown=this.time=this.fell=this.at=0}
   // Call after every step or network frame, before it can change again.
   feed(w:World){
     const me=w.heroes[0]
-    if(this.over&&me.dead)return
-    let last=this.frames.at(-1)
-    // Another life, another battle or a visit to the Lab in between.
-    if(this.over||last&&(w.tick<last.tick||w.tick-last.tick>GAP)){this.clear();last=undefined}
+    // Another battle or a visit to the Lab in between. The hero may be dead again by now.
+    if(this.at&&(w.tick<this.at||w.tick-this.at>GAP))this.clear()
+    if(this.over&&me.dead){this.at=w.tick;return}
+    if(this.over)this.clear()
+    this.at=w.tick
+    const last=this.frames.at(-1)
     // Over the network the own death is known at once and the shot that caused it comes a few
     // steps later with all the others. Until then the hero of the last living frame stands in.
     const burst=w.effects.some(e=>e.kind==='burst'&&e.id===0)

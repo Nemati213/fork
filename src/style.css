@@ -123,8 +123,11 @@ input{display:block;width:100%;accent-color:var(--blue);cursor:pointer;margin:8p
  header{gap:7px}.brand{font-size:25px}.board{top:102px;zoom:.67}
  .stats{zoom:.67}#radar{zoom:.65}#skills{zoom:.68}
  #back{top:65px;width:auto;font-size:13px}.mode{left:auto;right:12px;transform:none}
+ /* The leaders leave no room in the middle. Long lines wrap to the left of them. */
+ #reward{left:12px;right:160px;top:98px;transform:none;white-space:normal;text-wrap:balance}
+ #netStatus:not([hidden])~#reward{top:158px}
 }
-@media(max-width:480px){.brand{font-size:0}#skills{left:69%}#radar{bottom:172px}.board{zoom:.6;top:112px}#hint{display:none}.mode{font-size:13px;padding:8px;gap:6px}#timer{font-size:17px;margin-left:0;padding-left:7px;min-width:auto}#reward{font-size:13px;left:8px;transform:none}}
+@media(max-width:480px){.brand{font-size:0}#skills{left:69%}#radar{bottom:172px}.board{zoom:.6;top:112px}#hint{display:none}.mode{font-size:13px;padding:8px;gap:6px}#timer{font-size:17px;margin-left:0;padding-left:7px;min-width:auto}#reward{font-size:13px;left:8px;right:140px}}
 @media(max-width:480px){#feedback:has(#openRival:not([hidden]))~#radar{visibility:hidden}}
 @media(max-width:365px){.brand{display:none}}
 @media(max-height:570px){#population,#district{display:none}#radar{zoom:.62}.board{zoom:.65}}

@@ -5,6 +5,8 @@ import {written} from '../src/lab-blocks.ts'
 import {readProgram} from '../src/lab.ts'
 import {readLoadout,Room} from '../src/room.ts'
 import {Remote} from '../src/remote.ts'
+import {Online} from '../src/online.ts'
+import {idle} from '../src/abilities.ts'
 
 const wire=v=>JSON.parse(JSON.stringify(v)),program=compile(samples[0][1])
 const plain=ops=>ops.map(({line,handle,...op})=>op)
@@ -14,27 +16,73 @@ test('a program is shown to others only when its author agrees',()=>{
   const open=readLoadout(wire({program,title:'Ракета',open:true})),closed=readLoadout(wire({program,title:'Секрет'}))
   assert.equal(open.open,true)
   for(const odd of [{program,title:'x',open:'yes'},{program,title:'x',open:1},{program,title:'x',open:false}])assert.equal(readLoadout(wire(odd)).open,undefined)
-  const a=room.join('A',open,'a'),b=room.join('B',closed,'b'),rows=()=>wire(room.players())
-  assert.deepEqual(rows()[a.id].program,program)
-  assert.ok(!('program' in rows()[b.id])&&rows().slice(2).every(p=>!('program' in p)))
-  // The author may change his mind with the next program, a kit shows nothing.
+  const a=room.join('A',open,'a'),b=room.join('B',open,'b'),c=room.join('C',open,'c')
+  for(const h of room.world.heroes)if(!room.seats.has(h.id))h.dead=1e7
+  let seq=0
+  // A stands next to B and fires once. C is far away.
+  function duel(){
+    const [x,y,z]=[a,b,c].map(s=>room.hero(s.id))
+    for(const h of [x,y,z])Object.assign(h,{dead:0,shield:0,hp:100,energy:100})
+    x.p=x.prev={x:-100,y:40};y.p=y.prev={x:-30,y:40};z.p=z.prev={x:1500,y:900}
+    y.hp=1
+    const seen={b:[],c:[]}
+    for(let t=0;t<40;t++){
+      room.receive(a,[{...idle,seq:++seq,fire:t===2}])
+      room.tick()
+      if(y.dead===100)room.equip(a,readLoadout(wire({program:compile(samples[3][1]),title:'Другая',open:true})))
+      if(t%2)for(const key of ['b','c'])seen[key].push(wire(room.snapshot(key==='b'?b:c)))
+    }
+    assert.ok(y.dead&&y.killer===a.id)
+    return seen
+  }
+  const first=duel(),lessons=first.b.filter(s=>'lesson' in s)
+  // The beaten player gets it once, exactly the program that won.
+  assert.deepEqual(lessons.map(s=>s.lesson),[{id:a.id,title:'Ракета',program}])
+  const others=JSON.stringify([first.c,room.players()])
+  assert.ok(!others.includes('"ops"')&&!others.includes('lesson'))
+  // The author may change his mind with the next program, and a kit shows nothing.
   room.equip(a,closed)
-  assert.ok(!('program' in rows()[a.id]))
-  room.equip(b,open)
-  assert.ok('program' in rows()[b.id])
-  room.equip(b,readLoadout(wire({kit:room.hero(2).kit})))
-  assert.ok(!('program' in rows()[b.id]))
+  assert.deepEqual(duel().b.filter(s=>'lesson' in s).map(s=>s.lesson),[null])
+})
+
+test('the answer about showing the code belongs to the connection, not to the storage',()=>{
+  const sent=[],real=globalThis.WebSocket
+  globalThis.WebSocket=class{readyState=1;constructor(){this.at=sent.length}send(text){sent.push(JSON.parse(text))}close(){}}
+  try{
+    for(const open of [false,true]){
+      sent.length=0
+      const game=new Online('host:1','A',{program,title:'Ракета'},open,()=>{})
+      game.socket.onopen()
+      // A program chosen before the answer to join is counted by both sides too.
+      game.equip({program,title:'Вторая'})
+      const room=new Room(),seat=room.join('A',readLoadout(sent[0].loadout),'a',undefined,sent[0].gear)
+      room.equip(seat,readLoadout(sent[1].loadout),sent[1].gear)
+      game.receive({type:'welcome',id:seat.id,token:'a',players:room.players()})
+      assert.equal(game.remote.gear,seat.gear)
+      game.equip({kit:room.hero(5).kit});game.equip({program,title:'Третья'})
+      assert.deepEqual(sent.map(m=>[m.type,m.loadout.open]),[['join',open],['equip',open],['equip',undefined],['equip',open]])
+      for(const m of sent)if(m.loadout.program)assert.equal(!!readLoadout(m.loadout).open,open)
+    }
+  }finally{globalThis.WebSocket=real}
 })
 
 test('the winner is found under his local number and his program can be written as code',()=>{
   const room=new Room(),load=readLoadout(wire({program,title:'Ракета',open:true}))
-  room.join('A',load,'a')
-  const seat=room.join('B',load,'b'),view=new Remote(seat.id,wire(load))
-  view.players=wire(room.players())
+  const a=room.join('A',load,'a'),seat=room.join('B',load,'b'),view=new Remote(seat.id,wire(load))
+  room.tick()
+  seat.lesson={id:a.id,title:'Ракета',program}
+  view.receive(wire(room.snapshot(seat)),0)
   // Seat 0 killed the player of seat 1, on his screen the winner has number 1.
-  const winner=view.players.find(p=>view.swap(p.id)===1)
-  assert.equal(winner.name,'A')
-  assert.deepEqual(plain(compile(written(readProgram(winner.program))).ops),plain(program.ops))
+  assert.equal(view.swap(view.lesson.id),1)
+  assert.deepEqual(plain(compile(written(readProgram(view.lesson.program))).ops),plain(program.ops))
+  // The next death may teach nothing.
+  room.tick()
+  view.receive(wire(room.snapshot(seat)),20)
+  assert.ok(view.lesson)
+  room.tick()
+  seat.lesson=null
+  view.receive(wire(room.snapshot(seat)),40)
+  assert.equal(view.lesson,undefined)
 })
 
 test('every program survives the way through data, odd names never reach the text',()=>{

@@ -97,14 +97,18 @@ export function host({lag=0,jitter=0,dist=DIST,size}={}){
       if(!m||typeof m!=='object')return socket.close(1003)
       if(m.type==='input'){if(link.seat)room.receive(link.seat,m.list);return}
       if(m.type!=='join'&&m.type!=='equip')return
-      const loadout=readLoadout(m.loadout)
-      if(typeof loadout==='string')return tell(link,{type:'error',text:loadout})
+      const loadout=readLoadout(m.loadout),gear=Number.isSafeInteger(m.gear)?m.gear:0
+      if(typeof loadout==='string'){
+        // The page already plays with it and waits for a state with this number.
+        if(link.seat&&m.type==='equip')link.seat.gear=gear
+        return tell(link,{type:'error',text:loadout})
+      }
       if(m.type==='equip'){
-        if(link.seat)room.equip(link.seat,loadout)
+        if(link.seat)room.equip(link.seat,loadout,gear)
         return
       }
       if(link.seat)return
-      const seat=room.join(m.name,loadout,randomUUID(),m.token)
+      const seat=room.join(m.name,loadout,randomUUID(),m.token,gear)
       if(!seat){tell(link,{type:'error',text:'В комнате нет свободных мест'});return socket.close(1013)}
       // The same player opened a second window. The newer one keeps the hero.
       for(const other of links.values())if(other!==link&&other.seat===seat){other.seat=undefined;other.socket.close(4000,'replaced')}

@@ -262,3 +262,38 @@ test('a stalled player keeps a bounded backlog and a newcomer starts healthy',()
   assert.ok(seat.effects.length<=200)
   assert.equal(readInput({...idle,seq:1,aim:1e308}),undefined)
 })
+
+test('a state of the previous program moves nothing after a change',()=>{
+  const old=wire(program('Телепорт')),pearl=old.program.ops.find(op=>op.op==='jump').handle
+  const room=new Room(),seat=room.join('A',old,'a'),remote=new Remote(seat.id,wire(old))
+  quiet(room)
+  const send=input=>room.receive(seat,wire([remote.tick({...idle,...input})]))
+  for(let t=0;t<40;t++){send({fire:t===5});room.tick();remote.receive(wire(room.snapshot(seat)),t*MS)}
+  assert.ok(remote.mini.shots.length,'the round flies')
+  // The new program calls its round by the same name. This state left the host before the change.
+  const next={program:{...old.program,ops:old.program.ops.map(op=>({...op,handle:pearl}))},title:'Вторая'}
+  room.tick()
+  const late=wire(room.snapshot(seat))
+  remote.equip(wire(next))
+  remote.receive(late,41*MS)
+  assert.equal(remote.mini.shots.length,0)
+  const from={...remote.mini.heroes[0].p}
+  remote.tick({...idle,dash:true})
+  assert.ok(distance(from,remote.mini.heroes[0].p)<1)
+  room.equip(seat,next)
+  room.tick()
+  remote.receive(wire(room.snapshot(seat)),43*MS)
+  // The new state is accepted at once, with the unconfirmed press on top.
+  assert.equal(remote.mini.tick,room.world.tick+remote.pending.length)
+})
+
+test('a snapshot cannot replace the own program',()=>{
+  const load=wire(program('Мина')),room=new Room(),seat=room.join('A',load,'a'),remote=new Remote(seat.id,load)
+  room.tick()
+  const snap=wire(room.snapshot(seat))
+  Object.assign(snap.code,{program:null,ran:[1],armed:true})
+  remote.receive(snap,0)
+  remote.tick(idle)
+  assert.deepEqual(remote.mini.codes[0].program,load.program)
+  assert.equal(remote.mini.codes[0].armed,false)
+})

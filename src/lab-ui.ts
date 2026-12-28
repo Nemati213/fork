@@ -9,7 +9,7 @@ import {autocompletion,closeBrackets,completionStatus,type CompletionContext} fr
 import {tags} from '@lezer/highlight'
 import {HZ,type Kit} from './abilities.ts'
 import {dashPreview,JUMP_WAIT,readProgram} from './lab.ts'
-import {createLab,step} from './world.ts'
+import {bots,createLab,step,type World} from './world.ts'
 import {draw,record,aim,labCursor,mouse,resetCamera} from './view.ts'
 import {hear,unlock} from './audio.ts'
 import {keep,loadShelf,storeShelf} from './programs.ts'
@@ -18,6 +18,7 @@ import {brief} from './lab-brief.ts'
 import {kitCode} from './kit-code.ts'
 import {written} from './lab-blocks.ts'
 import type {Program} from './lab.ts'
+import {alike,LENGTH,share,Sparring,type Row} from './sparring.ts'
 import {Attempt,better,merge,readMarks,trials,TRIALS_KEY,type Mark,type Trial} from './trials.ts'
 
 const el=(id:string)=>document.getElementById(id)!
@@ -203,6 +204,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   function live(message:string){
     working=current()
     program=world.lab!.program=compile(working)
+    dim()
+    if(scene)stage()
     // A mark belongs to one program, so a trial starts again.
     if(attempt)reset()
     gestures()
@@ -257,6 +260,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   }
   const worked=new Map<number,number>()
   let shown='',failed={line:0,until:0}
+  // The lines belong to the program that ran them.
+  function dim(){worked.clear();failed.until=0}
   function glow(now:number){
     const {ops}=world.lab!.program,clean=current()===working
     const on=[...worked].filter(([i,at])=>now-at<240&&ops[i]).map(([i])=>i)
@@ -264,7 +269,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     if(key===shown)return
     shown=key
     editor.dispatch({effects:light.of({ran:clean?on.map(i=>ops[i].line):[],failed:line})})
-    for(const card of el('labBlocks').querySelectorAll<HTMLElement>('.block'))card.classList.toggle('ran',on.includes(Number(card.dataset.op)))
+    for(const card of el('labBlocks').querySelectorAll<HTMLElement>('.block'))card.classList.toggle('ran',clean&&on.includes(Number(card.dataset.op)))
   }
   function release(){
     keys.clear()
@@ -280,7 +285,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     el('labBot').title=armed?'Остановить огонь бота':'Бот будет стрелять раз в 1,5 с'
   }
   function reset(armed=world.lab!.armed){
-    release()
+    if(scene)stage()
+    release();dim()
     if(attempt)attempt=new Attempt(attempt.trial,program)
     world=attempt?.world??createLab(program,armed)
     showBot();showGoal()
@@ -317,7 +323,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     if(!trialBox.open)trialBox.showModal()
   }
   function showGoal(){
-    el('labTasks').hidden=!!attempt
+    el('labTasks').hidden=el('labSpar').hidden=!!attempt
     el('labGoal').hidden=!attempt
     el('labWalk').hidden=!!attempt?.trial.still
     text('labSolved',Object.keys(marks).length+' / '+trials.length)
@@ -357,8 +363,120 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     el('labHint').hidden=!el('labHint').hidden
     field.focus({preventScroll:true})
   }
+  // The same duels before and after an edit show whether it made the program stronger.
+  const duelBox=el('labDuels') as HTMLDialogElement
+  let duels:Sparring|undefined,former:Sparring|undefined
+  function duelRow(node:HTMLElement,row:Row,old?:Row){
+    const {wins,dealt,taken}=share(row),change=old&&duels!.finished?wins-share(old).wins:0
+    const [name,bar,delta,damage]=['span','span','b','span'].map(tag=>document.createElement(tag))
+    const track=document.createElement('i'),fill=document.createElement('i'),value=document.createElement('b')
+    name.textContent=row.name
+    track.className='labTrack'
+    fill.style.width=wins+'%'
+    value.textContent=wins+'%'
+    track.append(fill);bar.append(track,value)
+    delta.textContent=change?(change>0?'+':'−')+Math.abs(change):''
+    delta.className=change>0?'up':'down'
+    damage.textContent=dealt+' : '+taken
+    damage.title='Нанесено и получено'
+    node.replaceChildren(name,bar,delta,damage)
+    if(!duels!.finished||!duels!.rows.includes(row))return
+    const play=document.createElement('button')
+    play.textContent='▶'
+    play.title=row.lost===undefined?'Показать дуэль':'Показать проигранную дуэль'
+    play.setAttribute('aria-label',play.title+' с «'+row.name+'»')
+    play.onclick=()=>stage(duels!.rows.indexOf(row))
+    node.append(play)
+  }
+  // One of the counted duels on the field, with the same start and the same end.
+  let scene:{world:World,row:number,left:number}|undefined
+  function stage(row?:number){
+    scene=row===undefined?undefined:{world:duels!.again(row),row,left:LENGTH}
+    el('lab').classList.toggle('showing',!!scene)
+    el('labShow').hidden=!scene
+    release();dim()
+    acc=until=0
+    if(!scene)return
+    duelBox.close()
+    scene.world.codes![0].ran=[]
+    resetCamera(scene.world.heroes[0].p)
+    text('labShowName','Вы против «'+duels!.rows[scene.row].name+'»')
+    field.focus({preventScroll:true})
+  }
+  function perform(dt:number,now:number){
+    const {world:w,row}=scene!,[me,rival]=w.heroes,code=w.codes![0]
+    const over=()=>scene!.left<=0||!!me.dead||!!rival.dead
+    acc+=dt*HZ
+    while(acc>=1){
+      acc--
+      if(over())continue
+      const {error}=code
+      step(w,bots(w,true))
+      scene!.left--
+      for(const i of code.ran!)worked.set(i,now)
+      if(code.error&&code.error!==error){message=code.error;until=now+1200}
+      record(w);hear(w)
+    }
+    glow(now)
+    const end=over()
+    text('labShowState',!end?'Обеими программами управляет пилот ботов':me.hp===rival.hp?'Ничья':
+      me.hp>rival.hp?'Победа. У вас осталось '+me.hp:'Поражение. У соперника осталось '+rival.hp)
+    text('labCharge',Math.floor(me.energy))
+    el('labFill').style.width=me.energy+'%'
+    text('labSpent',code.spent)
+    text('labCount',w.shots.filter(s=>!s.owner).length)
+    text('labDamage',100-rival.hp)
+    text('labMessage',now<until?message:'')
+    // Drawn like the range, without the zone and the map of the round.
+    draw({...w,range:true,lab:code,caption:duels!.rows[row].name},dt,w.tick/HZ,false,null,end?1:acc)
+  }
+  el('labShowAgain').onclick=()=>stage(scene!.row)
+  function table(){stage();showDuels();duelBox.showModal()}
+  el('labShowBack').onclick=table
+  function showDuels(){
+    const {rows,sum,finished,done,total}=duels!
+    const list=el('labRivals')
+    if(list.childElementCount!==rows.length)list.replaceChildren(...rows.map(()=>{
+      const node=document.createElement('div')
+      node.className='duelRow'
+      return node
+    }))
+    rows.forEach((row,i)=>duelRow(list.children[i] as HTMLElement,row,former?.rows[i]))
+    duelRow(el('labTotal'),sum,former?.sum)
+    const before=former&&share(former.sum)
+    text('labDuelsNote',!finished?'Идут дуэли: '+done+' из '+total:
+      before?'Прошлая программа: победы '+before.wins+'%, урон '+before.dealt+' : '+before.taken+'. Маленькая разница, особенно в одной строке, бывает случайной.':
+      'Измените код и проверьте ещё раз, здесь появится разница.')
+    showShare()
+  }
+  // The number on the button belongs to the program in force.
+  function showShare(){text('labShare',duels?.finished&&alike(duels.program,program)?share(duels.sum).wins+'%':'')}
+  el('labSpar').onclick=()=>{
+    if(current()!==working&&!apply())return
+    release()
+    if(!duels||!alike(duels.program,program)){
+      // An unfinished check is no good for comparison.
+      if(duels?.finished)former=duels
+      duels=new Sparring(program,compiler.rivals())
+    }
+    text('labDuelsHint','«'+title()+'» играет по '+duels.total/duels.rivals.length+' коротких дуэлей с каждым. Ею управляет пилот ботов: он целится и уклоняется, но вашей задумки не знает.')
+    showDuels()
+    duelBox.showModal()
+  }
+  el('labDuelsBack').onclick=()=>duelBox.close()
+  el('labDuelsFight').onclick=()=>{duelBox.close();fight(program,title())}
+  // Half of a frame goes to the duels, so the page stays responsive.
+  function runDuels(){
+    if(!duelBox.open||!duels||duels.finished)return
+    const end=performance.now()+8
+    do duels.next()
+    while(!duels.finished&&performance.now()<end)
+    showDuels()
+    if(duels.finished)note('Дуэли «'+title()+'»: '+share(duels.sum).wins+'%')
+  }
   // Tell the player which buttons this program uses.
   function gestures(){
+    showShare()
     status='Код применён. Зажмите ЛКМ на поле.'
     const mouseOps=program.ops.filter(op=>op.key!=='Space')
     const spaceOps=program.ops.filter(op=>op.key==='Space'&&op.event!=='tick')
@@ -531,12 +649,13 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     }
   }
   function keydown(e:KeyboardEvent){
-    if(box.open||trialBox.open)return
+    if(box.open||trialBox.open||duelBox.open)return
     if((e.ctrlKey||e.metaKey)&&e.code==='Enter'){e.preventDefault();apply();return}
     if(e.code==='Escape'){
       if(completionStatus(editor.state))return
       e.preventDefault()
       if(!el('labDocs').hidden)help(false)
+      else if(scene)table()
       else el('labExit').click()
       return
     }
@@ -562,7 +681,9 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     }
   }
   function frame(dt:number,now:number){
+    runDuels()
     if(slow)dt/=4
+    if(scene){perform(dt,now);return}
     acc+=dt*HZ
     const key=(name:string)=>Number(keys.has('Key'+name))
     let lab=world.lab!
@@ -603,7 +724,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     glow(now)
     if(attempt)showGoal()
     const me=world.heroes[0],energy=me.energy
-    const preview=space.hidden?undefined:dashPreview(program,me.p,input,world.shots)
+    const preview=space.hidden?undefined:dashPreview(program,me.p,input,world.shots,lab.spaceDown)
     if(!space.hidden){
       const wait=Math.max(me.dashCool,preview?.wait??0),cooling=!!preview&&wait>0
       text('labReady',!preview?'':cooling?(Math.ceil(wait*10/HZ)/10).toFixed(1).replace('.',',')+' с':
