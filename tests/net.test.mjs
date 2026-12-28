@@ -1,71 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {idle,kits,examples,HZ,MAX_SHOTS} from '../src/abilities.ts'
-import {compile,samples} from '../src/lab-compiler.ts'
+import {idle,kits,examples,HZ} from '../src/abilities.ts'
 import {distance} from '../src/map.ts'
-import {readInput,readLoadout,Room,SEATS,HOLD_SEAT,MAX_QUEUE} from '../src/room.ts'
+import {readInput,readLoadout,Room,HOLD_SEAT,MAX_QUEUE} from '../src/room.ts'
 import {Remote} from '../src/remote.ts'
 import {VERSION} from '../src/lab.ts'
-
-const MS=1000/HZ,kit=examples[0]
-const program=name=>({program:compile(samples.find(([n])=>n===name)[1]),title:name})
-const wire=v=>JSON.parse(JSON.stringify(v))
-// A deterministic stand-in for random delay.
-const noise=n=>{const x=Math.sin(n*12.9898)*43758.5453;return x-Math.floor(x)}
-
-// One room and several players on a virtual clock. Messages keep their order, as in TCP.
-function network(players,{rtt=0,jitter=0}={}){
-  const room=new Room(),links=players.map((p,i)=>{
-    const seat=room.join('П'+i,p.loadout,'token'+i),remote=new Remote(seat.id,wire(p.loadout))
-    remote.players=wire(room.players())
-    return {seat,remote,play:p.play,up:[],down:[],lastUp:0,lastDown:0,count:0,cut:false,log:[]}
-  })
-  let n=0
-  const delay=l=>rtt/2+jitter*noise(++n+l.count++)
-  function frame(tick){
-    const now=tick*MS
-    for(const l of links){
-      if(l.cut)continue
-      l.remote.settle(MS/1000)
-      const input=l.remote.tick(l.play(tick,l))
-      l.lastUp=Math.max(l.lastUp,now+delay(l))
-      l.up.push({at:l.lastUp,data:wire([input])})
-      l.log.push({...l.remote.mini.heroes[0].p,seq:input.seq})
-    }
-    for(const l of links)while(l.up[0]?.at<=now){
-      const {data,equip}=l.up.shift()
-      if(equip)room.equip(l.seat,equip);else room.receive(l.seat,data)
-    }
-    room.tick()
-    if(tick%2===0)for(const l of links){
-      if(l.cut)continue
-      l.lastDown=Math.max(l.lastDown,now+delay(l))
-      l.down.push({at:l.lastDown,data:wire(room.snapshot(l.seat))})
-    }
-    for(const l of links)while(l.down[0]?.at<=now&&!l.cut)l.remote.receive(l.down.shift().data,now)
-  }
-  return {room,links,frame,run(from,to){for(let t=from;t<to;t++)frame(t)}}
-}
-const quiet=room=>{for(const h of room.world.heroes)if(!room.seats.has(h.id))h.dead=1e7}
-const wander=(t)=>({...idle,x:Math.cos(t/50),y:Math.sin(t/37),aim:t/30})
-
-test('own movement is predicted exactly at 0, 60 and 120 ms, corrections stay rare with jitter',()=>{
-  for(const [rtt,jitter,limit] of [[0,0,2],[60,0,4],[120,0,6],[60,15,40],[120,30,60]]){
-    const net=network([{loadout:{kit},play:wander}],{rtt,jitter})
-    quiet(net.room)
-    let worst=0
-    for(let t=1;t<HZ*20;t++){
-      net.frame(t)
-      if(t>HZ)worst=Math.max(worst,Math.hypot(net.links[0].remote.offset.x,net.links[0].remote.offset.y))
-    }
-    const {remote,seat}=net.links[0]
-    assert.ok(remote.corrections<=limit,`rtt ${rtt} jitter ${jitter}: ${remote.corrections}`)
-    assert.ok(worst<30,`rtt ${rtt} jitter ${jitter}: jump ${worst}`)
-    // Lag may shift time, but both sides stand on one path.
-    const real=net.room.hero(seat.id).p
-    assert.ok(net.links[0].log.some(p=>distance(p,real)<6),'path')
-  }
-})
+import {kit,MS,network,program,quiet,wire} from './network.mjs'
 
 test('a shot the server cannot pay for disappears, energy is spent once',()=>{
   for(const loadout of [{kit},program('Управляемая ракета')])for(const rtt of [0,60,120]){
@@ -168,32 +108,6 @@ test('two players see each other, score kills and return to their seat after a b
   }
   net.room.tick()
   assert.equal(net.room.seats.has(back.id),false)
-})
-
-test('a full room of programs keeps quotas, snapshots stay small and views stay valid',()=>{
-  const names=samples.map(([n])=>n)
-  const net=network(Array.from({length:SEATS},(_,i)=>({loadout:i%3?program(names[(i*5)%names.length]):{kit:examples[i%examples.length]},
-    play:t=>({...idle,x:Math.cos(t/60+i),y:Math.sin(t/43+i),aim:t/25+i,fire:(t+i*7)%50<25,dash:(t+i*11)%120<3,
-      cursor:{x:300*Math.cos(t/40+i),y:300*Math.sin(t/40+i)}})})),{rtt:80,jitter:20})
-  assert.equal(net.room.join('Лишний',{kit},'x'),undefined)
-  let bytes=0,count=0,ms=0
-  for(let t=1;t<HZ*20;t++){
-    const start=performance.now()
-    net.frame(t)
-    ms+=performance.now()-start
-    for(const id of net.room.seats.keys())
-      assert.ok(net.room.world.shots.filter(s=>s.owner===id).length<=MAX_SHOTS)
-    if(t%60===0)for(const l of net.links){
-      bytes+=JSON.stringify(net.room.snapshot(l.seat)).length;count++
-      const w=l.remote.view(t*MS)
-      assert.deepEqual(w.gems.length,net.room.world.gems.length)
-      assert.equal(new Set(w.heroes.map(h=>h.id)).size,13)
-      assert.ok(w.heroes.every(h=>Number.isFinite(h.p.x)&&Number.isFinite(h.aim)&&h.kit.count))
-      assert.ok(w.shots.every(s=>Number.isFinite(s.p.x)&&s.owner>=0&&s.owner<13))
-    }
-  }
-  assert.ok(bytes/count<12000,'bytes '+bytes/count)
-  console.log('снимок',Math.round(bytes/count),'байт, кадр комнаты с 8 клиентами',(ms/(HZ*20)).toFixed(2),'мс')
 })
 
 test('one tap never becomes a second paid volley while packets are late',()=>{

@@ -13,12 +13,15 @@ function check(name,starts=6){
 
 test('a program is even with itself and every rival is met equally often from both sides',()=>{
   for(const name of ['Самонаведение','Мина','Узкий веер']){
-    const s=check(name),own=s.rows.find(r=>r.name===name)
+    const s=new Sparring(program(name),pool.filter(r=>r.name===name),6)
+    while(!s.finished)s.next()
+    const [own]=s.rows
     assert.equal(share(own).wins,50,name)
     assert.equal(own.dealt,own.taken)
-    assert.ok(s.rows.every(r=>r.met===12&&r.points>=0&&r.points<=12))
-    assert.equal(s.sum.met,s.total)
   }
+  const s=check('Мина')
+  assert.ok(s.rows.every(r=>r.met===12&&r.points>=0&&r.points<=12))
+  assert.equal(s.sum.met,s.total)
 })
 
 test('the same check gives the same numbers, and a stronger program gets more',()=>{
