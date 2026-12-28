@@ -423,6 +423,14 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     if(!visible(s.p,Math.max(65,s.field?.radius??0,s.push?.reach??0)))continue
     const r=s.radius??BULLET,prev=s.prev??s.p
     const head={x:prev.x+(s.p.x-prev.x)*fraction,y:prev.y+(s.p.y-prev.y)*fraction}
+    // A parked shot can be completely hidden under its owner.
+    if(s.chargedAt!==undefined&&(!s.speed||s.chargedAt===w.tick)){
+      const radius=32+s.power*.1
+      circle(head.x,head.y,radius,'','#ffffffa8',5)
+      c.beginPath()
+      c.arc(head.x,head.y,radius,-Math.PI/2,Math.PI*(s.power/50-.5))
+      c.strokeStyle='#ffae18';c.lineWidth=4;c.stroke()
+    }
     if(s.sensor){
       const {target,radius}=s.sensor
       const tone=target?'#e2553e':'#057fc5'

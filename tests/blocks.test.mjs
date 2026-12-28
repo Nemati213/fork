@@ -215,10 +215,22 @@ test('hit edits keep sliders and survive removal of a launch with the same name'
   assert.ok(change(ice,remove(compile(ice).ops,0)).includes('p.slow(50, 1500)'))
 })
 
+test('charge and launch cards respect their events and preserve the author’s slider',()=>{
+  const source=sample('Заряженный выстрел')
+  for(const event of ['press','hold','release','tick','hit']){
+    assert.equal(offered(event).includes('charge'),event==='hold')
+    assert.equal(offered(event).includes('launch'),['press','hold','release'].includes(event))
+  }
+  assert.deepEqual(tunedBy(source,2,compile(source).ops[2],'rate'),[5,80])
+  assert.equal(set(source,2,{rate:72}),source.replace('param(60','param(72'))
+  assert.equal(set(source,3,{speed:900}),source.replace('launch(800)','launch(900)'))
+})
+
 test('random block edits always give exactly the asked commands',()=>{
   let seed=7
   const random=n=>((seed=Math.imul(seed,1103515245)+12345&0x7fffffff)>>>12)%n
-  const events=[['press','LMB'],['hold','LMB'],['release','LMB'],['press','Space'],['release','Space'],['tick'],['tick','LMB'],['hit'],['hit','LMB'],['hit','Space']]
+  const events=[['press','LMB'],['hold','LMB'],['release','LMB'],['press','Space'],['hold','Space'],['release','Space'],['tick'],['tick','LMB'],['hit'],['hit','LMB'],['hit','Space']]
+  const changed=new Set()
   const fields={speed:'speed',energy:'energy',rate:'rate',count:'count',spread:'spread',range:'range',after:'after',near:'radius',
     nearest:'radius',size:'size',power:'power',interval:'interval',angle:'angle',bounces:'bounces',reach:'reach',force:'force',
     percent:'percent',time:'time',amount:'amount'}
@@ -244,13 +256,14 @@ test('random block edits always give exactly the asked commands',()=>{
       }else{
         const own=Object.keys(fields).filter(k=>op[k]!==undefined)
         if(!own.length)continue
-        const key=own[random(own.length)],[min,max]=limits[fields[key]]
+        const key=own[random(own.length)],[min,max]=limits[op.op==='charge'?'charge':fields[key]]
         edit={set:i,op:{...op,[key]:min+random(max-min+1)}}
       }
       if(typeof edit==='string')continue
       const result=revise(source,edit)
       if(typeof result==='string')continue
       same(result.source,edited(ops,edit),name+' · '+n)
+      if('set' in edit)changed.add(op.op)
       total++
       if(result.source.startsWith('// метка'))kept++
       else source='// метка\n'+result.source
@@ -258,5 +271,6 @@ test('random block edits always give exactly the asked commands',()=>{
     }
   }
   assert.ok(total>400,String(total))
+  assert.ok(changed.has('charge')&&changed.has('launch'))
   assert.ok(kept/total>.9,kept+' из '+total)
 })

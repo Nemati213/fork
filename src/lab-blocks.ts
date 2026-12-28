@@ -26,6 +26,8 @@ function command(op:Op,name:string){
   switch(op.op){
     case 'create':return `${name} = projectile.create({ speed: ${op.speed}, energy: ${op.energy}${op.angle?', angle: '+op.angle:''}${op.bounces?', bounces: '+op.bounces:''} })`
     case 'jump':return `self.jump(${name})`
+    case 'charge':return `${name}.charge(${op.rate})`
+    case 'launch':return `${name}.launch(${op.speed})`
     case 'dash':return `self.dash("${op.direction}", ${op.range})`
     case 'turn':{
       const target=op.home?'self':op.nearest===undefined?'input.cursor':`${name}.${op.incoming?'incoming':'nearest'}(${op.nearest})`
@@ -147,7 +149,7 @@ function outline(source:string){
     if(key==='handle')return {node:op.op==='jump'?args[0]:expr.callee.object}
     if(op.op==='turn')return key==='rate'?{node:args[1]}:key==='nearest'?{node:args[0].arguments?.[0]}:undefined
     const order:Partial<Record<Op['op'],Key[]>>={dash:['direction','range'],split:['count','spread'],field:['size','mode'],shoot:['power','interval'],push:['reach','force'],
-      slow:['percent','time'],poison:['amount'],drain:['amount']}
+      charge:['rate'],launch:['speed'],slow:['percent','time'],poison:['amount'],drain:['amount']}
     const place=order[op.op]?.indexOf(key)??-1
     return place<0?undefined:{node:args[place]}
   }
@@ -293,14 +295,14 @@ export function revise(source:string,edit:Edit):{source:string,lost:boolean}|str
 }
 
 export type Kind=Op['op']
-// What may be added to an event. Hold repeats every step, so launches stay out of it.
+// Hold repeats every step, so keep creation out of it.
 export const offered=(event:Trigger):Kind[]=>event==='tick'?['turn','stop','burst','split','shoot','push','field']:
   event==='hit'?['slow','poison','drain','split','burst']:
-  event==='hold'?['turn','shoot','push','split','stop','burst','field']:
-    ['create','dash','jump','turn','split','stop','burst','field','shoot','push']
+  event==='hold'?['charge','launch','turn','shoot','push','split','stop','burst','field']:
+    ['create','dash','jump','turn','split','stop','launch','burst','field','shoot','push']
 const fresh={
   create:{speed:300,energy:30},dash:{direction:'move',range:150},turn:{rate:180},split:{count:6,spread:60},
-  slow:{percent:40,time:1000},poison:{amount:15},drain:{amount:15},
+  charge:{rate:60},launch:{speed:800},slow:{percent:40,time:1000},poison:{amount:15},drain:{amount:15},
   stop:{},burst:{},jump:{},field:{size:45,mode:'absorb'},shoot:{power:8,interval:700},push:{reach:150,force:-150}
 } as const
 export function add(source:string,ops:Op[],kind:Kind,event:Trigger,key?:LabKey):Edit|string{

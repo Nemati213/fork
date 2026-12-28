@@ -1,5 +1,5 @@
 import {HZ,MAX_SHOTS,SKILL_COOLDOWN,dashDirections,dashPath,divide,price,slots,type DashDirection,type Input} from './abilities.ts'
-import {along,angle,clamp,distance,obstruction,travel,valid,type Point} from './map.ts'
+import {along,angle,clamp,distance,obstruction,R,travel,valid,type Point} from './map.ts'
 import {spawn,type Shot} from './flight.ts'
 import type {World,Hero,Effect} from './world.ts'
 
@@ -9,6 +9,8 @@ export type Guard={after?:number,near?:number}
 type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard & (
   {op:'dash',direction:DashDirection,range:number} |
   {op:'create',speed:number,energy:number,angle?:number,bounces?:number} |
+  {op:'charge',rate:number} |
+  {op:'launch',speed:number} |
   {op:'turn',rate:number,nearest?:number,incoming?:boolean,home?:boolean} |
   {op:'field',size:number,mode:'absorb'|'reflect'} |
   {op:'shoot',power:number,interval:number} |
@@ -18,7 +20,7 @@ type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard &
   {op:'stop'|'burst'|'jump'} |
   {op:'split',count:number,spread:number}
 )
-export const VERSION=9
+export const VERSION=10
 export type Program={version:typeof VERSION,ops:Instruction[]}
 export type LabState={
   program:Program,down:boolean,spaceDown:boolean,notice:string,error:string,armed:boolean,blocked:number,
@@ -30,7 +32,7 @@ export type LabState={
 export const labStarts=[{x:-145,y:40},{x:205,y:40},{x:50,y:212},{x:23,y:-110}]
 export const MAX_OPS=16
 export const limits={speed:[80,900],energy:[1,100],rate:[0,720],angle:[-180,180],bounces:[0,5],reach:[16,220],force:[-200,200],count:[2,MAX_SHOTS],spread:[0,360],
-  range:[40,240],
+  range:[40,240],charge:[5,80],
   percent:[10,60],time:[200,2000],amount:[1,40],
   after:[0,Math.floor((4*HZ-1)*1000/HZ)],radius:[1,320],size:[16,110],power:[1,40],interval:[150,4000]} as const
 const rad=Math.PI/180
@@ -69,11 +71,12 @@ export const pace=(h:{slow?:Slow})=>h.slow?(100-h.slow[0])/100:1
 
 // Radius of a created round. Its fragments and bullets are smaller.
 export const BODY=9
+export const CHARGE_REACH=120,LAUNCH_UNITS=100
 // The hero takes the place of his round. Nothing on the way stops or hits him, so it
 // costs more than a dash of the same length. Both share one cooldown.
 export const JUMP_COST=10,JUMP_WAIT=15
 // Count visible steps before arrival, including a fresh warning when a round
-// stops. Remaining life uses the same clock in prediction and in the preview.
+// stops or relaunches. Remaining life uses the same clock in prediction and in the preview.
 const lifetime=4*HZ
 export const jumpWait=(s:Shot)=>Math.max(0,JUMP_WAIT-(s.stopLife??lifetime)+s.life)
 export const jumpCost=(length:number)=>price(Math.round(length*1000)/1000)+JUMP_COST
@@ -96,6 +99,8 @@ export function checkOp(op:Instruction){
   const own=op.event==='tick'||op.event==='hit'
   if((!own||op.key!==undefined)&&op.key!=='LMB'&&op.key!=='Space')return 'Нужна клавиша LMB или Space'
   if(own&&op.op==='create')return 'Создавать снаряды можно только по вводу'
+  if(op.op==='charge'&&op.event!=='hold')return 'Заряжать снаряд можно только в on.hold'
+  if(op.op==='launch'&&own)return 'Запуск доступен только в on.press, on.hold и on.release'
   if(op.event==='hit'&&!['slow','poison','drain','split','burst'].includes(op.op))return 'В on.hit доступны slow, poison, drain, split и burst'
   if(op.event!=='hit'&&['slow','poison','drain'].includes(op.op))return op.op+' доступен только в on.hit'
   if(!own&&(op.after!==undefined||op.near!==undefined))return 'Условия доступны в on.tick и on.hit'
@@ -108,6 +113,8 @@ export function checkOp(op:Instruction){
       return dashDirections.includes(op.direction)?check('range',op.range):'Неизвестное направление рывка'
     case 'create':return check('speed',op.speed)||check('energy',op.energy)||(op.angle===undefined?'':check('angle',op.angle))||
       (op.bounces===undefined?'':check('bounces',op.bounces))
+    case 'charge':return check('charge',op.rate)
+    case 'launch':return check('speed',op.speed)
     case 'turn':return check('rate',op.rate)||(op.nearest===undefined?'':check('radius',op.nearest))
     case 'field':return check('size',op.size)||(['absorb','reflect'].includes(op.mode)?'':'Выберите absorb или reflect')
     case 'shoot':return check('power',op.power)||check('interval',op.interval)
@@ -122,7 +129,7 @@ export function checkOp(op:Instruction){
 }
 
 const fields:Record<string,string[]>={dash:['direction','range'],create:['speed','energy','angle','bounces'],turn:['rate','nearest','incoming','home'],
-  field:['size','mode'],shoot:['power','interval'],push:['reach','force'],
+  charge:['rate'],launch:['speed'],field:['size','mode'],shoot:['power','interval'],push:['reach','force'],
   slow:['percent','time'],poison:['amount'],drain:['amount'],stop:[],burst:[],jump:[],split:['count','spread']}
 
 // Accept a program built outside the editor. Known fields are copied one by one,
@@ -193,7 +200,8 @@ export function shove(w:World,{moves}:Seen){
 // Energy of the hero that one press, hold step or release can ask for at most.
 export function actionCost(program:Program,key:LabKey){
   const costs=(['press','hold','release'] as const).map(event=>program.ops.reduce((n,op)=>
-    n+(op.key!==key||op.event!==event?0:op.op==='create'?launchCost(op):op.op==='dash'?price(op.range):op.op==='jump'?JUMP_COST:0),0))
+    n+(op.key!==key||op.event!==event?0:op.op==='create'?launchCost(op):op.op==='charge'?Math.ceil(op.rate/HZ):
+      op.op==='dash'?price(op.range):op.op==='jump'?JUMP_COST:0),0))
   return Math.max(...costs)
 }
 
@@ -297,7 +305,7 @@ export function land(w:World,lab:LabState,s:Shot,victim:number,p:Point,aim:numbe
 // newly spawned ones for swept collision tests.
 function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],oldCount:number,seen:Seen,target?:Shot){
   const fail=(line:number,reason:string)=>{lab.error='Строка '+line+' · '+reason}
-  let energy=me.energy,notice=lab.notice
+  let energy=me.energy,notice=lab.notice,paused=''
   // A successful dash replaces the walking step. On failure keep normal movement.
   let dashCool=me.dashCool
   let position=!dashCool&&active.some(op=>op.op==='dash'||op.op==='jump')?me.prev:me.p,jumped=false,{aim}=input
@@ -379,7 +387,35 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         if(!scan(seen,s,op.near))return fail(line,'Не хватает энергии на сенсор')
         if(!s.sensor?.target)continue
       }
-      if(op.op==='field'){
+      if(op.op==='charge'){
+        // One transfer per round and step, even with both keys held. Count in
+        // sixtieths so only whole points change hands and no rounding drifts.
+        if(s.chargedAt===w.tick)continue
+        if(s.power>=limits.energy[1]){paused='Снаряд полностью заряжен';continue}
+        if(energy<1){paused='Для зарядки нужна энергия героя';continue}
+        // A flying mirror could otherwise keep feeding all the way to its target.
+        if(distance(position,s.p)>(s.speed?R:CHARGE_REACH)){paused='Слишком далеко для зарядки';continue}
+        if(obstruction(position,s.p,0)!==Infinity){paused='Зарядке мешает стена';continue}
+        const total=(s.charge??0)+op.rate
+        const gain=Math.min(Math.floor(total/HZ),Math.floor(energy),limits.energy[1]-s.power)
+        s.charge=total%HZ
+        s.chargedAt=w.tick
+        s.power+=gain
+        energy-=gain
+        notice='Заряд · '+s.power+' из '+limits.energy[1]
+      }else if(op.op==='launch'){
+        if(s.speed===op.speed/HZ)continue
+        const cost=Math.ceil(op.speed/LAUNCH_UNITS)
+        if(s.power<=cost)return fail(line,'Для запуска нужно минимум '+(cost+1)+' энергии снаряда')
+        const {cursor}=input
+        if(cursor&&(!Number.isFinite(cursor.x)||!Number.isFinite(cursor.y)))return fail(line,'Нужны координаты прицела')
+        s.aim=cursor&&distance(s.p,cursor)>.001?angle(s.p,cursor):aim
+        s.power-=cost
+        s.speed=op.speed/HZ
+        s.stopLife=s.life
+        effects.push({kind:'shot',id:me.id,p:s.p,aim:s.aim})
+        notice='Запуск · −'+cost+' энергии снаряда'
+      }else if(op.op==='field'){
         if(s.field){
           if(s.field.radius!==op.size||s.field.mode!==op.mode)return fail(line,'У снаряда уже есть другое поле')
           continue
@@ -434,7 +470,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
         s.life=FUSE
         s.blast=true
         // It is an ordinary round from now on and neither looks around nor pulls.
-        for(const key of ['handle','born','push','sensor'] as const)delete s[key]
+        for(const key of ['handle','born','charge','chargedAt','push','sensor'] as const)delete s[key]
         notice='Взрыв · мощность '+s.power
         if(instance){did();break}
       }else if(op.op==='turn'){
@@ -481,7 +517,7 @@ function commit(w:World,lab:LabState,me:Hero,input:Input,active:Instruction[],ol
   }
   lab.spent+=spent
   lab.used+=spent
-  lab.notice=notice
+  lab.notice=paused||notice
   me.energy=energy
   me.p=position
   // He was never between the two places.

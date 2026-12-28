@@ -4,10 +4,10 @@ import {dashDirections} from './abilities.ts'
 import {limits,type LabKey,type Trigger} from './lab.ts'
 
 const names:Record<Kind,string>={create:'Запустить снаряд',dash:'Рывок героя',jump:'Прыгнуть к снаряду',turn:'Повернуть',split:'Разделить на осколки',
-  slow:'Замедлить',poison:'Отравить',drain:'Украсть энергию',
+  charge:'Зарядить снаряд',launch:'Направить к прицелу',slow:'Замедлить',poison:'Отравить',drain:'Украсть энергию',
   stop:'Остановить',burst:'Взорвать',field:'Включить поле',shoot:'Выстрелить из объекта',push:'Притянуть (−), оттолкнуть (+)'}
 const hues:Record<Kind,string>={create:'#ffc176',dash:'#20c9b0',jump:'#5fe0a8',turn:'#74d7ec',split:'#c099ff',stop:'#8fa6c8',
-  slow:'#79dbff',poison:'#b5ed78',drain:'#ffcf69',burst:'#ff8b7a',field:'#99e4ba',shoot:'#eea3d8',push:'#9ec6ff'}
+  charge:'#ffcf69',launch:'#74d7ec',slow:'#79dbff',poison:'#b5ed78',drain:'#ffcf69',burst:'#ff8b7a',field:'#99e4ba',shoot:'#eea3d8',push:'#9ec6ff'}
 const events:[string,Trigger,LabKey?][]=[
   ['ЛКМ нажата','press','LMB'],['ЛКМ удерживается','hold','LMB'],['ЛКМ отпущена','release','LMB'],
   ['Space нажат','press','Space'],['Space удерживается','hold','Space'],['Space отпущен','release','Space'],
@@ -113,7 +113,7 @@ export function blockEditor(host:HTMLElement,source:()=>string,
       op.direction,index+':direction',direction=>set({direction})))
     if(op.op==='field')node.append(choice('Что делает поле',modes,op.mode,index+':mode',mode=>set({mode})))
     for(const [key,label,limit,unit] of sliders)if((op as Record<string,unknown>)[key]!==undefined||(key==='angle'||key==='bounces')&&op.op==='create')
-      node.append(slider(ops,index,key,label,limit,unit))
+      node.append(op.op==='charge'?slider(ops,index,key,'Энергия','charge','/с'):slider(ops,index,key,label,limit,unit))
     return node
   }
   function adder(){

@@ -281,6 +281,39 @@ on.release("Space", () => {
 
 on.press("Space", () => {
   self.dash("back", 140)
+})`],
+  ['Заряженный выстрел',`let ball
+const rate = param(60, 5, 80)
+
+on.press("LMB", () => {
+  ball = projectile.create({ speed: 80, energy: 20 })
+  ball.stop()
+})
+
+on.hold("LMB", () => {
+  // Держись рядом, пока шар растёт.
+  ball.charge(rate)
+})
+
+on.release("LMB", () => {
+  // Целься от шара. Через 4 секунды он исчезнет.
+  ball.launch(800)
+})`],
+  ['Подпитка щита',`let shield, bolt
+
+on.press("Space", () => {
+  shield = projectile.create({ speed: 80, energy: 45 })
+  shield.stop()
+  shield.field(90, "reflect")
+})
+
+on.hold("Space", () => {
+  // Держи Space, чтобы восполнять потери от отражений.
+  shield.charge(40)
+})
+
+on.press("LMB", () => {
+  bolt = projectile.create({ speed: 720, energy: 24 })
 })`]
 ]
 
@@ -416,6 +449,11 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
         return {...turn,nearest:number(target.args[0]),incoming:target.method==='incoming'}
       return fail(e,'Цель — input.cursor, self, nearest(радиус) или incoming(радиус)')
     }
+    if(method==='charge'||method==='launch'){
+      if(args.length!==1)return fail(e,method==='charge'?'Укажите темп зарядки, например charge(60)':'Укажите скорость, например launch(800)')
+      return method==='charge'?{event,line:line(e),op:method,handle,rate:number(args[0])}:
+        {event,line:line(e),op:method,handle,speed:number(args[0])}
+    }
     if(method==='shoot'&&args.length===2)
       return {event,line:line(e),op:'shoot',handle,power:number(args[0]),interval:number(args[1])}
     if(method==='push'&&args.length===2)
@@ -433,7 +471,7 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     if(method==='split'&&args.length===2)
       return {event,line:line(e),op:'split',handle,count:number(args[0]),spread:number(args[1])}
     return fail(e,event==='hit'||hits.includes(method)?'В on.hit доступны slow(проценты, мс), poison(энергия), drain(энергия), split и burst':
-      'Доступны turnToward, split, stop, burst, field, shoot и push. Проверьте аргументы.')
+      'Доступны turnToward, split, stop, burst, field, shoot и push.'+(event==='tick'?'':' По вводу ещё launch, в on.hold — charge.')+' Проверьте аргументы.')
   }
   function emit(e:Expression,event:Trigger,param:string|undefined,guard:Context){
     if(ops.length>=MAX_OPS)return fail(e,'Максимум '+MAX_OPS+' команд')

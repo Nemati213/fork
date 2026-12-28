@@ -5,6 +5,7 @@ import {compile,samples} from '../src/lab-compiler.ts'
 import {distance} from '../src/map.ts'
 import {readInput,readLoadout,Room,SEATS,HOLD_SEAT,MAX_QUEUE} from '../src/room.ts'
 import {Remote} from '../src/remote.ts'
+import {VERSION} from '../src/lab.ts'
 
 const MS=1000/HZ,kit=examples[0]
 const program=name=>({program:compile(samples.find(([n])=>n===name)[1]),title:name})
@@ -123,7 +124,7 @@ test('flooding inputs buys no speed and bad data changes nothing',()=>{
     [{...idle,seq:1.5}],[{...idle,seq:1e9,fire:1}]])room.receive(seat,bad)
   assert.equal(seat.newest,newest)
   assert.equal(readInput({...idle,seq:1,evil:1}).evil,undefined)
-  for(const bad of [null,{},{kit:{}},{kit:{...kit,power:999}},{program:{version:9,ops:[]}},{program:'let a'}])
+  for(const bad of [null,{},{kit:{}},{kit:{...kit,power:999}},{program:{version:VERSION,ops:[]}},{program:'let a'}])
     assert.equal(typeof readLoadout(bad),'string')
   assert.deepEqual(Object.keys(readLoadout({kit:{...kit,evil:1}}).kit),Object.keys(kits[0]))
   assert.equal(readLoadout({...program('Мина'),title:'  \u202eОчень длинное название программы '}).title.length<=16,true)

@@ -11,7 +11,8 @@ test('the text for an assistant shows only commands that compile',()=>{
   assert.ok(commands.length>=6&&commands.includes('self.jump(rocket)'),commands.join('\n'))
   for(const command of commands){
     const create=command.includes('create')?'':'rocket = projectile.create({speed: 200, energy: 50})\n  '
-    assert.equal(compile(`let rocket\non.press("LMB", () => {\n  ${create}${command}\n})`).ops.length,create?2:1,command)
+    const event=command.startsWith('rocket.charge(')?'hold':'press'
+    assert.equal(compile(`let rocket\non.${event}("LMB", () => {\n  ${create}${command}\n})`).ops.length,create?2:1,command)
   }
   const hits=[...text.matchAll(/^(p\.\w+\(.*?\)) —/gm)].map(m=>m[1])
   assert.equal(hits.length,5)

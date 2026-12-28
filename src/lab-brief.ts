@@ -1,7 +1,7 @@
 import {BLAST,dashDirections,HZ,MAX_SHOTS,SKILL_COOLDOWN} from './abilities.ts'
 import {MAX_PARAMS,samples} from './lab-compiler.ts'
 import {R} from './map.ts'
-import {BODY,BOUNCE_COST,CALM,JUMP_COST,JUMP_WAIT,DOSE,DRIP,FUSE,GRIP,limits,MAX_OPS,MAX_POISON,PUSH_UNITS,SLOW_UNITS,venom} from './lab.ts'
+import {BODY,BOUNCE_COST,CALM,CHARGE_REACH,LAUNCH_UNITS,JUMP_COST,JUMP_WAIT,DOSE,DRIP,FUSE,GRIP,limits,MAX_OPS,MAX_POISON,PUSH_UNITS,SLOW_UNITS,venom} from './lab.ts'
 
 const from=(key:keyof typeof limits)=>limits[key].join(limits[key][0]<0?'…':'–')
 const shown=['Управляемая ракета','Рывок и мина','Дрон-стрелок']
@@ -30,6 +30,8 @@ rocket = projectile.create({ speed: 220, energy: 40 }) — запуск из ц�
 self.dash("move", 160) — рывок героя на ${from('range')}, только в press и release. Направления: ${dashDirections.join(', ')}. Цена — квадрат пути / 800, перезарядка ${SKILL_COOLDOWN/HZ} с.
 self.jump(rocket) — герой мгновенно оказывается на месте своего снаряда, снаряд исчезает. Только в press и release. Стены и выстрелы по пути не мешают. Снаряд, созданный после прыжка в том же событии, летит с нового места к курсору. Цена — квадрат расстояния / 800 и ещё ${JUMP_COST}, перезарядка общая с рывком. После запуска и после остановки нужно выждать ${JUMP_WAIT/HZ} с. Ранний прыжок отменяет всё событие, как и потеря, деление или взрыв снаряда.
 rocket.turnToward(input.cursor, 180) — поворот к курсору, ${from('rate')} градусов/с. Вместо input.cursor можно self (вернуться к герою), rocket.nearest(200) (ближайший видимый противник) или rocket.incoming(200) (чужой выстрел), радиус ${from('radius')}.
+rocket.charge(60) — только в on.hold, передать снаряду ${from('charge')} энергии героя в секунду, до ${limits.energy[1]}. За шаг действует первая зарядка снаряда. Дальше ${CHARGE_REACH} для стоящего или ${R} для летящего, через стену, при полном заряде или нехватке энергии пропускается без отмены события.
+rocket.launch(800) — в press, hold или release задать скорость ${from('speed')} от снаряда к курсору, без курсора по прицелу. При той же скорости ничего не меняет. Иначе снаряд платит 1 за каждые начатые ${LAUNCH_UNITS} скорости, пауза до прыжка начинается заново. Срок жизни прежний.
 rocket.split(8, 360) — ${limits.count.join('–')} осколков в угле ${from('spread')}, остаток энергии делится между ними. Осколки больше не управляются.
 rocket.stop() — остановить, повторный вызов бесплатный. rocket.burst() — остановиться и через ${FUSE/HZ} с взорваться. Взрыв достаёт на ${BLAST} единицы, урон делится между целями. До взрыва снаряд уже не слушается команд.
 rocket.field(45, "absorb") — щит радиусом ${from('size')} вокруг снаряда: "absorb" поглощает чужие выстрелы, "reflect" отражает. Вызвать достаточно один раз. Поглощённый выстрел забирает у снаряда столько энергии, сколько было в выстреле, отражённый — ещё на 2 больше.

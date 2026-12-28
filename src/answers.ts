@@ -5,7 +5,7 @@ export function kind({ops}:Program){
   if(ops.some(o=>o.op==='jump'))return 'jump'
   if(ops.some(o=>o.op==='field'||o.op==='turn'&&o.incoming))return 'shield'
   if(ops.some(o=>o.op==='shoot'))return 'drone'
-  if(ops.some(o=>o.op==='push'||o.op==='stop'||o.op==='burst'&&o.event==='tick'))return 'mine'
+  if(ops.some(o=>o.op==='push'||o.op==='stop'&&!ops.some(l=>l.op==='launch'&&l.handle===o.handle)||o.op==='burst'&&o.event==='tick'))return 'mine'
   if(ops.some(o=>o.event==='hit'))return 'hit'
   if(ops.some(o=>o.op==='turn'&&o.nearest))return 'homing'
   if(ops.some(o=>o.op==='turn'&&!o.home))return 'cursor'

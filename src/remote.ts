@@ -84,6 +84,7 @@ export class Remote{
     const {poison}=snap.me
     if(poison)mini.heroes[0].poison=poison.map(([id,left])=>[swap(id),left])
     mini.tick=snap.t
+    // The full private rounds carry fractional charges and the last stop or launch.
     mini.shots=structuredClone(snap.own).map(s=>({...s,owner:0}))
     mini.queue=snap.queue.map(e=>({...e,owner:0}))
     // Own rounds break crates and crystals refill energy without waiting for the server.

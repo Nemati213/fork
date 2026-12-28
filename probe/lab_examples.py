@@ -227,7 +227,50 @@ def leech():
     return game
 
 
+def charged_shot():
+    game = Program()
+    ball = game.shot("ball")
+
+    @game.press("LMB")
+    def prepare():
+        ball.create(speed=80, energy=20)
+        ball.stop()
+
+    @game.hold("LMB")
+    def charge():
+        ball.charge(60)
+
+    @game.release("LMB")
+    def fire():
+        ball.launch(800)
+
+    return game
+
+
+def recharge_shield():
+    game = Program()
+    shield = game.shot("shield")
+
+    @game.press("Space")
+    def protect():
+        shield.create(speed=80, energy=45)
+        shield.stop()
+        shield.field(90, "reflect")
+
+    @game.hold("Space")
+    def charge():
+        shield.charge(40)
+
+    @game.press("LMB")
+    def fire():
+        game.shot("bolt").create(speed=720, energy=24)
+
+    return game
+
+
 EXAMPLES = {
+    "Заряженный выстрел": charged_shot,
+    "Подпитка щита": recharge_shield,
     "Заморозка": freeze,
     "Телепорт": teleport,
     "Ядовитый шип": thorn,

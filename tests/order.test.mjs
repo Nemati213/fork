@@ -20,6 +20,10 @@ function program(){
   if(rnd()<.3)add({event:'press',key:'LMB',op:'field',size:int(16,110),mode:pick(['absorb','reflect'])})
   if(rnd()<.6)add({event:'tick',...pick([{op:'turn',rate:int(60,720),nearest:int(100,320)},{op:'push',reach:int(60,220),force:pick([-200,200])},
     {op:'shoot',power:int(1,8),interval:int(150,900)},{op:'burst',near:int(30,150)}])})
+  if(rnd()<.5){
+    add({event:'hold',key:'LMB',op:'charge',rate:int(5,80)})
+    add({event:'release',key:'LMB',op:'launch',speed:int(80,900)})
+  }
   for(let i=int(1,3);i;i--)add({event:'hit',...pick([{op:'slow',percent:int(10,60),time:int(200,2000)},{op:'poison',amount:int(1,20)},
     {op:'drain',amount:int(1,20)},{op:'split',count:int(2,9),spread:int(0,360)},{op:'burst'}])})
   const result=readProgram({version:VERSION,ops})

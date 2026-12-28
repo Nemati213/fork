@@ -9,6 +9,7 @@ import {WebSocket} from 'ws'
 import {host} from '../host/main.mjs'
 import {idle,kits} from '../src/abilities.ts'
 import {compile,starter} from '../src/lab-compiler.ts'
+import {VERSION} from '../src/lab.ts'
 
 async function start(t,options){
   const game=host(options)
@@ -88,7 +89,7 @@ test('foreign pages, garbage and floods cannot disturb the room',async t=>{
   good.send({type:'equip',n:odd,loadout})
   good.send({type:'input',list:[{...idle,seq:odd,x:odd}]})
   good.send({type:'equip',loadout:{kit:{...kits[0],name:odd,delays:odd}}})
-  good.send({type:'equip',loadout:{program:{version:9,ops:[{op:'create',line:1,handle:odd,event:odd,speed:odd}]},title:odd}})
+  good.send({type:'equip',loadout:{program:{version:VERSION,ops:[{op:'create',line:1,handle:odd,event:odd,speed:odd}]},title:odd}})
   await good.next(m=>m.type==='snap')
   const flood=await client()
   for(let i=0;i<700;i++)flood.send({type:'input',list:[]})

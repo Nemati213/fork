@@ -1,4 +1,4 @@
-// node probe/duels.mjs [seed] [validation repeats per map] [mutants per generation] [--variety|--no-jump|--jump]
+// node probe/duels.mjs [seed] [validation repeats per map] [mutants per generation] [--variety|--no-jump|--jump|--charge]
 // --jump searches the additional candidates only. Combine with the same seed --no-jump.
 // Recheck named anchors on identical panels across balance changes:
 // node probe/duels.mjs 90131 32 --fixed PullShort PullVenom Siphon Pull60
@@ -16,7 +16,8 @@ import {print} from '../src/lab-blocks.ts'
 const fixed=process.argv[4]==='--fixed'?process.argv.slice(5):undefined
 const jumps=process.argv[5]==='--jump',control=process.argv[5]==='--no-jump'
 const variety=!fixed&&process.argv[5]==='--variety'
-const [seed=2712,repeats=3,batch=20]=process.argv.slice(2,fixed?4:5).map(Number)
+const charges=!fixed&&process.argv.includes('--charge')
+const [seed=2712,repeats=3,batch=20]=process.argv.slice(2,fixed?4:5).filter(x=>x!=='--charge').map(Number)
 if(jumps&&batch<4)throw Error('Use at least four mutants per generation with --jump')
 if(![seed,repeats,batch].every(Number.isSafeInteger)||repeats<1||batch<1)throw Error('Use integer seed, repeats >= 1 and batch >= 1')
 const list=(n,f)=>Array.from({length:n},(_,i)=>f(i))
@@ -63,12 +64,12 @@ function scenario(map,held,s,i,j){
   return [seat(a,c,i),seat(b,d,j)]
 }
 
-function pilot({kit,program,jump},{style,seed,cover,start}){
+function pilot({kit,program,jump,charge},{style,seed,cover,start}){
   const [kind,range,lead,error,delay,dodge]=style,rng=random(seed)
   const ops=program?.ops??[],lmb=!!kit||ops.some(o=>o.key==='LMB')
   const cost=kit?shotCost(kit):actionCost(program,lmb?'LMB':'Space')
   const skill=kit?abilityCost(kit):actionCost(program,'Space')
-  const speed=kit?.speed??(ops.find(o=>o.key==='LMB'&&o.op==='create')?.speed??540)/HZ
+  const speed=kit?.speed??(ops.find(o=>o.op==='launch')?.speed??ops.find(o=>o.key==='LMB'&&o.op==='create')?.speed??540)/HZ
   const release=!jump&&ops.some(o=>o.event==='release'&&o.key==='LMB')
   const history=[],side=rng()<.5?1:-1
   const play=jump&&jumper(jump,side,cost)
@@ -111,10 +112,10 @@ function pilot({kit,program,jump},{style,seed,cover,start}){
       fire=!!(seen.visible&&!blocked&&t>=up+2&&t-last>=10&&h.energy>=cost&&(!kit||h.cool<=4))
       if(fire){
         last=t
-        up=t+(release?Math.max(6,Math.min(55,Math.round(gap/speed)-6)):4)
+        up=t+(charge?charge.hold+1:release?Math.max(6,Math.min(55,Math.round(gap/speed)-6)):4)
       }
     }
-    const key=x=>still||Math.abs(x)<.38?0:Math.sign(x)
+    const key=x=>still||charge?.wait&&t<up||Math.abs(x)<.38?0:Math.sign(x)
     const input={x:key(Math.cos(walk)),y:key(Math.sin(walk)),aim,cursor,
       fire:lmb&&(kit?fire:t<up),dash:lmb?dash:t<up}
     return play?play(w,h,seen,input,input.fire):input
@@ -137,14 +138,19 @@ function duel(pair,seats,reversed=false,watch=-1,escape){
   })
   const [a,b]=w.heroes
   const victim=w.heroes[1-watch]
-  let jumped=false
+  let used=false
   let budget=a.energy+b.energy,slow=0,zero=0,low=0,belowDash=0
   while(!a.dead&&!b.dead&&w.tick<(escape?3.5:8)*HZ){
     // Both wallets together: drain is a transfer, never an allowance.
     // Also check wallets alone so a vanished projectile can't hide a refund.
     const wallets=Math.min(100,a.energy+REGEN)+Math.min(100,b.energy+REGEN)
     budget+=wallets-(a.energy+b.energy)
-    step(w,[pilots[0](w,a,b),pilots[1](w,b,a)])
+    const inputs=[pilots[0](w,a,b),pilots[1](w,b,a)]
+    // On a hold without a dash the only debit to the hero is a real transfer.
+    const charging=!used&&pair[watch]?.charge&&inputs[watch].fire&&w.codes[watch].down&&!inputs[watch].dash
+    const before=charging&&w.codes[watch].used
+    step(w,inputs)
+    if(charging&&w.codes[watch].used>before){stats.used++;used=true}
     let total=a.energy+b.energy
     if(total>wallets+1e-6||a.energy<0||b.energy<0||a.energy>100||b.energy>100)throw Error('Invalid energy transfer at '+w.tick)
     let check=total+a.hp+b.hp+a.p.x+a.p.y+b.p.x+b.p.y
@@ -158,8 +164,8 @@ function duel(pair,seats,reversed=false,watch=-1,escape){
     if(victim){
       for(const e of w.effects)if(e.id===watch&&e.kind==='jump'){
         stats.jumps++
-        if(!jumped)stats.used++
-        jumped=true
+        if(!used)stats.used++
+        used=true
         if(obstruction(e.p,e.end,0)!==Infinity)stats.cross++
       }
       stats.frames++
@@ -220,7 +226,7 @@ function program(name,source,genes){
   return {name,program:ir,source,genes}
 }
 const ordinary=[...new Set([...kits,...examples])].map(kit=>({name:kit.name,kit}))
-const stock=samples.map(([name,source])=>program(name,source)).filter(l=>!l.program.ops.some(o=>o.op==='jump'))
+const stock=samples.map(([name,source])=>program(name,source)).filter(l=>!l.program.ops.some(o=>o.op==='jump'||o.op==='charge'))
 
 // Mutate a volley, its fields and its tick handler together. Round-trip through
 // the editor so every result can be pasted straight into Lab.
@@ -233,14 +239,19 @@ const choices={
   poison:[0,0,0,2,4,6,8,12,16,24,40],drain:[0,0,0,0,5,12,20,30,40],
   split:[0,0,0,0,0,2,3,6,12],spread:[0,40,90,180,360]
 }
-function build(name,g,jump){
+function build(name,g,jump,charge){
   const {speed,angle,bounces,force,reach,field:size,mode,turn,burst,dash}=g
   const energy=Math.min(g.energy,(angle?50:100)-bounces*BOUNCE_COST)
   const ops=[]
   for(const a of angle?[-angle,angle]:[0]){
     const press={event:'press',key:'LMB',handle:a>0?'right':a?'left':'shot'}
-    ops.push({...press,op:'create',speed,energy,angle:a,bounces})
+    ops.push({...press,op:'create',speed:charge?.start??speed,energy,angle:a,bounces})
+    if(charge?.wait)ops.push({...press,op:'stop'})
     if(size)ops.push({...press,op:'field',size,mode})
+    if(charge){
+      ops.push({...press,event:'hold',op:'charge',rate:charge.rate})
+      if(charge.start)ops.push({...press,event:'release',op:'launch',speed})
+    }
   }
   const tick={event:'tick',handle:'p'}
   if(turn)ops.push({...tick,op:'turn',nearest:turn,rate:720})
@@ -255,7 +266,7 @@ function build(name,g,jump){
   if(jump)attach(ops,jump)
   const ir=readProgram({version:VERSION,ops:ops.map(o=>({...o,line:1}))})
   if(typeof ir==='string')throw Error(ir)
-  return {...program(name,print(ir.ops),{...g,energy}),jump}
+  return {...program(name,print(ir.ops),{...g,energy}),jump,charge}
 }
 const base={speed:900,energy:100,angle:0,bounces:0,force:0,reach:220,field:0,mode:'reflect',turn:0,burst:0,dash:0,
   slow:0,time:1000,poison:0,drain:0,split:0,spread:40}
@@ -352,7 +363,7 @@ async function rank(roster,held,opponents=panel,prior){
   // A panel duel contributes to both rows. Keep mirror matches for a common denominator.
   for(const [i,a] of roster.entries())for(const [j,b] of opponents.entries()){
     if(opponents.indexOf(a)>j&&roster.includes(b))continue
-    for(let k=0;k<n;k+=4)jobs.push({i,j,k,a,b,held,watch:!!a.jump||held&&!prior&&hasHit(a)})
+    for(let k=0;k<n;k+=4)jobs.push({i,j,k,a,b,held,watch:!!a.jump||!!a.charge||held&&!prior&&hasHit(a)})
   }
   await Promise.all(workers.map(async worker=>{
     while(jobs.length){
@@ -422,7 +433,49 @@ async function jumpSearch(){
   })
 }
 
+async function chargeSearch(){
+  const draw=a=>pick(rng,a),leaders=rechecks.filter(l=>['Mirror60','Guard','RushFuse','Pull60'].includes(l.name))
+  const families=['park','slow','feed'],results=[],unique=new Set()
+  for(let gen=0;gen<3;gen++){
+    const next=[]
+    while(next.length<batch){
+      const family=families[next.length%families.length]
+      const top=results.filter(r=>r.load.charge.family===family&&r.metrics.used).slice(0,3)
+      const parent=top.length&&rng()<.75?draw(top).load:draw(leaders)
+      const g={...parent.genes}
+      if(rng()<.7)g.energy=draw([16,25,34,40,48,55,60,75,90])
+      if(rng()<.35)g.speed=draw(choices.speed)
+      if(rng()<.25)g.field=draw(choices.field)
+      const charge={family,wait:family==='park',rate:draw([40,60,80,80]),
+        start:family==='park'?80:family==='slow'?draw([80,180,250,300]):undefined,
+        hold:draw(family==='feed'?[2,4,6,8,10,14,24,36,48]:[4,8,12,16,24,36,48,60])}
+      const load=build('C'+(unique.size+1),g,undefined,charge)
+      const id=load.source+charge.hold
+      if(unique.has(id))continue
+      unique.add(id)
+      next.push(load)
+    }
+    results.push(...await rank(next,false))
+    results.sort((a,b)=>b.score-a.score)
+    console.log(time(),duels,results[0].load.name)
+  }
+  console.log('Search',duels,{entrants:results.length,draws,timeouts})
+  // Keep the strongest slow mirrors from earlier runs even if selection changes.
+  const mirror=leaders.find(l=>l.name==='Mirror60').genes
+  const finalists=[...leaders,...[250,300,500].map(speed=>build('Mirror'+speed,{...mirror,speed})),
+    ...families.flatMap(f=>results.filter(r=>r.load.charge.family===f&&r.metrics.used).slice(0,4).map(r=>r.load))]
+  for(const [start,speed,rate,hold] of [[250,300,60,48],[300,900,80,36]]){
+    const load=build('Boost'+start,{...mirror,speed},undefined,{family:'slow',wait:false,start,rate,hold})
+    if(!finalists.some(l=>l.source===load.source&&l.charge?.hold===hold))finalists.push(load)
+  }
+  for(const speed of [250,300]){
+    finalists.push(build('Feed'+speed,{...mirror,speed},undefined,{family:'feed',wait:false,rate:80,hold:36}))
+  }
+  return finalists
+}
+
 async function search(){
+  if(charges)return chargeSearch()
   if(jumps)return jumpSearch()
   const pool=[...new Set([...panel,...ordinary,...stock,...controls,...hits])]
   let parents=initial,results=[]
@@ -469,10 +522,12 @@ async function main(){
   const validation=await rank(finalists,true)
   console.log(time(),duels,'duels',finalists.length,'validated',
     {heldOut:duels-searched,perEntry:2*panel.length*valCases.length,draws,timeouts})
-  if(variety||control||jumps){
+  if(variety||control||jumps||charges){
+    if(charges)console.log('After genes: charge settings, duels with energy transferred')
     if(jumps)console.log('After genes: duels with jump, jumps, through solid, draws, timeouts')
     for(const {load,score,ci,metrics} of validation)
       console.log(load.name,(100*score).toFixed(1),'±'+(100*ci).toFixed(1),load.genes?JSON.stringify(load.genes):load.kit?'kit':'sample',
+        ...(load.charge?[JSON.stringify(load.charge),metrics.used]:[]),
         ...(load.jump?[JSON.stringify(load.jump),metrics.used,metrics.jumps,metrics.cross,metrics.draws,metrics.timeouts]:[]))
     console.log(checks,'extra ID checks, mismatch:',!!audit)
     return

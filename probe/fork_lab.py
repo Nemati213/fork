@@ -1,4 +1,4 @@
-"""Сборщик программ FORK Lab на Python. Выдаёт тот же IR версии 9, что и редактор.
+"""Сборщик программ FORK Lab на Python. Выдаёт тот же IR версии 10, что и редактор.
 
 Запускать только свои файлы. Код выполняется при сборке, в игру попадает JSON.
 """
@@ -62,6 +62,12 @@ class Shot:
 
     def stop(self):
         self._emit("stop")
+
+    def charge(self, rate):
+        self._emit("charge", rate=rate)
+
+    def launch(self, speed):
+        self._emit("launch", speed=speed)
 
     def burst(self):
         self._emit("burst")
@@ -155,4 +161,4 @@ class Program:
         self._emit("jump", shot._name)
 
     def json(self):
-        return json.dumps({"version": 9, "ops": self._ops}, separators=(",", ":"))
+        return json.dumps({"version": 10, "ops": self._ops}, separators=(",", ":"))

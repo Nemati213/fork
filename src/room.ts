@@ -13,7 +13,7 @@ export type Loadout={kit:Kit}|{program:Program,title:string,open?:boolean}
 // A held seat of a disconnected player is driven by a bot and shown as one.
 export type Player={id:number,name:string,kit:Kit,title:string,human:boolean,program?:Program}
 export type Snapshot={
-  t:number,ack:number,me:Omit<Hero,'kit'>,code?:Pick<LabState,'down'|'spaceDown'|'error'|'notice'|'blocked'|'spent'>,
+  t:number,ack:number,me:Omit<Hero,'kit'>,code?:Pick<LabState,'down'|'spaceDown'|'error'|'notice'|'blocked'|'spent'|'used'>,
   own:Shot[],queue:World['queue'],others:number[][],shots:Partial<Shot>[],zone:Point,control:number,
   // Supplies change rarely. They are sent when they do and with the first snapshot.
   supplies?:Pick<World,'crates'|'gems'>,effects:Effect[]
@@ -241,7 +241,7 @@ export class Room{
     seat.stocked=stock
     return {
       t:w.tick,ack:seat.ack,me,queue:w.queue.filter(e=>e.owner===id),own:w.shots.filter(s=>s.owner===id),effects,
-      ...(code?{code:{down:code.down,spaceDown:code.spaceDown,error:code.error,notice:code.notice,blocked:code.blocked,spent:code.spent}}:{}),
+      ...(code?{code:{down:code.down,spaceDown:code.spaceDown,error:code.error,notice:code.notice,blocked:code.blocked,spent:code.spent,used:code.used}}:{}),
       zone:w.zone,control:w.control,...(fresh?{supplies:{crates:w.crates,gems:w.gems}}:{})
     }
   }
