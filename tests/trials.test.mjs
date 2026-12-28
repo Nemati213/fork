@@ -27,6 +27,14 @@ const round=s=>!s||s.p.x<530&&s.p.y<0?{x:560,y:-60}:s.p.y<70&&s.p.x>460?{x:530,y
 
 // Every goal has at least two solutions of a different kind.
 const solutions={
+  store:[
+    [`let ball, bolt
+on.press("LMB", () => { ball = projectile.create({ speed: 80, energy: 90 }); ball.stop() })
+on.hold("LMB", () => { ball.charge(15) })
+on.release("LMB", () => { ball.launch(800); bolt = projectile.create({ speed: 800, energy: 45 }) })`,t=>({fire:t<220})],
+    [`let slow, bolt
+on.press("LMB", () => { slow = projectile.create({ speed: 80, energy: 95 }) })
+on.press("Space", () => { bolt = projectile.create({ speed: 900, energy: 45 }) })`,t=>({fire:t<3,dash:t>165})]],
   corner:[
     [samples.find(([n])=>n==='Управляемая ракета')[1],(t,w)=>{
       const s=w.shots[0]

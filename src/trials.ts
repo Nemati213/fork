@@ -9,6 +9,8 @@ import {createLab,step,type World} from './world.ts'
 type Run={ticks:number,quiet:number,last:Map<number,number>,hits:number[]}
 export type Trial={
   id:string,name:string,goal:string,hint:string,total:number,unit:string,
+  // Show the best progress and not the present one.
+  best?:boolean,
   // Heroes 1 to 3. bot is the one that is not a target.
   start:Point,foes:Record<number,Point>,bot?:number,
   // The hero stays where he is. A dash ends the attempt.
@@ -36,7 +38,7 @@ export const trials:Trial[]=[
     total:1,unit:'',start:{x:140,y:-12},still:true,foes:{1:{x:585,y:-12}},check:w=>struck(w).length},
   {id:'volley',name:'Залп',goal:'Попадите в три мишени одновременно, с разницей не больше 0,2 с.',
     hint:'Одно нажатие может запустить несколько снарядов, у каждого свой angle. Или один снаряд делится командой split.',
-    total:3,unit:'из 3',start:home,still:true,foes:{1:{x:112,y:4},2:{x:99,y:129},3:{x:29,y:233}},
+    total:3,unit:'из 3',best:true,start:home,still:true,foes:{1:{x:112,y:4},2:{x:99,y:129},3:{x:29,y:233}},
     act:()=>({2:idle}),check:together(12)},
   {id:'fire',name:'Под огнём',goal:'Стойте на месте 12 секунд и не дайте себя задеть.',
     hint:'field(90, "reflect") отражает выстрелы, "absorb" поглощает. Щит тратит свою энергию, его придётся обновлять.',
@@ -56,7 +58,7 @@ export const trials:Trial[]=[
     check:(w,run)=>run.quiet>=2*HZ?struck(w).length:0},
   {id:'runner',name:'Бегун',goal:'Попадите в бегуна три раза за 3 секунды. Попадания чаще трёх в секунду считаются за одно.',
     hint:'turnToward(p.nearest(200), 300) в on.tick ведёт снаряд к цели сам. Медленный снаряд поворачивает круче быстрого.',
-    total:3,unit:'из 3',start:home,bot:1,foes:{1:{x:150,y:90}},
+    total:3,unit:'из 3',best:true,start:home,bot:1,foes:{1:{x:150,y:90}},
     // Uneven turns, so that a steady lead does not work.
     act:({tick,heroes:[,h]})=>({1:walk(h.p,{x:150+50*Math.sin(tick*.021),y:90+110*Math.sin(tick*.053)+50*Math.sin(tick*.117)},1)}),
     check:(w,run)=>{
@@ -78,8 +80,17 @@ export const trials:Trial[]=[
     }},
   {id:'sync',name:'Разом',goal:'Мишени стоят на разном расстоянии. Попадите во все три с разницей не больше 0,15 с.',
     hint:'Время полёта — расстояние, делённое на speed. Дальней мишени нужен быстрый снаряд, ближней медленный.',
-    total:3,unit:'из 3',start:home,still:true,foes:{1:{x:-4,y:-11},2:{x:208,y:134},3:{x:29,y:247}},
+    total:3,unit:'из 3',best:true,start:home,still:true,foes:{1:{x:-4,y:-11},2:{x:208,y:134},3:{x:29,y:247}},
     act:()=>({2:idle}),check:together(9)},
+  {id:'store',name:'Запас',goal:'Нанесите 130 урона за полсекунды. У героя только 100 энергии, но она восстанавливается.',
+    hint:'Энергия в снаряде не пропадает 4 секунды. Остановите его, накопите ещё и отправьте вместе со вторым: launch(800). Или пустите медленный снаряд первым.',
+    total:130,unit:'урона из 130',best:true,start:home,still:true,foes:{1:{x:95,y:40}},
+    check:(w,run)=>{
+      const hit=w.effects.find(e=>e.kind==='hit'&&e.id===1)
+      // last keeps the damage by the step it was done in.
+      if(hit)run.last.set(run.ticks,hit.amount??0)
+      return [...run.last].reduce((n,[t,amount])=>n+(run.ticks-t<=HZ/2?amount:0),0)
+    }},
   {id:'through',name:'Сквозь стену',goal:'Окажитесь в круге за стеной. На дорогу есть полсекунды с момента, когда вы сойдёте с места.',
     hint:'self.jump(снаряд) переносит героя к своему снаряду. Проведите снаряд вокруг стены и прыгните.',
     total:1,unit:'',start:{x:418,y:-105},foes:{},ring:{x:418,y:95,r:40},
@@ -119,7 +130,7 @@ export class Attempt{
     if(trial.still&&distance(world.heroes[0].p,trial.start)>1){this.lost='Герой сошёл с места';return}
     const result=trial.check(world,run)
     if(typeof result==='string'){this.lost=result;return}
-    this.progress=trial.unit.includes('из 3')?Math.max(this.progress,result):result
+    this.progress=trial.best?Math.max(this.progress,result):result
     if(result>=trial.total)this.mark={ops:lab!.program.ops.length,energy:lab!.used}
   }
   get status(){
