@@ -3,7 +3,7 @@
 // different skill see only what is on the screen and react late. They do not
 // replace people, they show whether the opening is survivable at all.
 import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads'
-import {create,step,bots} from '../src/world.ts'
+import {create,step,bots,summon} from '../src/world.ts'
 import {angle,distance,obstruction} from '../src/map.ts'
 import {HZ,idle} from '../src/abilities.ts'
 
@@ -49,7 +49,7 @@ function pilot(style,rnd){
 }
 // One opening. Every number comes from the effects a player would see.
 function play(name,seed){
-  const w=create(undefined,mode),act=pilot(pilots[name],random(seed*7919)),lives=[],gangs=[],burst=[]
+  const w=mode==='free'?summon(create()):create(undefined,mode),act=pilot(pilots[name],random(seed*7919)),lives=[],gangs=[],burst=[]
   let born=0,hits=[],first=0,won=0
   for(let t=0;t<TICKS;t++){
     const alive=!w.heroes[0].dead

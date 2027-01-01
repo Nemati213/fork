@@ -1,12 +1,13 @@
 import {angle, along, distance, valid, obstruction, contact, R, type Point} from './map.ts'
 import {type Kit, type Input, type Wave, HZ, BLAST, slots, idle, kits, plan, validInput} from './abilities.ts'
-import {camps, DEFAULT_HEROES, supplies, crystals, collector, spawnNear, updateSupplies, type Supply,
+import {camps, crowded, DEFAULT_HEROES, supplies, crystals, collector, spawnNear, updateSupplies, type Supply,
   CRATE_RADIUS, REFILL, KILL_VALUE, CRATE_VALUE, REVENGE, bounty} from './arena.ts'
 import {spawn, pathOf, finishStep, BULLET, type Shot} from './flight.ts'
 import {DOSE,DRIP,labStarts,land,look,MAX_POISON,pace,runLab,shove,stronger,type LabState,type Landing,type Program,type Slow} from './lab.ts'
 import {resolveFields} from './lab-fields.ts'
 import {answers} from './answers.ts'
 import {LEARNING} from './bots.ts'
+import {ARRIVAL,GIANT_FIRST,GIANT_HP,GIANT_REST,guise,health,landing,shares,size,wound} from './giant.ts'
 import type {Rule} from './rules.ts'
 export {BULLET, SHOT_SPEED, SHOT_LIFE, type Shot} from './flight.ts'
 export { bots } from './bots.ts'
@@ -30,7 +31,9 @@ export type Hero={
   // Left by hits of Lab programs: the share of speed lost and poison per attacker.
   slow?:Slow,poison?:[owner:number,left:number][],
   // Victories since the last death, and the hero who caused it. Only the free battle counts them.
-  streak?:number,grudge?:number
+  streak?:number,grudge?:number,
+  // Only the boss has it: who hurt him in this visit and how much.
+  giant?:[owner:number,amount:number][]
 }
 export type World={
   tick:number,mode:Mode,range:boolean,zone:Point,heroes:Hero[],shots:Shot[],queue:Event[],crates:Supply[],
@@ -69,6 +72,11 @@ export function create(kit=kits[0],mode:Mode='free',size=DEFAULT_HEROES):World{
       hero(id,{...p},id?kits[id%kits.length]:kit,id?angle(p,camps[0]):-.45))
   return {mode,range,heroes,tick:0,shots:[],queue:[],zone:{x:42,y:-12},effects:[],
     gems:range?[]:crystals(),crates:mode==='free'?supplies():[],control:-1}
+}
+// The boss takes the last number and waits for his time like a fallen hero.
+export function summon(w:World){
+  w.heroes.push({...hero(w.heroes.length,{...w.zone},guise(GIANT_HP),0),hp:0,dead:GIANT_FIRST,giant:[]})
+  return w
 }
 export function createLab(program:Program,armed=false,starts:Point[]=labStarts){
   const w=create(kits[0],'range')
@@ -135,12 +143,12 @@ export function createDuel(program:Program,rival:Rival,ease=0,goal=2):World{
 }
 // The round is out of time, or the duel is decided.
 export const ended=(w:World)=>w.mode==='round'&&(w.tick>=ROUND||!!w.duel&&w.heroes.some(h=>h.kills>=w.duel!.goal))
-export const ranking=(w:World)=>[...w.heroes].sort((a,b)=>b.score-a.score||b.kills-a.kills||a.id-b.id)
+export const ranking=(w:World)=>w.heroes.filter(h=>!h.giant).sort((a,b)=>b.score-a.score||b.kills-a.kills||a.id-b.id)
 
 function respawn(w:World,h:Hero){
   let p=w.range?{x:h.id?193:-148,y:40}:w.zone
   if(w.starts)p={...w.starts[h.id]}
-  if(w.mode==='free')p=spawnNear(w,h)
+  if(w.mode==='free')p=h.giant?h.p:spawnNear(w,h)
   if(w.mode==='round'){
     let best=-1
     for(let i=0;i<16;i++){
@@ -150,7 +158,8 @@ function respawn(w:World,h:Hero){
       if(gap>best){p=test;best=gap}
     }
   }
-  h.hp=h.energy=100
+  h.hp=health(h)
+  h.energy=100
   h.prev=h.p=p
   h.cool=h.dashCool=h.flash=h.hurt=0
   h.shield=w.range?0:90
@@ -212,7 +221,7 @@ function impacts(w:World,oldCount:number){
     w.effects.push({kind:'blast',id:s.owner,p})
     const targets:Target[]=direct?[direct]:[]
     for(const h of w.heroes){
-      if(h===direct||h.id===s.owner||h.dead||h.shield||distance(p,h.p)>BLAST+R)continue
+      if(h===direct||h.id===s.owner||h.dead||h.shield||distance(p,h.p)>BLAST+size(h))continue
       if(obstruction(p,h.p,0)===Infinity)targets.push(h)
     }
     for(const box of w.crates){
@@ -243,17 +252,16 @@ function impacts(w:World,oldCount:number){
       const {a,b,from,to}=part
       let time=part.wall?1:Infinity,near=0,victim:Target|undefined
       // Test swept bounds before interpolating both ends of a ricochet.
-      const reach=radius+R,left=Math.min(a.x,b.x)-reach,right=Math.max(a.x,b.x)+reach
-      const top=Math.min(a.y,b.y)-reach,bottom=Math.max(a.y,b.y)+reach
+      const left=Math.min(a.x,b.x),right=Math.max(a.x,b.x),top=Math.min(a.y,b.y),bottom=Math.max(a.y,b.y)
       for(const h of w.heroes){
         if(h.id===s.owner||h.id===s.skip||h.dead||h.shield)continue
-        const {p,prev}=h
-        if(p.x<left&&prev.x<left||p.x>right&&prev.x>right||
-          p.y<top&&prev.y<top||p.y>bottom&&prev.y>bottom)continue
+        const {p,prev}=h,reach=radius+size(h)
+        if(p.x<left-reach&&prev.x<left-reach||p.x>right+reach&&prev.x>right+reach||
+          p.y<top-reach&&prev.y<top-reach||p.y>bottom+reach&&prev.y>bottom+reach)continue
         const start=i<oldCount?pointAt(h,from):p,t=contact(a,b,start,i<oldCount?pointAt(h,to):p,reach)
         if(t>time||t===time&&!victim)continue
         // A round fired in a crowd starts inside two bodies. The closer one takes it.
-        const d=distance(a,start)
+        const d=distance(a,start)-size(h)
         if(t<time||d<near){time=t;near=d;victim=h}
       }
       for(const crate of w.crates){
@@ -300,16 +308,28 @@ function impacts(w:World,oldCount:number){
     h.flash=6
     h.hurt=HZ*2
     w.effects.push({kind:'hit',id:h.id,p:h.p,amount,...(poison?{poison}:{}),source:hits.has(0)?0:credit(hits),parts:[...hits]})
+    if(h.giant)h.giant=wound(h.giant,hits)
     if(!h.hp){
-      h.dead=w.range?32:RETURN
+      h.dead=w.range?32:h.giant?GIANT_REST:RETURN
       // Poison never kills, so the kill belongs to the hits of this step.
       h.killer=credit(new Map([...hits].map(([id,n])=>[id,n-(drips?.get(id)??0)])))
       heal(h)
+      w.queue=w.queue.filter(e=>e.owner!==h.id)
+      if(h.giant){
+        // He is nobody's victory. Everyone is paid for his own part of the work.
+        const parts=shares(h.giant)
+        for(const [id,points] of parts)w.heroes[id].score+=points
+        h.giant=[]
+        w.effects.push({kind:'burst',id:h.id,p:h.p,source:h.killer,parts})
+        continue
+      }
       if(!h.id&&w.rivals)w.beaten=w.rivals[h.killer]
       const killer=w.heroes[h.killer]
       killer.kills++
       const due:Partial<Effect>={}
-      if(w.mode==='free'){
+      // The boss collects neither points nor grudges.
+      if(killer.giant)fallen.push(h)
+      else if(w.mode==='free'){
         const revenge=before.get(killer.id)!.grudge===h.id
         due.points=KILL_VALUE+before.get(h.id)!.price+(revenge?REVENGE:0)
         if(revenge){due.revenge=true;delete killer.grudge}
@@ -317,7 +337,6 @@ function impacts(w:World,oldCount:number){
         won.set(killer,(won.get(killer)??0)+1)
         fallen.push(h)
       }
-      w.queue=w.queue.filter(e=>e.owner!==h.id)
       w.effects.push({kind:'burst',id:h.id,p:h.p,source:killer.id,...due})
     }
   }
@@ -329,7 +348,10 @@ function impacts(w:World,oldCount:number){
     w.effects.push({kind:'repair',id,p:h.p,amount})
   }
   for(const [h,n] of won)h.streak=(h.streak??0)+n
-  for(const h of fallen){delete h.streak;h.grudge=h.killer}
+  for(const h of fallen){
+    delete h.streak
+    if(!w.heroes[h.killer].giant)h.grudge=h.killer
+  }
 }
 
 // All hits of a step count together, so neither their order nor hero numbers matter.
@@ -376,7 +398,7 @@ export function step(w:World,inputs:Record<number,Input>){
   const ready=w.queue.filter(e=>e.due<=w.tick)
   w.queue=w.queue.filter(e=>e.due>w.tick)
   const plans=new Map<Hero,ReturnType<typeof plan>>()
-  const returning:Hero[]=[]
+  const returning:Hero[]=[],full=crowded(w)
   for(const h of w.heroes){
     let i=inputs[h.id]??idle
     if(w.lab){
@@ -386,9 +408,14 @@ export function step(w:World,inputs:Record<number,Input>){
     }else if(w.codes?.[h.id])i={...i,fire:false,dash:false}
     h.prev=h.p
     h.error=''
+    if(h.giant){
+      // He walks in with the first kit, although he has no health while he is away.
+      h.kit=guise(h.dead?GIANT_HP:h.hp)
+      if(h.dead===ARRIVAL)h.prev=h.p=landing(w)
+    }
     if(h.dead){
       // In larger rooms choose a free spot after everyone else has moved or dashed.
-      if(h.dead===1&&w.heroes.length>DEFAULT_HEROES)returning.push(h)
+      if(h.dead===1&&full)returning.push(h)
       else if(!--h.dead)respawn(w,h)
       h.held=!!i.dash
       continue
@@ -403,7 +430,7 @@ export function step(w:World,inputs:Record<number,Input>){
     const active=w.shots.reduce((n,b)=>n+(b.owner===h.id?slots(b):0),0)+
       reserved.reduce((n,e)=>n+e.packets.reduce((m,b)=>m+slots(b),0),0)
     plans.set(h,plan({p:h.p,energy:h.energy,cool:h.cool,dashCool:h.dashCool,held:h.held,
-      active,pending:w.queue.filter(e=>e.owner===h.id).length,pace:pace(h)},h.kit,i))
+      active,pending:w.queue.filter(e=>e.owner===h.id).length,pace:pace(h),size:size(h)},h.kit,i))
     if(validInput(i)){h.held=i.dash;h.aim=i.aim}
   }
   for(const [h,out] of plans){
@@ -446,7 +473,7 @@ export function step(w:World,inputs:Record<number,Input>){
     }
   }
   if(w.mode==='free')updateSupplies(w)
-  const inside=w.heroes.filter(h=>!h.dead&&!h.shield&&distance(h.p,w.zone)<=ZONE)
+  const inside=w.heroes.filter(h=>!h.giant&&!h.dead&&!h.shield&&distance(h.p,w.zone)<=ZONE)
   w.control=inside.length===1?inside[0].id:inside.length?-2:-1
   if(inside.length===1){
     const h=inside[0]

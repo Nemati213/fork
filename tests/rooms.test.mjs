@@ -24,7 +24,9 @@ test('the default world matches every recorded step',()=>{
     }
     room.tick()
     // The counter of spent energy, the moment of a stop and the program version are newer than this record.
-    hash.update(JSON.stringify(room.world,(key,value)=>key==='used'||key==='stopLife'?undefined:key==='version'?8:value))
+    // The boss is still far away, and without him everything is as it was before he was invented.
+    hash.update(JSON.stringify(room.world,(key,value)=>key==='used'||key==='stopLife'?undefined:key==='version'?8:
+      key==='heroes'?value.filter(h=>!h.giant):value))
   }
   // Recorded again with prices and grudges of the free battle. With both worth nothing and their
   // fields left out the old hash matched, so only the points are new.
@@ -71,7 +73,7 @@ for(const size of [16,32]){
       last=await join()
       assert.equal(last.id,i)
     }
-    assert.ok(last.players.every(p=>p.human))
+    assert.ok(last.players.every(p=>p.human||p.giant))
     assert.equal((await join()).type,'error')
     last.socket.close()
     await once(last.socket,'close')
@@ -82,24 +84,26 @@ for(const size of [16,32]){
       if(m.type==='snap')resolve(m.snap)
     }))
     assert.equal(snap.me.id,size-1)
-    assert.equal(snap.others.length,size-1)
+    assert.equal(snap.others.length,size)
   })
 
   test(size+' seats, separate spawns and a reserved place on return',()=>{
     const r=new Room(size)
-    assert.equal(r.world.heroes.length,size)
-    clearSpawns(r.world.heroes)
+    // The boss has no seat.
+    const heroes=()=>r.world.heroes.filter(h=>!h.giant)
+    assert.deepEqual([heroes().length,r.world.heroes.length],[size,size+1])
+    clearSpawns(heroes())
     assert.ok(r.players().every(p=>!p.human))
     for(let i=0;i<size;i++)assert.equal(r.join('P'+i,kit,'t'+i).id,i)
-    assert.ok(r.players().every(p=>p.human))
+    assert.ok(r.players().every(p=>p.human||p.giant))
     assert.equal(r.join('extra',kit,'x'),undefined)
     for(let t=0;t<50;t++){
-      for(const h of r.world.heroes){
+      for(const h of heroes()){
         h.p={x:0,y:0}
         h.dead=1
       }
       r.tick()
-      clearSpawns(r.world.heroes)
+      clearSpawns(heroes())
     }
     const last=r.seats.get(size-1)
     r.hero(last.id).score=123
@@ -121,6 +125,8 @@ for(const size of [16,32]){
     b.seats=new Map([...b.seats].reverse())
     const last=a.seats.get(size-1),remote=new Remote(last.id,last.loadout)
     remote.players=a.players()
+    // The boss walks in at once and takes his part in the fight.
+    for(const r of [a,b])r.hero(size).dead=1
     for(let t=1;t<=360;t++){
       b.world.heroes.reverse()
       for(const r of [a,b]){
@@ -133,7 +139,7 @@ for(const size of [16,32]){
         r.tick()
       }
       const w=a.world
-      const used=Array(size).fill(0),events=Array(size).fill(0)
+      const used=Array(size+1).fill(0),events=Array(size+1).fill(0)
       for(const s of w.shots)used[s.owner]+=slots(s)
       for(const e of w.queue){
         events[e.owner]++
@@ -152,7 +158,7 @@ for(const size of [16,32]){
       const view=remote.view(now)
       assert.deepEqual(view.heroes.map(h=>h.id),w.heroes.map(h=>h.id))
       assert.deepEqual(remote.mini.heroes[0].p,a.hero(last.id).p)
-      assert.ok(view.shots.every(s=>Number.isFinite(s.p.x)&&s.owner>=0&&s.owner<size))
+      assert.ok(view.shots.every(s=>Number.isFinite(s.p.x)&&s.owner>=0&&s.owner<=size))
     }
   })
 }

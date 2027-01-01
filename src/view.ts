@@ -1,15 +1,18 @@
-import {angle, along, distance, X,Y, walls, docks, DOCK_RADIUS, type Point, type Wall} from './map.ts'
+import {angle, along, distance, R, X,Y, walls, docks, DOCK_RADIUS, type Point, type Wall} from './map.ts'
 import {bounty,CRATE_HP,REVENGE,type Supply} from './arena.ts'
 import {ZONE,BULLET,type World,type Hero,type Effect} from './world.ts'
 import {BLAST,HZ,volley,type Kit} from './abilities.ts'
 import {satellite,spawn,traceShot} from './flight.ts'
 import {shell,drawDrone} from './shell.ts'
+import {ARRIVAL,GIANT_R,health,size} from './giant.ts'
 import {calm,FUSE,type dashPreview} from './lab.ts'
 import {ring,type Touch} from './touch.ts'
 
 export const colors=['#358aff','#ff5366','#a16aff','#ff9e32','#00ba96','#f057a2','#796aff','#14b7d4','#eb6c44','#90bc21','#e54748','#c250ee','#efa719',
   '#0083a8','#c02f75','#339843','#924bdb','#ff876f','#3471c4','#9d7421','#3fd1ba','#a94334','#7e91bb',
-  '#ee61e3','#007958','#d7bb00','#5362ab','#a96788','#51bce9','#6d812a','#fe347b','#776154']
+  '#ee61e3','#007958','#d7bb00','#5362ab','#a96788','#51bce9','#6d812a','#fe347b','#776154',
+  // The last one is the paint of the boss, whatever number he has in this battle.
+  '#463a63']
 const dark=['#1859b4','#b4304c','#693cc0','#c86622','#078570','#ae2b6b','#4b36b6','#0687a3','#b43c28','#578c22','#a9233a','#7f2abe','#b86a0d']
 const shine=['#84d5ff','#ff9e9a','#d2adff','#ffe583','#79ffe3','#ffafe7','#bcafff','#96edff','#ffb491','#d9fb89','#ffa28f','#f3a5ff','#ffee8b']
 function tint(hex:string,target:number){
@@ -22,6 +25,8 @@ for(const color of colors.slice(dark.length)){
 export const names=['Вы','Viper','Pixel','Bolt','Mint','Kira','Glitch','Echo','Ember','Kiwi','Rex','Nova','Volt',
   'Tide','Rose','Moss','Iris','Coral','Cobalt','Bronze','Frost','Rust','Mist','Orchid','Pine','Spark','Dusk','Plum','Sky','Olive','Flare','Stone']
 const ink='#263853'
+let giant=-1
+const paintOf=(id:number)=>id===giant?colors.length-1:id
 const tau=Math.PI*2
 const canvas=document.querySelector('canvas')!
 const c=canvas.getContext('2d',{alpha:false})!
@@ -213,22 +218,29 @@ function smooth(h:Hero,f:number){
   return {x:h.prev.x+dx*f,y:h.prev.y+dy*f}
 }
 function robot(h:Hero,w:World,t:number,p:Point){
-  const {x,y}=p,i=h.id,a=h.aim
-  if(h.shield)circle(x,y,35,colors[i]+'30','white',3)
+  const {x,y}=p,i=h.id,a=h.aim,k=size(h)/R
+  // The body of the boss is the same robot seen through a magnifying glass.
+  c.save();c.translate(x,y);c.scale(k,k);c.translate(-x,-y)
+  if(h.giant)for(let j=0;j<9;j++){
+    c.save();c.translate(x,y);c.rotate(j*tau/9+t*.35)
+    path([-5,-22,0,-31,5,-22],'#e0453f',ink,1.4)
+    c.restore()
+  }
+  if(h.shield)circle(x,y,35,colors[paintOf(i)]+'30','white',3)
   const muzzle=effects.find(e=>e.kind==='shot'&&e.id===i&&e.age<.12&&distance(e.p,p)<40)
   const kick=muzzle?(1-muzzle.age/.12)**2:0
   const target=w.targets?.includes(i)
   if(target){
     circle(x,y+6,27,'#415b7f28')
-    circle(x,y,26,'white',dark[i],3)
-    circle(x,y,21,h.flash?'white':colors[i])
+    circle(x,y,26,'white',dark[paintOf(i)],3)
+    circle(x,y,21,h.flash?'white':colors[paintOf(i)])
     circle(x,y,14,'white')
-    circle(x,y,8,colors[i])
+    circle(x,y,8,colors[paintOf(i)])
     for(let j=0;j<4;j++){
       const start=along(p,j*Math.PI/2,22),end=along(p,j*Math.PI/2,32)
-      path([start.x,start.y,end.x,end.y],'',dark[i],3)
+      path([start.x,start.y,end.x,end.y],'',dark[paintOf(i)],3)
     }
-  }else shell(c,h.kit,p,a,colors[i],dark[i],shine[i],kick,(t+i*1.25)%4<.1,h.flash>2)
+  }else shell(c,h.kit,p,a,colors[paintOf(i)],dark[paintOf(i)],shine[paintOf(i)],kick,(t+i*1.25)%4<.1,h.flash>2)
   if(h.slow){
     // Ice under the feet, thicker for a stronger slow.
     circle(x,y,33,'#8fdcff38','#39aee8',1+h.slow[0]/15)
@@ -247,15 +259,17 @@ function robot(h:Hero,w:World,t:number,p:Point){
   }
   const pending=w.queue.find(e=>e.owner===i&&e.packets[0]?.orbit!==undefined)
   if(pending||h.kit.action==='orbit'){
-    for(const n of [0,1])drawDrone(c,satellite(pending?.anchor??p,n,w.tick),pending?.packets[n]?.aim??a,colors[i])
+    for(const n of [0,1])drawDrone(c,satellite(pending?.anchor??p,n,w.tick),pending?.packets[n]?.aim??a,colors[paintOf(i)])
   }
+  c.restore()
   c.save();c.translate(x,y)
   const name=w.caption&&i?w.caption:w.lab&&i&&!target?(w.lab.armed?'Стрелок':'Бот'):w.range&&i?'Мишень':names[i]
-  const above=target?-42:-57
+  const above=h.giant?-GIANT_R-34:target?-42:-57
   label(name,0,above,18,i?ink:'#1765db')
   // In a battle with code it helps to know what the rival is going to do.
-  if(w.rivals?.[i]&&!w.caption)label(w.rivals[i],0,above-19,13,'#7240bf')
-  if(!i)path([-8,above-25,8,above-25,0,above-16],colors[i],'white',2)
+  const weapon=h.giant?h.kit.name:!w.caption&&w.rivals?.[i]
+  if(weapon)label(weapon,0,above-19,13,'#7240bf')
+  if(!i)path([-8,above-25,8,above-25,0,above-16],colors[paintOf(i)],'white',2)
   // What this head is worth on top of an ordinary victory.
   const price=bounty(h.streak),debt=i&&w.heroes[0].grudge===i?REVENGE:0
   if(price+debt){
@@ -266,10 +280,22 @@ function robot(h:Hero,w:World,t:number,p:Point){
     c.restore()
     label('+'+(price+debt),11,y,16,price?'#a8660b':'#cc344e')
   }
-  const hy=target?40:50
-  rect(-28,hy,56,8,4,ink,'white',1.8)
-  rect(-26,hy+2,52*h.hp/100,4,2,h.poison?'#7ccf37':i?colors[i]:'#3cde95')
+  const hy=h.giant?GIANT_R+18:target?40:50,long=h.giant?140:52
+  rect(-long/2-2,hy,long+4,8,4,ink,'white',1.8)
+  rect(-long/2,hy+2,long*h.hp/health(h),4,2,h.poison?'#7ccf37':h.giant?'#f0514b':i?colors[paintOf(i)]:'#3cde95')
   c.restore()
+}
+
+// Where the boss is going to appear, and how soon.
+function arrival(h:Hero,t:number){
+  const {x,y}=h.p,left=h.dead/ARRIVAL
+  c.save()
+  circle(x,y,GIANT_R+14,'#e0453f1f','#e0453f',4)
+  circle(x,y,(GIANT_R+14)*(1-left),'#463a6355')
+  c.translate(x,y);c.rotate(t*.5);c.setLineDash([16,12])
+  circle(0,0,GIANT_R+30,'','#463a63',4)
+  c.restore()
+  label(String(Math.ceil(h.dead/HZ)),x,y+14,40,'#b3262f')
 }
 
 type Fx=Effect & {age:number}
@@ -286,7 +312,7 @@ function particles(dt:number){
     const f=e.age/life
     if(f>=1)continue
     c.save();c.globalAlpha=1-f
-    const col=e.kind==='chip'||e.kind==='open'||e.kind==='pickup'?'#ffb22b':e.kind==='repair'?'#16bc8b':colors[e.id]
+    const col=e.kind==='chip'||e.kind==='open'||e.kind==='pickup'?'#ffb22b':e.kind==='repair'?'#16bc8b':colors[paintOf(e.id)]
     if(e.kind==='jump'){
       // Closes at the old place and opens at the new one.
       circle(e.p.x,e.p.y,40*(1-f),col+'30',col,4)
@@ -313,15 +339,17 @@ function particles(dt:number){
       circle(e.p.x,e.p.y,23+f*10,'',col,4)
     }else{
       const big=e.kind==='burst'||e.kind==='open'
+      // Only the boss leaves shares behind, and a hole of his own size.
+      const scale=e.kind==='burst'&&e.parts?2.4:1
       if(big){
-        circle(e.p.x,e.p.y,12+82*Math.sqrt(f),'',col,5*(1-f))
-        circle(e.p.x,e.p.y,10+54*Math.sqrt(f),'#ffffff90','#fff',3)
+        circle(e.p.x,e.p.y,(12+82*Math.sqrt(f))*scale,'',col,5*(1-f)*scale)
+        circle(e.p.x,e.p.y,(10+54*Math.sqrt(f))*scale,'#ffffff90','#fff',3)
       }
       for(let j=0;j<(big?25:8);j++){
         const d=(big?90:28)*Math.sqrt(f)*(.65+.45*Math.sin(j*7))
-        const p=along(e.p,j*2.4,d+8)
+        const p=along(e.p,j*2.4,d*scale+8)
         if(big&&j%2){
-          c.save();c.translate(p.x,p.y);c.rotate(j+f*6)
+          c.save();c.translate(p.x,p.y);c.rotate(j+f*6);c.scale(scale,scale)
           rect(-6,-5,12,10,2,j%3?col:'#fff',ink,1.6);c.restore()
         }else circle(p.x,p.y,(big?7:4)*(1-f),col)
       }
@@ -362,7 +390,9 @@ function minimap(w:World){
   const a=width/zoom,b=height/zoom
   m.strokeStyle='#7393c0';m.lineWidth=13
   m.strokeRect(camera.x-a/2,camera.y-b/2,a,b)
-  for(const h of w.heroes.slice().reverse())if(!h.dead)dot(h.p,bounty(h.streak)?118:h.id?65:99,colors[h.id],bounty(h.streak)?'#ffb400':'white')
+  for(const h of w.heroes.slice().reverse())if(!h.dead&&!h.giant)dot(h.p,bounty(h.streak)?118:h.id?65:99,colors[paintOf(h.id)],bounty(h.streak)?'#ffb400':'white')
+  const boss=w.heroes[giant]
+  if(boss&&(!boss.dead||boss.dead<=ARRIVAL&&boss.dead%30<18))dot(boss.p,150,colors[paintOf(giant)],'#e0453f')
 }
 let trace:{kit:Kit,p:Point,aim:number,lines:Path2D}|undefined
 function rangeGuide(me:Hero){
@@ -393,7 +423,8 @@ function sticks(touch:Touch){
 }
 export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:number|null,fraction:number,
   dash?:ReturnType<typeof dashPreview>,touch?:Touch){
-  const me=w.heroes[0]
+  const me=w.heroes[0],boss=w.heroes.find(h=>h.giant)
+  giant=boss?boss.id:-1
   // Keep the gun at screen center even through a dash or a dropped frame.
   Object.assign(camera,smooth(me,fraction))
   if(w.lab)camera.x+=w.flip?-labOffset:labOffset
@@ -423,6 +454,8 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     circle(x,y,r,'#12bba526','#12bba5',4)
     c.restore()
   }
+  const coming=!!boss&&boss.dead>0&&boss.dead<=ARRIVAL
+  if(coming&&visible(boss.p,GIANT_R+40))arrival(boss,t)
   for(const box of w.crates)if(visible(box,45))crate(box,t)
   for(const g of w.gems)if(!g.wait&&Math.abs(g.x-camera.x)<a+20&&Math.abs(g.y-camera.y)<b+20)gem(g,t)
   walls.forEach((v,i)=>{
@@ -439,8 +472,8 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
   }
   for(const e of w.queue)if(e.anchor&&visible(e.anchor,70)){
     const r=24+Math.min(28,e.due-w.tick)
-    circle(e.anchor.x,e.anchor.y,r,colors[e.owner]+'25',colors[e.owner],2)
-    circle(e.anchor.x,e.anchor.y,7,colors[e.owner],'white',2)
+    circle(e.anchor.x,e.anchor.y,r,colors[paintOf(e.owner)]+'25',colors[paintOf(e.owner)],2)
+    circle(e.anchor.x,e.anchor.y,7,colors[paintOf(e.owner)],'white',2)
   }
   if(dash&&!me.dead&&dash.length>=1){
     const tone=me.dashCool||dash.wait?'#7489a3':me.energy<dash.total?'#e56e23':'#079e91'
@@ -518,21 +551,21 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
       continue
     }
     if(s.nextShot!==undefined){
-      drawDrone(c,head,s.aim,colors[s.owner])
-      label(String(s.power),head.x,head.y-21,15,dark[s.owner])
+      drawDrone(c,head,s.aim,colors[paintOf(s.owner)])
+      label(String(s.power),head.x,head.y-21,15,dark[paintOf(s.owner)])
       continue
     }
     if(s.born!==undefined&&!s.speed){
       c.save();c.translate(head.x,head.y)
       for(let j=0;j<4;j++){
         c.rotate(Math.PI/2)
-        rect(-3,6,6,10,2,colors[s.owner],ink,2)
+        rect(-3,6,6,10,2,colors[paintOf(s.owner)],ink,2)
       }
       circle(0,0,11,ink,'white',2)
       circle(0,0,6,'#ffb330')
       circle(0,0,3+Math.sin(10*t),'white')
       c.restore()
-      label(String(s.power),head.x,head.y-21,15,dark[s.owner])
+      label(String(s.power),head.x,head.y-21,15,dark[paintOf(s.owner)])
       continue
     }
     if(s.born!==undefined){
@@ -540,41 +573,44 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
       const flame=31+4*Math.sin(t*56)
       path([-9,-6,-flame,0,-9,6],'#ffb024','#ff8327',2)
       path([-9,-4,-flame+8,0,-9,4],'#fff4be')
-      path([-5,-5,-16,-12,-12,0,-16,12,-5,5],colors[s.owner],dark[s.owner],2)
+      path([-5,-5,-16,-12,-12,0,-16,12,-5,5],colors[paintOf(s.owner)],dark[paintOf(s.owner)],2)
       path([-10,-7,4,-7,15,0,4,7,-10,7],'white',ink,2.4)
       path([4,-6,14,0,4,6],'#ff5366')
-      circle(-2,0,3.8,colors[s.owner],dark[s.owner],1.3)
+      circle(-2,0,3.8,colors[paintOf(s.owner)],dark[paintOf(s.owner)],1.3)
       c.restore()
-      label(String(s.power),head.x,head.y-19,15,dark[s.owner])
+      label(String(s.power),head.x,head.y-19,15,dark[paintOf(s.owner)])
       continue
     }
     const tail=along(head,s.aim+Math.PI,Math.min(42,distance(head,prev)+19))
-    path([head.x,head.y,tail.x,tail.y],'',colors[s.owner]+'55',r)
-    circle(head.x,head.y,r,colors[s.owner],dark[s.owner],2)
+    path([head.x,head.y,tail.x,tail.y],'',colors[paintOf(s.owner)]+'55',r)
+    circle(head.x,head.y,r,colors[paintOf(s.owner)],dark[paintOf(s.owner)],2)
     if(s.blast)circle(head.x,head.y,r*.6,'#ffbf35')
     if(s.bounces)circle(head.x,head.y,r+2,'','#59e2ce',1.8)
     circle(head.x-1,head.y-1,r*.32,'white')
   }
   particles(dt)
-  for(const h of w.heroes)if(!h.dead&&visible(h.p,70)){
+  for(const h of w.heroes)if(!h.dead&&visible(h.p,h.giant?150:70)){
     const p=smooth(h,fraction)
     if(h.id===w.focus){
       c.save();c.setLineDash([16,10]);c.lineDashOffset=t*30
-      circle(p.x,p.y,46,'#e2553e14','#e2553e',4)
+      circle(p.x,p.y,size(h)+22,'#e2553e14','#e2553e',4)
       c.restore()
     }
     robot(h,w,t,p)
   }
-  if(!w.range&&!w.duel){
-    const dir=angle(camera,w.zone)
+  const pointer=(goal:Point,tone:string,big=1,near=Infinity)=>{
+    const dir=angle(camera,goal)
     const pad=Math.sin(dir)>0?Math.min(height*.26,165):Math.min(height*.18,100)
     const limit=Math.min((a-35/zoom)/Math.abs(Math.cos(dir)),(b-pad/zoom)/Math.abs(Math.sin(dir)))
-    if(distance(camera,w.zone)>limit){
-      const p=along(camera,dir,limit)
-      c.save();c.translate(p.x,p.y);c.rotate(dir)
-      path([14,0,-9,-12,-4,0,-9,12],w.control>=0?colors[w.control]:'#08b899','white',3);c.restore()
+    if(distance(camera,goal)>limit){
+      const p=along(camera,dir,Math.min(limit,near))
+      c.save();c.translate(p.x,p.y);c.rotate(dir);c.scale(big,big)
+      path([14,0,-9,-12,-4,0,-9,12],tone,'white',3);c.restore()
     }
   }
+  if(!w.range&&!w.duel)pointer(w.zone,w.control>=0?colors[w.control]:'#08b899')
+  // His arrow goes around the hero. At the edge the corner panels would cover it.
+  if(boss&&(!boss.dead||coming))pointer(boss.p,'#c8323a',1.5,Math.min(width,height)*.3/zoom)
   c.setTransform(ratio,0,0,ratio,0,0)
   if(touch)sticks(touch)
   if(showCursor&&(!mouse.moved||keyboardAim!==null||stick!=null)){

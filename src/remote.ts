@@ -1,5 +1,6 @@
 import {HZ,type Input} from './abilities.ts'
 import {distance,travel,type Point} from './map.ts'
+import {guise} from './giant.ts'
 import {pathOf,type Shot} from './flight.ts'
 import {create,labState,step,type Effect,type Hero,type World} from './world.ts'
 import {unpackShots,type Lesson,type Loadout,type Player,type Sent,type Snapshot,type WireSnapshot} from './room.ts'
@@ -144,7 +145,7 @@ export class Remote{
       const g=jump?Number(f>=1):f,turn=Math.atan2(Math.sin(to[3]-from[3]),Math.cos(to[3]-from[3]))
       const p={x:from[1]+(to[1]-from[1])*g,y:from[2]+(to[2]-from[2])*g}
       const [,,,,hp,score,kills,dead,shield,flash,mark=0,streak]=f<1?from:to
-      heroes.push({...me,id:swap(id),kit:player?.kit??me.kit,p,prev:p,aim:from[3]+turn*g,hp,score,kills,dead,shield,flash,error:'',killer:-1,
+      heroes.push({...me,id:swap(id),...(player?.giant&&{giant:[]}),kit:player?.giant?guise(hp):player?.kit??me.kit,p,prev:p,aim:from[3]+turn*g,hp,score,kills,dead,shield,flash,error:'',killer:-1,
         slow:mark%100?[mark%100,1]:undefined,poison:mark>=100?[[-1,1]]:undefined,streak,grudge:undefined})
     }
     const ahead=Math.max(0,Math.min(DELAY,time-a.snap.t))

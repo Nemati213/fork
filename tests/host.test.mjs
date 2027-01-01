@@ -44,7 +44,7 @@ test('two sockets share one battle, inputs move the right hero, a token returns 
   assert.equal(JSON.stringify(crowd).includes(me.token),false)
   a.send({type:'input',list:Array.from({length:4},(_,i)=>({...idle,x:-1,seq:i+1}))})
   const {snap}=await a.next(m=>m.type==='snap'&&m.snap.ack===4)
-  assert.ok(snap.me.id===0&&snap.others.length===12)
+  assert.ok(snap.me.id===0&&snap.others.length===13)
   b.send({type:'input',list:[{...idle,fire:true,cursor:{x:0,y:0},seq:1}]})
   const shot=await a.next(m=>m.type==='snap'&&m.snap.shots.some(s=>s.owner===1&&s.power===40))
   assert.equal('handle' in shot.snap.shots.find(s=>s.owner===1),false)

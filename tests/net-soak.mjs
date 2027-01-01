@@ -7,6 +7,7 @@ import {compile,samples} from '../src/lab-compiler.ts'
 import {Room,SNAPSHOT_TICKS,readLoadout} from '../src/room.ts'
 import {roomSize,snapshots} from '../host/main.mjs'
 import {valid} from '../src/map.ts'
+import {size as body} from '../src/giant.ts'
 
 const args=process.argv.slice(2),size=roomSize(args,process.env.SIZE)
 const [mode='mixed',minutes='15']=args.filter((v,i)=>v!=='--ws'&&v!=='--size'&&args[i-1]!=='--size')
@@ -91,7 +92,7 @@ try{
     if(t%HZ===0){
       const w=room.world
       for(const h of w.heroes){
-        assert.ok(valid(h.p,23.99)&&h.energy>=0&&h.energy<=100)
+        assert.ok(valid(h.p,body(h)-.01)&&h.energy>=0&&h.energy<=100)
         const events=w.queue.filter(e=>e.owner===h.id)
         assert.ok(events.length<=MAX_EVENTS)
         const active=w.shots.filter(s=>s.owner===h.id).concat(events.flatMap(e=>e.packets))

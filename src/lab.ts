@@ -1,5 +1,6 @@
 import {HZ,MAX_SHOTS,SKILL_COOLDOWN,dashDirections,dashPath,divide,price,slots,type DashDirection,type Input} from './abilities.ts'
 import {along,angle,clamp,distance,obstruction,R,travel,valid,type Point} from './map.ts'
+import {size,weight} from './giant.ts'
 import {spawn,type Shot} from './flight.ts'
 import type {World,Hero,Effect} from './world.ts'
 
@@ -193,8 +194,8 @@ const met=(op:Guard,names:ReadonlySet<string>)=>op.alive!==undefined?names.has(o
 
 // What all programs see in one step. With live positions a hero would react to the
 // dash of a smaller ID at once and to the dash of a larger one a step later.
-export type Seen={heroes:{id:number,p:Point,pace:number}[],shots:Shot[],moves:Map<number,Point>}
-export const look=(w:World):Seen=>({heroes:w.heroes.filter(h=>!h.dead&&!h.shield).map(h=>({id:h.id,p:h.p,pace:pace(h)})),shots:[...w.shots],moves:new Map()})
+export type Seen={heroes:{id:number,p:Point,pace:number,size:number}[],shots:Shot[],moves:Map<number,Point>}
+export const look=(w:World):Seen=>({heroes:w.heroes.filter(h=>!h.dead&&!h.shield).map(h=>({id:h.id,p:h.p,pace:pace(h)*weight(h),size:size(h)})),shots:[...w.shots],moves:new Map()})
 
 // Only visible enemy positions enter the targeting calculation. Heroes are sorted
 // by ID in step(), so equal distances always resolve to the same target.
@@ -206,8 +207,9 @@ function scan(seen:Seen,s:Shot,radius:number,incoming=false){
   }
   s.scans--
   let target:Point|undefined,best=radius
-  function consider(p:Point){
-    const d=distance(s.p,p)
+  // A sensor feels the side of a big body, not its middle.
+  function consider(p:Point,extra=0){
+    const d=Math.max(0,distance(s.p,p)-extra)
     if(d>best||(target&&d===best)||obstruction(s.p,p,0)!==Infinity)return
     best=d
     target={...p}
@@ -215,7 +217,7 @@ function scan(seen:Seen,s:Shot,radius:number,incoming=false){
   if(incoming){
     for(const b of seen.shots)if(b.owner!==s.owner)consider(b.p)
   }else{
-    for(const h of seen.heroes)if(h.id!==s.owner)consider(h.p)
+    for(const h of seen.heroes)if(h.id!==s.owner)consider(h.p,h.size-R)
   }
   s.sensor={radius,target}
   return true
@@ -228,7 +230,7 @@ export function shove(w:World,{moves}:Seen){
     const m=moves.get(h.id)
     // Hits are checked along prev → p, so nothing may bend the line of a dash.
     if(!m||!m.x&&!m.y||dashed.has(h.id))continue
-    h.p=travel(h.p,Math.atan2(m.y,m.x),Math.min(PUSH_LIMIT*pace(h),Math.hypot(m.x,m.y)))
+    h.p=travel(h.p,Math.atan2(m.y,m.x),Math.min(PUSH_LIMIT*pace(h)*weight(h),Math.hypot(m.x,m.y)),size(h))
   }
 }
 

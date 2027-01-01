@@ -41,9 +41,9 @@ test('a full room of programs keeps quotas, snapshots stay small and views stay 
       bytes+=JSON.stringify(net.room.snapshot(l.seat)).length;count++
       const w=l.remote.view(t*MS)
       assert.deepEqual(w.gems.length,net.room.world.gems.length)
-      assert.equal(new Set(w.heroes.map(h=>h.id)).size,13)
+      assert.equal(new Set(w.heroes.map(h=>h.id)).size,14)
       assert.ok(w.heroes.every(h=>Number.isFinite(h.p.x)&&Number.isFinite(h.aim)&&h.kit.count))
-      assert.ok(w.shots.every(s=>Number.isFinite(s.p.x)&&s.owner>=0&&s.owner<13))
+      assert.ok(w.shots.every(s=>Number.isFinite(s.p.x)&&s.owner>=0&&s.owner<14))
     }
   }
   assert.ok(bytes/count<12000,'bytes '+bytes/count)

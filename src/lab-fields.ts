@@ -1,6 +1,7 @@
 import {MAX_SHOTS,slots} from './abilities.ts'
 import {CRATE_RADIUS} from './arena.ts'
-import {angle,contact,obstruction,R,type Point} from './map.ts'
+import {angle,contact,obstruction,type Point} from './map.ts'
+import {size} from './giant.ts'
 import {pathOf,type Segment,type Shot} from './flight.ts'
 import type {World} from './world.ts'
 import {calm,type LabState} from './lab.ts'
@@ -25,7 +26,7 @@ function motion(w:World,s:Shot,old:boolean,start=0):Motion{
     }
     for(const h of w.heroes){
       if(h.id===s.owner||h.id===s.skip||h.dead||h.shield)continue
-      meet(old?mix(h.prev,h.p,from):h.p,old?mix(h.prev,h.p,to):h.p,R)
+      meet(old?mix(h.prev,h.p,from):h.p,old?mix(h.prev,h.p,to):h.p,size(h))
     }
     for(const box of w.crates)if(!box.wait)meet(box,box,CRATE_RADIUS)
   }

@@ -180,7 +180,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
   })
   http.listen(port,lan?'0.0.0.0':'127.0.0.1',()=>{
     console.log('FORK на этом компьютере  http://localhost:'+port)
-    console.log('Героев:',room.world.heroes.length,'· мест для игроков:',room.capacity)
+    console.log('Героев:',room.players().filter(p=>!p.giant).length,'· мест для игроков:',room.capacity)
     if(lan)for(const net of Object.values(networkInterfaces()).flat())
       if(net.family==='IPv4'&&!net.internal)console.log('Для соседей по сети     http://'+net.address+':'+port)
   })

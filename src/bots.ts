@@ -1,7 +1,8 @@
 import {angle,along,contact,distance,docks,obstruction,R,valid,walls,type Point} from './map.ts'
-import {BLAST,idle,type Input} from './abilities.ts'
+import {abilityCost,BLAST,idle,shotCost,type Input} from './abilities.ts'
+import {GIANT_R} from './giant.ts'
 import {actionCost,jumpWait,live} from './lab.ts'
-import type {World,Hero} from './world.ts'
+import {REGEN,type World,type Hero} from './world.ts'
 
 function nearest<T extends Point>(p:Point,points:T[],limit=Infinity){
   let best:T|undefined
@@ -14,30 +15,44 @@ function nearest<T extends Point>(p:Point,points:T[],limit=Infinity){
 
 // Route past the first intervening block. A two-corner detour avoids
 // flipping direction halfway along the long edge of a rectangular wall.
-const turns=walls.map(w=>{
-  const pad=R+9
+const corners=(r:number)=>walls.map(w=>{
+  const pad=r+9
   return [w.x-pad,w.x+w.w+pad].flatMap(x=>
-    [w.y-pad,w.y+w.h+pad].map(y=>({x,y}))).filter(p=>valid(p))
+    [w.y-pad,w.y+w.h+pad].map(y=>({x,y}))).filter(p=>valid(p,r))
 })
-function steer(from:Point,to:Point){
-  const t=obstruction(from,to,R)
+const turns=new Map([R,GIANT_R].map(r=>[r,corners(r)]))
+function steer(from:Point,to:Point,r=R){
+  const t=obstruction(from,to,r)
   if(t===Infinity)return angle(from,to)
   const hit=along(from,angle(from,to),distance(from,to)*t)
-  const index=walls.findIndex(w=>hit.x>=w.x-R-.01&&hit.x<=w.x+w.w+R+.01&&
-    hit.y>=w.y-R-.01&&hit.y<=w.y+w.h+R+.01)
+  const index=walls.findIndex(w=>hit.x>=w.x-r-.01&&hit.x<=w.x+w.w+r+.01&&
+    hit.y>=w.y-r-.01&&hit.y<=w.y+w.h+r+.01)
   let next=to,cost=Infinity
-  const corners=turns[index]??[]
-  for(const a of corners){
-    if(distance(from,a)<4||obstruction(from,a,R)!==Infinity)continue
-    for(const b of corners){
-      if(a!==b&&obstruction(a,b,R)!==Infinity)continue
+  const around=turns.get(r)![index]??[]
+  for(const a of around){
+    if(distance(from,a)<4||obstruction(from,a,r)!==Infinity)continue
+    for(const b of around){
+      if(a!==b&&obstruction(a,b,r)!==Infinity)continue
       const length=distance(from,a)+distance(a,b)+distance(b,to)
-      const penalty=obstruction(b,to,R)*distance(b,to)<260?320:0
+      const penalty=obstruction(b,to,r)*distance(b,to)<260?320:0
       if(length+penalty<cost){next=a;cost=length+penalty}
     }
   }
   return angle(from,next)
 }
+
+// The boss walks to the nearest hero in sight, or to the zone. His volleys come as often as
+// his energy allows, and halfway between them goes the ring around him.
+function prowl(w:World,h:Hero):Input{
+  const {p,kit}=h
+  const prey=nearest(p,w.heroes.filter(o=>o!==h&&!o.dead&&!o.shield&&obstruction(p,o.p,8)===Infinity).map(o=>o.p),620)
+  const goal=prey??w.zone,walk=steer(p,goal,GIANT_R),pace=distance(p,goal)>(prey?190:40)?.28:0
+  const period=Math.ceil((shotCost(kit)+abilityCost(kit))/REGEN)+4,clock=w.tick%period
+  return {aim:prey?angle(p,prey):walk,x:Math.cos(walk)*pace,y:Math.sin(walk)*pace,
+    fire:!!prey&&!clock,dash:!!prey&&clock===period>>1}
+}
+// Bots from this far away leave their business and come to fight the boss.
+const CALL=900
 
 // Only the hero closest to a target attacks it. Three bots used to open fire on a
 // newcomer at once and the first life lasted 1.5 seconds. Another hero takes over
@@ -55,19 +70,23 @@ function intent(w:World,h:Hero):Input{
   const phase=w.tick*.014+id*2.094
   const capture=w.mode==='round'||id<=3||id===12
   const home=docks[Math.floor((id-4)/2)%docks.length]??docks[0]
-  const targets=w.heroes.filter(o=>o!==h&&!o.dead&&!o.shield&&distance(o.p,p)<585&&
+  const targets=w.heroes.filter(o=>o!==h&&!o.giant&&!o.dead&&!o.shield&&distance(o.p,p)<585&&
     obstruction(p,o.p,8)===Infinity).sort((a,b)=>distance(a.p,p)-distance(b.p,p)||a.id-b.id)
-  const enemy=targets.find(o=>!taken(w,h,o))
-  const ease=w.duel?(id?w.duel.ease:0):enemy&&w.mode==='free'?Math.max(0,1-enemy.kills/LEARNING):0
+  // Everybody strikes the boss together, and meanwhile nobody near him hunts the others.
+  const giant=w.heroes.find(o=>o.giant&&!o.dead&&distance(o.p,p)<CALL)
+  const met=giant&&!giant.shield&&distance(giant.p,p)<585&&obstruction(p,giant.p,8)===Infinity
+  const enemy=met?giant:targets.find(o=>!taken(w,h,o))
+  const ease=w.duel?(id?w.duel.ease:0):enemy&&!enemy.giant&&w.mode==='free'?Math.max(0,1-enemy.kills/LEARNING):0
   const gap=enemy?distance(p,enemy.p):Infinity
   const supply=nearest(p,w.crates.filter(b=>!b.wait||(b.loot&&(h.hp<100||h.energy<99))),capture?240:640)
   const heal=h.hp<46&&w.mode==='free'?nearest(p,docks,710):undefined
   const gem=h.energy<29?nearest(p,w.gems.filter(g=>!g.wait),155):undefined
   let goal=capture?along(w.zone,phase,90):along(home,phase*.55,425)
   if(supply&&(!capture||supply.loot))goal=supply
-  if(enemy&&gap<420&&(!capture||distance(p,w.zone)<235)){
+  if(giant&&!met)goal=giant.p
+  if(enemy&&gap<420&&(met||!capture||distance(p,w.zone)<235)){
     // Different preferred engagement ranges for aggressive and cautious bots.
-    const spacing=130+55*(id%3)
+    const spacing=130+55*(id%3)+(met?GIANT_R:0)
     const side=(id%2?1:-1)*.52
     goal=along(enemy.p,angle(enemy.p,p)+side,spacing)
   }
@@ -167,7 +186,7 @@ export function bots(w:World,all=false,seats?:ReadonlyMap<number,{online:boolean
     if(w.range){
       const offset=40+Math.sin(w.tick*.018)*118-h.p.y
       result[h.id]={...idle,y:Math.sign(offset)*Math.min(1,Math.abs(offset)/4.7),aim:Math.PI}
-    }else result[h.id]=intent(w,h)
+    }else result[h.id]=h.giant?prowl(w,h):intent(w,h)
   }
   return result
 }

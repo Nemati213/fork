@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
-import {create,step,bots} from '../src/world.ts'
+import {create,step,bots,summon} from '../src/world.ts'
+import {health,size} from '../src/giant.ts'
 import {valid,distance} from '../src/map.ts'
 import {HZ,MAX_SHOTS,MAX_EVENTS,examples,slots} from '../src/abilities.ts'
 
-const world=create()
+const world=summon(create())
 const times=[],start=performance.now()
 let deaths=0,opened=0,shots=0,events=0,repairs=0,lastPositions=[],stalled=0
 for(let i=0;i<15*60*HZ;i++){
@@ -20,7 +21,7 @@ for(let i=0;i<15*60*HZ;i++){
     repairs+=+(e.kind==='repair')
   }
   for(const h of world.heroes){
-    assert.ok(valid(h.p,23.99)&&h.energy>=0&&h.energy<=100&&h.hp>=0&&h.hp<=100)
+    assert.ok(valid(h.p,size(h)-.01)&&h.energy>=0&&h.energy<=100&&h.hp>=0&&h.hp<=health(h))
     if(i%HZ===0){
       const future=world.queue.filter(e=>e.owner===h.id)
       assert.ok(future.length<=MAX_EVENTS)

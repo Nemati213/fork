@@ -3,7 +3,7 @@ import {along,type Point} from './map.ts'
 import {readProgram,type LabState,type Program} from './lab.ts'
 import type {Shot} from './flight.ts'
 import {WANTED} from './arena.ts'
-import {bots,create,labState,step,type Effect,type Hero,type World} from './world.ts'
+import {bots,create,labState,step,summon,type Effect,type Hero,type World} from './world.ts'
 
 // The authoritative match. It knows nothing about sockets or real time, so tests
 // can drive it with a virtual clock.
@@ -13,7 +13,7 @@ export type Sent=Input & {seq:number}
 export type Lesson={id:number,title:string,program:Program}
 export type Loadout={kit:Kit}|{program:Program,title:string,open?:boolean}
 // A held seat of a disconnected player is driven by a bot and shown as one.
-export type Player={id:number,name:string,kit:Kit,title:string,human:boolean}
+export type Player={id:number,name:string,kit:Kit,title:string,human:boolean,giant?:true}
 export type Snapshot={
   t:number,ack:number,me:Omit<Hero,'kit'>,code?:Pick<LabState,'down'|'spaceDown'|'error'|'notice'|'blocked'|'spent'|'used'>,
   own:Shot[],queue:World['queue'],others:number[][],shots:Partial<Shot>[],zone:Point,control:number,
@@ -116,14 +116,14 @@ export class Room{
   changed=true
 
   constructor(size?:16|32){
-    this.world={...create(undefined,'free',size),codes:{}}
+    this.world={...summon(create(undefined,'free',size)),codes:{}}
     this.capacity=size??SEATS
   }
 
   join(name:unknown,loadout:Loadout,token:string,returning?:unknown,gear=0):Seat|undefined{
     let seat=typeof returning==='string'?[...this.seats.values()].find(s=>s.token===returning):undefined
     if(!seat){
-      const id=this.world.heroes.map(h=>h.id).sort((a,b)=>a-b).find(id=>!this.seats.has(id))
+      const id=this.world.heroes.filter(h=>!h.giant).map(h=>h.id).sort((a,b)=>a-b).find(id=>!this.seats.has(id))
       if(id===undefined||this.seats.size>=this.capacity)return
       seat={id,name:'',token,queue:[],newest:0,ack:0,last:idle,online:true,left:0,loadout,crowded:0,effects:[],stocked:'',starved:0,gear}
       this.seats.set(id,seat)
@@ -133,7 +133,11 @@ export class Room{
       delete h.streak
       delete h.grudge
       // Nobody has a score to settle with a newcomer.
-      for(const o of this.world.heroes)if(o.grudge===id)delete o.grudge
+      for(const o of this.world.heroes){
+        if(o.grudge===id)delete o.grudge
+        // The bot's part of the work on the boss is not his either.
+        if(o.giant)o.giant=o.giant.filter(([from])=>from!==id)
+      }
       // The next step respawns the hero with full health and protection, not in the bot's last fight.
       h.dead=1
     }
@@ -245,7 +249,7 @@ export class Room{
   players():Player[]{
     return this.world.heroes.map(h=>{
       const seat=this.seats.get(h.id),load=seat?.loadout
-      return {id:h.id,name:seat?.name??'',kit:h.kit,title:load&&'title' in load?load.title:h.kit.name,human:!!seat?.online}
+      return {id:h.id,name:seat?.name??'',kit:h.kit,title:load&&'title' in load?load.title:h.kit.name,human:!!seat?.online,...(h.giant&&{giant:true as const})}
     }).sort((a,b)=>a.id-b.id)
   }
   // Build the public view once per broadcast, including the supply change key.

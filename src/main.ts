@@ -2,7 +2,7 @@ import '@fontsource-variable/nunito'
 import './style.css'
 import {workshop} from './workshop.ts'
 import { HZ, idle, kits, abilityName, shotCost, SKILL_COOLDOWN, payloadCost } from './abilities.ts'
-import { step, create, createBattle, createDuel, changeProgram, bots, ended, regen, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
+import { step, create, createBattle, createDuel, summon, changeProgram, bots, ended, regen, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
 import { nextRule, rules } from './rules.ts'
 import { advice, easeOf, improved, LADDER_KEY, reached, readLadder, rungs, stars } from './ladder.ts'
 import { actionCost, dashPreview, live, type Program } from './lab.ts'
@@ -10,7 +10,8 @@ import { Controls, defaults, actions, assignable } from './controls.ts'
 import { hear, setSound, trySound, unlock } from './audio.ts'
 import { loadSettings, storeSettings, switched, turned } from './settings.ts'
 import { docks, DOCK_RADIUS, distance } from './map.ts'
-import { bounty, CRATE_VALUE, KILL_VALUE, REVENGE, WANTED } from './arena.ts'
+import { bounty, CRATE_VALUE, DEFAULT_HEROES, KILL_VALUE, REVENGE, WANTED } from './arena.ts'
+import { ARRIVAL, GIANT, GIANT_PRIZE } from './giant.ts'
 import { Online, hostAddress } from './online.ts'
 import type { Loadout } from './room.ts'
 import { Recap } from './recap.ts'
@@ -29,7 +30,7 @@ const board=document.querySelector<HTMLElement>('.board')!
 let lab:ReturnType<typeof import('./lab-ui.ts').laboratory>|undefined
 let inLab=false
 let current=kits[0]
-const sessions:{free:World,round:World,code?:World,ladder?:World}={free:create(current),round:create(current,'round')}
+const sessions:{free:World,round:World,code?:World,ladder?:World}={free:summon(create(current)),round:create(current,'round')}
 let match=sessions.free,world=match
 let programName='',battleSource=''
 // The step of the ladder being played, and when the result of a duel is shown.
@@ -48,6 +49,9 @@ function weaponOf(id:number){
 // While online is set, match is the latest frame of the host's battle.
 let online:Online|undefined
 const botNames=[...names]
+// The boss comes after the last bot. Over the network that number may belong to a hero.
+const homeNames=()=>{names.splice(0,names.length,...botNames);names[DEFAULT_HEROES]=GIANT}
+homeNames()
 const bench=workshop(kit=>{
   current=kit
   world.heroes[0].kit=kit
@@ -252,7 +256,7 @@ function show(next:string){
       match.codes?
       'Герой действует по программе «'+programName+'». Бой ждёт, пока вы меняете код. После кнопки «В бой» противники и очки остаются прежними.\n\nЭнергия восстанавливается так же, как у ботов. Очки как в свободном бою.':
       world.mode==='free'?
-      'Свободный бой без таймера. Очки сохраняются после возрождения.\n\n+100 за соперника, +25 за контейнер, +10 в секунду за удержание круга в одиночку.\n\nТри победы без гибели, и за вашу голову дают больше. За победу над тем, кто уничтожил вас последним, +50.\n\nСтреляйте по ящикам и подбирайте аптечки. На площадках с крестом ремонт начинается через 2 секунды без урона. Кристаллы дают 25 энергии.':
+      'Свободный бой без таймера. Очки сохраняются после возрождения.\n\n+100 за соперника, +25 за контейнер, +10 в секунду за удержание круга в одиночку.\n\nТри победы без гибели, и за вашу голову дают больше. За победу над тем, кто уничтожил вас последним, +50.\n\nСтреляйте по ящикам и подбирайте аптечки. На площадках с крестом ремонт начинается через 2 секунды без урона. Кристаллы дают 25 энергии.\n\nРаз в пару минут приходит «'+GIANT+'». За него '+GIANT_PRIZE+' очков на всех, по урону.':
       'Удерживайте круг в одиночку. Побеждает тот, кто дольше контролировал зону за 90 секунд. Кристаллы дают 25 энергии.'+
       (world.rule?'\n\nПравило этого раунда — «'+rules[world.rule].name+'». '+rules[world.rule].about:'\n\nВ следующем раунде изменится одно правило боя.'))
     keyButtons()
@@ -309,7 +313,7 @@ function fight(program:Program,name:string){
   if(match.duel)match=sessions.ladder=again(program)
   else{
     if(sessions.code)changeProgram(sessions.code,program)
-    else sessions.code=createBattle(program,lab!.company())
+    else sessions.code=summon(createBattle(program,lab!.company()))
     match=sessions.code
   }
   switchTo(false)
@@ -398,7 +402,7 @@ function hangUp(){
 }
 function leaveNet(){
   hangUp()
-  names.splice(0,names.length,...botNames)
+  homeNames()
   rankingKey=''
   el('netStatus').hidden=true
   match=sessions.free
@@ -467,7 +471,7 @@ function joinNet(host:string,name:string,loadout:Loadout,open:boolean){
       if(!inLab)explainLoss()
       return
     }
-    for(const p of game.remote.players)names[game.remote.swap(p.id)]=p.human?p.name:botNames[game.remote.swap(p.id)]
+    for(const p of game.remote.players)names[game.remote.swap(p.id)]=p.giant?GIANT:p.human?p.name:botNames[game.remote.swap(p.id)]
     names[0]='Вы'
     rankingKey=''
     if(dialog.open){forget();dialog.close();if(panel.open)panel.close();started=true;acc=0}
@@ -519,7 +523,7 @@ function hud(now:number){
   el('kills').hidden=!free
   text('fragCount',me.kills)
   const players=online?.remote?.players,people=players?.filter(p=>p.human).length??1
-  const robots=(players?.length??world.heroes.length)-people
+  const robots=(players??world.heroes).filter(h=>!h.giant).length-people
   text('population',population(people,'игрок','игрока','игроков')+' · '+population(robots,'бот','бота','ботов'))
   if(online){
     const bad=online.status!=='playing'||online.late
@@ -532,8 +536,10 @@ function hud(now:number){
   if(free)text('district',dock?.name??(Math.abs(me.p.x)<820&&Math.abs(me.p.y)<660?'Центр':Math.abs(me.p.x)>Math.abs(me.p.y)?(me.p.x>0?'Восток':'Запад'):(me.p.y>0?'Юг':'Север')))
   const repairing=free&&dock&&distance(me.p,dock)<=DOCK_RADIUS&&me.hp<100&&!me.dead
   // A phone has no Enter, there the line itself is the button.
+  const boss=world.heroes.find(h=>h.giant),coming=boss&&boss.dead&&boss.dead<=ARRIVAL?
+    GIANT+' придёт через '+Math.ceil(boss.dead/HZ)+' с · '+GIANT_PRIZE+' очков на всех, кто его ранит':''
   const touching=document.body.classList.contains('touch'),invite=(touching?'Открыть код «':'Enter — открыть код «')+offer.name+'»'
-  text('reward',replaying?'▶ Повтор':now<rewardUntil?reward:now<answerUntil?answer:repairing?(me.hurt?'Ремонт через '+Math.ceil(me.hurt/HZ)+' с':'Идёт ремонт'):
+  text('reward',replaying?'▶ Повтор':now<rewardUntil?reward:now<answerUntil?answer:coming?coming:repairing?(me.hurt?'Ремонт через '+Math.ceil(me.hurt/HZ)+' с':'Идёт ремонт'):
     now<offer.until&&!me.dead?invite:'')
   el('reward').classList.toggle('offer',el('reward').textContent===invite)
   el('back').hidden=!world.range
@@ -670,7 +676,11 @@ function rewards(now:number){
     reward='Счёт '+world.heroes[0].kills+' : '+world.heroes[1].kills;rewardUntil=now+1600
   }
   if(world.mode==='free')for(const e of world.effects){
-    if(e.kind==='burst'&&e.source===0){
+    if(e.kind==='burst'&&e.parts){
+      const mine=e.parts.find(([id])=>id===0)?.[1]
+      reward=mine?GIANT+' повержен  +'+mine+' из '+GIANT_PRIZE:GIANT+' повержен без вас'
+      rewardUntil=now+3200
+    }else if(e.kind==='burst'&&e.source===0){
       const points=e.points??KILL_VALUE,{streak=0}=world.heroes[0]
       reward='Уничтожен '+names[e.id]+'  +'+points+(e.revenge?' · реванш':'')+(points>KILL_VALUE+(e.revenge?REVENGE:0)?' · награда за голову':'')
       rewardUntil=now+(points>KILL_VALUE?2200:1250)

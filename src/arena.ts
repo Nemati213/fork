@@ -10,6 +10,8 @@ export const WANTED=3, REVENGE=50
 export const bounty=(streak=0)=>streak<WANTED?0:50*Math.min(streak-WANTED+1,4)
 export type Supply=Point & {hp:number,wait:number,loot:boolean}
 export const DEFAULT_HEROES=13
+// The boss is not one of those who need a place to return to.
+export const crowded=(w:World)=>w.heroes.filter(h=>!h.giant).length>DEFAULT_HEROES
 export const camps:Point[]=[
   {x:-130,y:66},{x:177,y:-88},{x:-390,y:-90},{x:118,y:228},
   {x:-960,y:-532},{x:-1290,y:-960},{x:1070,y:-540},{x:1610,y:-975},
@@ -56,11 +58,12 @@ export function crystals(){
 // Prefer a clear exit near the last encounter. Rotate ties deterministically.
 export function spawnNear(w:World,h:Hero){
   let pick=spawnSites[0],best=-Infinity
+  const full=crowded(w)
   for(let i=0;i<spawnSites.length;i++){
     const p=spawnSites[(i+h.id+w.tick)%spawnSites.length]
     let gap=Infinity
     for(const o of w.heroes)if(o!==h&&!o.dead)gap=Math.min(gap,distance(o.p,p))
-    if(w.heroes.length>DEFAULT_HEROES&&gap<2*R)continue
+    if(full&&gap<2*R)continue
     const quality=Math.min(540,gap)-Math.abs(distance(h.p,p)-570)*.24
     if(quality>best){pick=p;best=quality}
   }
@@ -71,7 +74,7 @@ export function spawnNear(w:World,h:Hero){
 export function collector(w:World,p:Point,r:number,canTake:(h:Hero)=>boolean){
   let at=Infinity,best:Hero|undefined
   for(const h of w.heroes){
-    if(h.dead||Math.abs(h.p.x-p.x)>r+240||Math.abs(h.p.y-p.y)>r+240||!canTake(h))continue
+    if(h.dead||Math.abs(h.p.x-p.x)>r+240||Math.abs(h.p.y-p.y)>r+240||h.giant||!canTake(h))continue
     const t=contact(h.prev,h.p,p,p,r)
     if(t<at){best=h;at=t}
   }
@@ -97,7 +100,7 @@ export function updateSupplies(w:World){
   }
   // Standing still on a pad is risky. Damage interrupts repairs.
   for(const h of w.heroes){
-    if(h.dead||h.hurt||h.hp>=100)continue
+    if(h.dead||h.giant||h.hurt||h.hp>=100)continue
     if(docks.some(p=>distance(h.p,p)<=DOCK_RADIUS)){
       if(w.tick%6===0){
         h.hp=Math.min(100,h.hp+2)

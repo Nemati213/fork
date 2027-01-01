@@ -22,7 +22,9 @@ export class Journal{
       if(e.kind==='shot'&&e.id===0)this.first('Первый выстрел',at)
       if(e.kind==='hit'&&e.id&&e.parts?.some(([owner])=>owner===0))this.first('Первое попадание',at)
       if(e.kind!=='burst')continue
-      if(e.id===0)this.tally('Гибели','Первая гибель',at)
+      // Only the boss is shared. He is not a victory over a rival.
+      if(e.parts){if(e.parts.some(([id])=>id===0))this.note('Босс',at)}
+      else if(e.id===0)this.tally('Гибели','Первая гибель',at)
       else if(e.source===0)this.tally('Победы','Первая победа',at)
     }
   }
