@@ -7,11 +7,13 @@ import {DOSE,DRIP,labStarts,land,look,MAX_POISON,pace,runLab,shove,stronger,type
 import {resolveFields} from './lab-fields.ts'
 import {answers} from './answers.ts'
 import {LEARNING} from './bots.ts'
+import type {Rule} from './rules.ts'
 export {BULLET, SHOT_SPEED, SHOT_LIFE, type Shot} from './flight.ts'
 export { bots } from './bots.ts'
 
 export const ROUND=90*HZ, ZONE=154
 export const REGEN=.95
+export const regen=(w:World)=>w.lab?15/HZ:w.range?1:w.rule==='flow'?REGEN*2:REGEN
 // Steps between a death and the return, outside the range.
 export const RETURN=108
 export type Mode='free'|'round'|'range'
@@ -51,7 +53,9 @@ export type World={
   flip?:boolean,
   // One against one until somebody wins this many fights. No zone, no crystals. ease from 1
   // to 0 is how much slower and wider than usual the rival shoots.
-  duel?:{goal:number,ease:number}
+  duel?:{goal:number,ease:number},
+  // The law that is different in this round.
+  rule?:Rule
 }
 function hero(id:number,p:Point,kit:Kit,aim:number):Hero{
   return {id,p,prev:p,kit,aim,hp:100,energy:100,cool:0,dashCool:0,held:false,
@@ -159,7 +163,11 @@ function heal(h:Hero){
 
 function launch(w:World,h:Hero,wave:Wave){
   const origin=wave.anchor??h.p
-  for(const packet of wave.packets)w.shots.push(spawn(packet,origin,h.id,w.tick))
+  for(const packet of wave.packets){
+    const shot=spawn(packet,origin,h.id,w.tick)
+    if(w.rule==='rubber')shot.bounces+=2
+    w.shots.push(shot)
+  }
   w.effects.push({kind:'shot',id:h.id,p:origin,aim:wave.packets[0].aim})
 }
 
@@ -176,6 +184,7 @@ function impacts(w:World,oldCount:number){
   const impactsOnCrates=new Map<Supply,Map<number,number>>()
   function hurt(v:Target,owner:number,power:number){
     if(power<=0)return
+    if(w.rule==='glass'&&'id' in v)power*=2
     const hits=('id' in v?damage.get(v):impactsOnCrates.get(v))??new Map<number,number>()
     if('id' in v)damage.set(v,hits)
     else impactsOnCrates.set(v,hits)
@@ -282,11 +291,12 @@ function impacts(w:World,oldCount:number){
   settle(w,landings)
   // Two heroes may end each other in one step. Prices and grudges are those from before it.
   const before=new Map(w.heroes.map(h=>[h.id,{price:bounty(h.streak),grudge:h.grudge}]))
-  const won=new Map<Hero,number>(),fallen:Hero[]=[]
+  const won=new Map<Hero,number>(),fallen:Hero[]=[],drunk=new Map<number,number>()
   for(const [h,hits] of damage){
     const sum=(parts?:Map<number,number>)=>[...parts?.values()??[]].reduce((a,b)=>a+b,0)
     const drips=dripped.get(h),amount=sum(hits),poison=sum(drips)
     h.hp=Math.max(0,h.hp-amount)
+    if(w.rule==='thirst')for(const [id,n] of hits)drunk.set(id,(drunk.get(id)??0)+n)
     h.flash=6
     h.hurt=HZ*2
     w.effects.push({kind:'hit',id:h.id,p:h.p,amount,...(poison?{poison}:{}),source:hits.has(0)?0:credit(hits),parts:[...hits]})
@@ -310,6 +320,13 @@ function impacts(w:World,oldCount:number){
       w.queue=w.queue.filter(e=>e.owner!==h.id)
       w.effects.push({kind:'burst',id:h.id,p:h.p,source:killer.id,...due})
     }
+  }
+  // After all the blows of the step, so a healed hero cannot outlive the one that came first.
+  for(const [id,n] of drunk){
+    const h=w.heroes[id],amount=Math.min(100-h.hp,Math.floor(n/2))
+    if(h.dead||amount<=0)continue
+    h.hp+=amount
+    w.effects.push({kind:'repair',id,p:h.p,amount})
   }
   for(const [h,n] of won)h.streak=(h.streak??0)+n
   for(const h of fallen){delete h.streak;h.grudge=h.killer}
@@ -379,8 +396,7 @@ export function step(w:World,inputs:Record<number,Input>){
     h.shield=Math.max(0,h.shield-1)
     h.hurt=Math.max(0,h.hurt-1)
     h.flash=Math.max(0,h.flash-1)
-    const regen=w.lab ? 15/HZ : w.range ? 1 : REGEN
-    h.energy=Math.min(100,Math.round((h.energy+regen)*100)/100)
+    h.energy=Math.min(100,Math.round((h.energy+regen(w))*100)/100)
     h.cool=Math.max(0,h.cool-1)
     h.dashCool=Math.max(0,h.dashCool-1)
     const reserved=[...w.queue,...ready].filter(e=>e.owner===h.id)
@@ -391,7 +407,9 @@ export function step(w:World,inputs:Record<number,Input>){
     if(validInput(i)){h.held=i.dash;h.aim=i.aim}
   }
   for(const [h,out] of plans){
-    h.p=out.p;h.energy=out.energy;h.cool=out.cool;h.dashCool=out.dashCool;h.error=out.error
+    h.p=out.p;h.energy=out.energy;h.cool=out.cool;h.error=out.error
+    // A longer wait than before means that the skill has just been used.
+    h.dashCool=w.rule==='wind'&&out.dashCool>h.dashCool?Math.ceil(out.dashCool/2):out.dashCool
     if(out.dashed)w.effects.push({kind:'dash',id:h.id,p:h.prev,end:h.p})
     for(const e of ready)if(e.owner===h.id)launch(w,h,e)
     for(const wave of out.waves){

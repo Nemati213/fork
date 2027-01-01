@@ -2,7 +2,8 @@ import '@fontsource-variable/nunito'
 import './style.css'
 import {workshop} from './workshop.ts'
 import { HZ, idle, kits, abilityName, shotCost, SKILL_COOLDOWN, payloadCost } from './abilities.ts'
-import { step, create, createBattle, createDuel, changeProgram, bots, ended, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
+import { step, create, createBattle, createDuel, changeProgram, bots, ended, regen, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
+import { nextRule, rules } from './rules.ts'
 import { easeOf, improved, LADDER_KEY, reached, readLadder, rungs } from './ladder.ts'
 import { actionCost, dashPreview, live, type Program } from './lab.ts'
 import { Controls, defaults, actions, assignable } from './controls.ts'
@@ -243,7 +244,7 @@ function show(next:string){
     el('roundMode').classList.toggle('active',!online&&match===sessions.round)
     el<HTMLDetailsElement>('keyPanel').open=false
     text('summary',duel?duelText(over):over?(first.id===0?'Вы победили!':'Победитель — '+names[first.id])+
-      '\nВаше время в зоне — '+(me.score/HZ).toFixed(1)+' с. Уничтожено — '+me.kills+'.':
+      '\nВаше время в зоне — '+(me.score/HZ).toFixed(1)+' с. Уничтожено — '+me.kills+'.\n\nВ следующем раунде будет другое правило боя.':
       world.range?'Полигон. Мишень восстанавливается после уничтожения. Матч на паузе.':
       online?
       'Бой по сети не останавливается, герой стоит на месте, пока открыто меню.\n\nСборку или программу можно поменять в любой момент. После обрыва связи место хранится минуту.':
@@ -251,7 +252,8 @@ function show(next:string){
       'Герой действует по программе «'+programName+'». Бой ждёт, пока вы меняете код. После кнопки «В бой» противники и очки остаются прежними.\n\nЭнергия восстанавливается так же, как у ботов. Очки как в свободном бою.':
       world.mode==='free'?
       'Свободный бой без таймера. Очки сохраняются после возрождения.\n\n+100 за соперника, +25 за контейнер, +10 в секунду за удержание круга в одиночку.\n\nТри победы без гибели, и за вашу голову дают больше. За победу над тем, кто уничтожил вас последним, +50.\n\nСтреляйте по ящикам и подбирайте аптечки. На площадках с крестом ремонт начинается через 2 секунды без урона. Кристаллы дают 25 энергии.':
-      'Удерживайте круг в одиночку. Побеждает тот, кто дольше контролировал зону за 90 секунд. Кристаллы дают 25 энергии.')
+      'Удерживайте круг в одиночку. Побеждает тот, кто дольше контролировал зону за 90 секунд. Кристаллы дают 25 энергии.'+
+      (world.rule?'\n\nПравило этого раунда — «'+rules[world.rule].name+'». '+rules[world.rule].about:'\n\nВ следующем раунде изменится одно правило боя.'))
     keyButtons()
   }
   if(!panel.open)panel.showModal()
@@ -276,7 +278,13 @@ function switchTo(range:boolean){
   }
   if(!range&&ended(match)){
     if(match.duel)sessions.ladder=match=again(match.codes![0].program)
-    else sessions.round=match=create(current,'round')
+    else{
+      // The first round is the plain one. Every next brings a law of its own.
+      const rule=nextRule(match.rule)
+      sessions.round=match={...create(current,'round'),rule}
+      answer='Правило раунда «'+rules[rule].name+'». '+rules[rule].about
+      answerUntil=performance.now()+7000
+    }
     note(match.duel?'Ещё раз':'Ещё раунд')
   }
   if(!match.codes)match.heroes[0].kit=current
@@ -514,7 +522,7 @@ function hud(now:number){
   el('back').hidden=!world.range
   board.hidden=world.range
   const contested=world.control===-2&&distance(world.zone,me.p)<=ZONE&&!me.dead
-  text('mode',world.range?'Полигон':world.duel?'Ступень '+(rung+1)+(innerWidth<=480?'':' · '+rungs[rung].name):world.control===0?(free?'Зона +10/с':'Зона ваша'):contested?'Идёт спор':online?'Бой по сети':code?'Бой с кодом':free?'Свободный бой':'Захват зоны')
+  text('mode',world.range?'Полигон':world.duel?'Ступень '+(rung+1)+(innerWidth<=480?'':' · '+rungs[rung].name):world.control===0?(free?'Зона +10/с':'Зона ваша'):contested?'Идёт спор':online?'Бой по сети':code?'Бой с кодом':free?'Свободный бой':world.rule?(innerWidth<=480?'':'Зона · ')+rules[world.rule].name:'Захват зоны')
   text('kit',code?(online&&'title' in online.loadout?online.loadout.title:programName):online&&'kit' in online.loadout?online.loadout.kit.name:me.kit.name)
   el('edit').title=code?'Изменить код в Lab (Tab)':'Мастерская (Tab)'
   const skillName=code?(code.program.ops.some(op=>op.op==='dash'&&op.key==='Space')?'Рывок':code.program.ops.some(op=>op.op==='jump'&&op.key==='Space')?'Прыжок':'Навык'):abilityName(me.kit)
@@ -530,7 +538,7 @@ function hud(now:number){
   el('shoot').parentElement!.hidden=!uses('LMB')
   el('dash').parentElement!.hidden=!uses('Space')
   text('shootName',code?'Программа':'Залп')
-  const recharge=(gun-me.energy)/(world.range?1:REGEN)
+  const recharge=(gun-me.energy)/regen(world)
   for(const [id,f] of [['shoot',Math.max(me.cool,recharge)/(code?Math.max(1,gun/REGEN):me.kit.cooldown)],['dash',me.dashCool/SKILL_COOLDOWN]] as const){
     el(id).querySelector('i')!.style.clipPath='inset('+Math.max(0,100-100*f)+'% 0 0)'
   }
