@@ -1,31 +1,76 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {easeOf,improved,reached,readLadder,rungs} from '../src/ladder.ts'
-import {compile,samples} from '../src/lab-compiler.ts'
+import {advice,easeOf,improved,reached,readLadder,rungs,stars} from '../src/ladder.ts'
+import {compile,kind,samples} from '../src/lab-compiler.ts'
 import {bots,createDuel,ended,ROUND,step} from '../src/world.ts'
-import {idle} from '../src/abilities.ts'
+import {HZ,idle} from '../src/abilities.ts'
 
 const code=({name,source})=>source??samples.find(([n])=>n===name)?.[1]
 const program=name=>compile(samples.find(([n])=>n===name)[1])
 const rival=i=>({name:rungs[i].name,program:compile(code(rungs[i]))})
-// Both heroes are led by the pilot of the bots.
-function play(mine,i,ease=easeOf(i)){
+// Both heroes are led by the pilot of the bots. The player may hesitate for some steps first.
+function play(mine,i,ease=easeOf(i),wait=0){
   const w=createDuel(mine,rival(i),ease)
   w.rivals[0]='Вы'
-  while(!ended(w))step(w,bots(w,true))
+  while(!ended(w)){
+    const inputs=bots(w,true)
+    if(w.tick<wait)delete inputs[0]
+    step(w,inputs)
+  }
   return w
+}
+
+// The same duel always ends the same way, so two tests may look at one.
+const played=new Map()
+function result(name,i,wait=0){
+  const key=[name,i,wait].join()
+  if(!played.has(key)){
+    const mine=program(name),w=play(mine,i,easeOf(i),wait),[me,foe]=w.heroes
+    played.set(key,{won:me.kills>foe.kills,ops:mine.ops.length,time:w.tick,...!foe.kills&&{clean:true}})
+  }
+  return played.get(key)
 }
 
 test('every rung has a program, a hint and a name of its own, and can be beaten',()=>{
   assert.equal(new Set(rungs.map(r=>r.name)).size,rungs.length)
-  const tools=['Самонаведение','Снайпер','Воронка','Зеркальный щит','Узкий веер'].map(program)
+  const tools=['Самонаведение','Снайпер','Воронка','Зеркальный щит','Узкий веер']
   for(const [i,r] of rungs.entries()){
     assert.ok(code(r),r.name)
     assert.ok(r.about.length>10&&r.about.length<80,r.name)
-    assert.ok(tools.some(mine=>{const [a,b]=play(mine,i).heroes;return a.kills>b.kills}),r.name)
+    assert.ok(tools.some(name=>result(name,i).won),r.name)
   }
   // Only the boss is not among the samples, so its name must not hide one.
   assert.ok(rungs.every(r=>!r.source||!samples.some(([n])=>n===r.name)))
+})
+
+test('the advice after a defeat beats the rival and is never what has just lost',()=>{
+  for(const [i,r] of rungs.entries()){
+    for(const [name,why] of r.tips){
+      assert.ok(why.length>20&&why.length<80&&why.endsWith('.'),name+': '+why)
+      assert.ok(result(name,i).won,name+' против «'+r.name+'»')
+    }
+    const [a,b]=r.tips.map(([name])=>program(name))
+    assert.notEqual(kind(a),kind(b),r.name)
+    for(const [name] of samples)assert.notEqual(kind(program(advice(r,program(name),program)[0])),kind(program(name)),name+' против «'+r.name+'»')
+    // Somebody who plays neither hears the first one.
+    const other=samples.map(([name])=>program(name)).find(p=>![kind(a),kind(b)].includes(kind(p)))
+    assert.equal(advice(r,other,program),r.tips[0])
+  }
+})
+
+test('every star can be taken, and one victory does not have to bring all three',()=>{
+  const tools=['Снайпер','Зеркальный щит','Самонаведение','Воронка','Веер из рывка']
+  for(const [i,r] of rungs.entries()){
+    const won=[0,22].flatMap(wait=>tools.map(name=>result(name,i,wait))).filter(b=>b.won)
+    const all=won.reduce((best,now)=>improved(best,now),undefined)
+    assert.deepEqual(stars(r,all).map(([,taken])=>taken),[true,true,true],r.name)
+    assert.ok(won.some(b=>stars(r,b).some(([,taken])=>!taken)),r.name)
+  }
+  const r={...rungs[0],ops:2,time:15},taken=best=>stars(r,best).map(([,taken])=>taken)
+  assert.deepEqual(stars(r).map(([what])=>what),['без гибели','до 2 команд','до 15 с'])
+  assert.deepEqual(taken(),[false,false,false])
+  assert.deepEqual(taken({ops:2,time:15*HZ}),[false,true,true])
+  assert.deepEqual(taken({ops:3,time:15*HZ+1,clean:true}),[true,false,false])
 })
 
 test('the rivals get quicker on the way up',()=>{
@@ -79,4 +124,10 @@ test('the next rung opens after a victory, damaged results are only lost',()=>{
   for(const raw of [null,'','{','null','[]','5',JSON.stringify({[rungs[0].name]:{ops:0,time:5}}),JSON.stringify({[rungs[0].name]:{ops:'2',time:5}})])assert.deepEqual(readLadder(raw),{},String(raw))
   assert.deepEqual(improved({ops:5,time:100},{ops:3,time:400}),{ops:3,time:100})
   assert.deepEqual(improved(undefined,{ops:3,time:400}),{ops:3,time:400})
+  // A victory without a death is not lost by a later one, and results from before the stars stay valid.
+  const clean={ops:5,time:100,clean:true}
+  assert.deepEqual(improved(clean,{ops:3,time:400}),{ops:3,time:100,clean:true})
+  assert.deepEqual(improved({ops:3,time:400},clean),{ops:3,time:100,clean:true})
+  assert.deepEqual(readLadder(JSON.stringify({[rungs[0].name]:clean})),{[rungs[0].name]:clean})
+  assert.deepEqual(readLadder(JSON.stringify({[rungs[0].name]:{...clean,clean:'да'}})),{[rungs[0].name]:{ops:5,time:100}})
 })

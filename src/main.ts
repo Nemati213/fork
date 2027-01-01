@@ -4,7 +4,7 @@ import {workshop} from './workshop.ts'
 import { HZ, idle, kits, abilityName, shotCost, SKILL_COOLDOWN, payloadCost } from './abilities.ts'
 import { step, create, createBattle, createDuel, changeProgram, bots, ended, regen, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
 import { nextRule, rules } from './rules.ts'
-import { easeOf, improved, LADDER_KEY, reached, readLadder, rungs } from './ladder.ts'
+import { advice, easeOf, improved, LADDER_KEY, reached, readLadder, rungs, stars } from './ladder.ts'
 import { actionCost, dashPreview, live, type Program } from './lab.ts'
 import { Controls, defaults, actions, assignable } from './controls.ts'
 import { hear, setSound, trySound, unlock } from './audio.ts'
@@ -237,6 +237,7 @@ function show(next:string){
     el('codeMode').classList.toggle('active',!online&&match===sessions.code)
     el('ladderMode').classList.toggle('active',!online&&match===sessions.ladder)
     el('rivalCode').hidden=!duel
+    el('tipCode').hidden=!duel||!over||victory()
     el('netMode').classList.toggle('active',!!online)
     text('netMode',online?'Выйти из сети':'По сети')
     text('configure',coded()?'Изменить код':'Мастерская')
@@ -321,6 +322,10 @@ const victory=()=>!!world.duel&&world.heroes[0].kills>world.heroes[1].kills
 // The results stay for this visit even if the browser keeps nothing.
 let best=readLadder(saved(LADDER_KEY)||null)
 const result=({ops,time}:{ops:number,time:number})=>population(ops,'команда','команды','команд')+' · '+Math.ceil(time/HZ)+' с'
+const shine=(i:number)=>stars(rungs[i],best[rungs[i].name])
+const counted=()=>'Звёзд '+rungs.flatMap((_,i)=>shine(i)).filter(([,taken])=>taken).length+' из '+rungs.length*3+'.'
+// The Lab is loaded already, a duel cannot start without it.
+const tip=()=>advice(rungs[rung],match.codes![0].program,name=>lab!.rival(name).program)
 async function climb(i:number){
   if(online)leaveNet()
   const lab=await openLaboratory(),{name,source}=rungs[i]
@@ -335,7 +340,7 @@ function settleDuel(){
   if(won){
     // Another tab may have climbed something as well.
     best={...best,...readLadder(saved(LADDER_KEY)||null)}
-    best[name]=improved(best[name],{ops:world.codes![0].program.ops.length,time:world.tick})
+    best[name]=improved(best[name],{ops:world.codes![0].program.ops.length,time:world.tick,...!world.heroes[1].kills&&{clean:true}})
     try{localStorage.setItem(LADDER_KEY,JSON.stringify(best))}catch{ /* private mode */ }
   }
   note('Лестница «'+name+'»: '+(won?'победа':'без победы'))
@@ -344,21 +349,27 @@ function settleDuel(){
 function duelText(over:boolean){
   const {name,about}=rungs[rung],[me,foe]=match.heroes,score='Счёт '+me.kills+' : '+foe.kills+'.'
   if(!over)return 'Ступень '+(rung+1)+' из '+rungs.length+', соперник «'+name+'». '+about+'\n\nДуэль идёт до двух побед, на всё 90 секунд. После правки кода она начинается заново.'
-  if(!victory())return score+(match.tick>=ROUND?' Время вышло.':'')+'\n\nИзмените свою программу или посмотрите, как устроена программа соперника.'
-  return score+' '+result({ops:match.codes![0].program.ops.length,time:match.tick})+'.\nЛучшее: '+result(best[name])+'.'+
-    (rungs[rung+1]?'':'\n\nЛестница пройдена. Попробуйте победить короче или быстрее.')
+  if(!victory()){
+    const [sample,why]=tip()
+    text('tipCode','Попробовать «'+sample+'»')
+    return score+(match.tick>=ROUND?' Время вышло.':'')+'\n\nСовет: «'+sample+'». '+why
+  }
+  return score+' '+result({ops:match.codes![0].program.ops.length,time:match.tick})+'.\nЛучшее: '+result(best[name])+'.\n\n'+
+    shine(rung).map(([what,taken])=>(taken?'★ ':'☆ ')+what).join('\n')+
+    (rungs[rung+1]?'':'\n\nЛестница пройдена. '+counted())
 }
 el('ladderMode').onclick=async()=>{
   const {title}=await openLaboratory(),top=reached(best={...best,...readLadder(saved(LADDER_KEY)||null)}),dialog=el<HTMLDialogElement>('ladderDialog')
-  text('ladderHint','Дуэли до двух побед, от слабого соперника к сильному. Вы сражаетесь программой из Lab, сейчас это «'+title+'».')
+  text('ladderHint','Дуэли до двух побед программой из Lab, сейчас это «'+title+'». '+counted()+' Звёзды можно собирать в разных дуэлях.')
   el('rungs').replaceChildren(...rungs.map(({name,about},i)=>{
     const row=document.createElement('button'),label=document.createElement('b'),mark=document.createElement('i'),line=document.createElement('span')
     row.disabled=i>top
     row.classList.toggle('won',!!best[name])
     row.classList.toggle('next',i===top&&!best[name])
     label.textContent=(best[name]?'✓ ':i+1+'. ')+name
-    mark.textContent=best[name]?result(best[name]):''
-    line.textContent=i>top?'Откроется после победы над предыдущим.':about
+    const left=shine(i).filter(([,taken])=>!taken).map(([what])=>what)
+    mark.textContent=best[name]?'★'.repeat(3-left.length)+'☆'.repeat(left.length)+' '+result(best[name]):''
+    line.textContent=i>top?'Откроется после победы над предыдущим.':!best[name]?about:left.length?'Осталось: '+left.join(', ')+'.':'Все звёзды собраны.'
     row.append(label,mark,line)
     row.onclick=async()=>{dialog.close();await climb(i);closePanel()}
     return row
@@ -367,11 +378,17 @@ el('ladderMode').onclick=async()=>{
   el('rungs').children[top].scrollIntoView({block:'nearest'})
 }
 el('ladderBack').onclick=()=>el<HTMLDialogElement>('ladderDialog').close()
-el('rivalCode').onclick=async()=>{
-  const lab=await openLaboratory(),{name,source}=rungs[rung]
+async function study(name:string,source?:string){
+  const lab=await openLaboratory()
   location.hash='lab'
   await route()
   lab.openSample(name,battleSource,source)
+}
+el('rivalCode').onclick=()=>study(rungs[rung].name,rungs[rung].source)
+el('tipCode').onclick=()=>{
+  const [sample]=tip()
+  note('Совет «'+sample+'»')
+  return study(sample)
 }
 // Forget the game first, closing it reports back to the page.
 function hangUp(){
