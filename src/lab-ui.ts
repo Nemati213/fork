@@ -750,6 +750,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       const program=readProgram(data),text=typeof program==='string'?'':written(program)
       if(text)bring(name,text,working)
     },
+    // A rival of the ladder by the name of a sample or by its own text.
+    rival:(name:string,source=samples.find(([label])=>label===name)![1])=>({name,program:compile(source)}),
     openKit(kit:Kit){bring(kit.name,kitCode(kit),working)},
     get program(){return program},get title(){return title()},keydown,controls,keyup:(key:string)=>controls.release(key),
     open:()=>{resetCamera(world.heroes[0].p);editor.requestMeasure()}}

@@ -2,7 +2,8 @@ import '@fontsource-variable/nunito'
 import './style.css'
 import {workshop} from './workshop.ts'
 import { HZ, idle, kits, abilityName, shotCost, SKILL_COOLDOWN, payloadCost } from './abilities.ts'
-import { step, create, createBattle, changeProgram, bots, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
+import { step, create, createBattle, createDuel, changeProgram, bots, ended, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
+import { easeOf, improved, LADDER_KEY, reached, readLadder, rungs } from './ladder.ts'
 import { actionCost, dashPreview, live, type Program } from './lab.ts'
 import { Controls, defaults, actions, assignable } from './controls.ts'
 import { hear, setSound, trySound, unlock } from './audio.ts'
@@ -27,9 +28,11 @@ const board=document.querySelector<HTMLElement>('.board')!
 let lab:ReturnType<typeof import('./lab-ui.ts').laboratory>|undefined
 let inLab=false
 let current=kits[0]
-const sessions:{free:World,round:World,code?:World}={free:create(current),round:create(current,'round')}
+const sessions:{free:World,round:World,code?:World,ladder?:World}={free:create(current),round:create(current,'round')}
 let match=sessions.free,world=match
 let programName='',battleSource=''
+// The step of the ladder being played, and when the result of a duel is shown.
+let rung=0,ending=0
 const recap=new Recap(),journal=new Journal(),replay=new Replay()
 let replaying=false
 // The program that has just won. Its code can be opened for a few seconds after the return too.
@@ -138,7 +141,7 @@ window.onkeydown=e=>{
   document.body.classList.remove('touch')
   hintUntil=0
   if(inLab){if(!e.defaultPrevented)lab?.keydown(e);return}
-  if(el<HTMLDialogElement>('saveDialog').open||el<HTMLDialogElement>('netDialog').open)return
+  if(['saveDialog','netDialog','ladderDialog'].some(id=>el<HTMLDialogElement>(id).open))return
   if(e.metaKey||e.altKey||e.ctrlKey)return
   // Tab closes the workshop. Shift+Tab walks over its buttons, and from then on Tab does too.
   if(e.code==='Tab'&&panel.open&&(e.shiftKey||walking)){walking=true;return}
@@ -186,7 +189,12 @@ el('edit').onclick=el('configure').onclick=()=>{
   if(coded())location.hash='lab'
   else show('builder')
 }
-el('close').onclick=el('resume').onclick=closePanel
+el('close').onclick=closePanel
+el('resume').onclick=async()=>{
+  // After a victory the way leads up.
+  if(ended(world)&&victory()&&rungs[rung+1])await climb(rung+1)
+  closePanel()
+}
 el('defaults').onclick=()=>{bindings.splice(0,bindings.length,...defaults);capture=-1;keepSettings({keys:[...bindings]});keyButtons()}
 function keyButtons(){
   el('keys').replaceChildren(...bindings.map((code,i)=>{
@@ -208,13 +216,13 @@ let walking=false
 function show(next:string){
   redraw=true;walking=false
   release();capture=-1;notice='';expires=0;mode=next
-  const over=world.mode==='round'&&world.tick>=ROUND
+  const over=ended(world),duel=world.duel,foe=world.heroes[1]
   const editing=mode==='builder'
   panel.classList.toggle('editing',editing)
   el('builder').hidden=!editing
   el('info').hidden=editing
-  text('heading',editing?'Сборка':over?'Раунд окончен':'Пауза')
-  text('resume',over?'Ещё раунд':world.range?'На полигон':editing?'В бой':'Продолжить')
+  text('heading',editing?'Сборка':!over?'Пауза':!duel?'Раунд окончен':victory()?'Победа':foe.kills>world.heroes[0].kills?'Поражение':'Ничья')
+  text('resume',over?(!duel?'Ещё раунд':victory()&&rungs[rung+1]?'Дальше: «'+rungs[rung+1].name+'»':'Ещё раз'):world.range?'На полигон':editing?'В бой':'Продолжить')
   if(editing){
     note('Мастерская')
     untouched=JSON.stringify(current)
@@ -226,13 +234,15 @@ function show(next:string){
     el('modes').hidden=world.range
     el('freeMode').classList.toggle('active',!online&&match===sessions.free)
     el('codeMode').classList.toggle('active',!online&&match===sessions.code)
+    el('ladderMode').classList.toggle('active',!online&&match===sessions.ladder)
+    el('rivalCode').hidden=!duel
     el('netMode').classList.toggle('active',!!online)
     text('netMode',online?'Выйти из сети':'По сети')
     text('configure',coded()?'Изменить код':'Мастерская')
     el('menuLab').hidden=coded()
-    el('roundMode').classList.toggle('active',!online&&world.mode==='round')
+    el('roundMode').classList.toggle('active',!online&&match===sessions.round)
     el<HTMLDetailsElement>('keyPanel').open=false
-    text('summary',over?(first.id===0?'Вы победили!':'Победитель — '+names[first.id])+
+    text('summary',duel?duelText(over):over?(first.id===0?'Вы победили!':'Победитель — '+names[first.id])+
       '\nВаше время в зоне — '+(me.score/HZ).toFixed(1)+' с. Уничтожено — '+me.kills+'.':
       world.range?'Полигон. Мишень восстанавливается после уничтожения. Матч на паузе.':
       online?
@@ -252,6 +262,7 @@ function forget(){
   recap.clear();replay.clear()
   offer.until=answerUntil=0
   replaying=false
+  ending=0
 }
 function switchTo(range:boolean){
   forget()
@@ -263,9 +274,10 @@ function switchTo(range:boolean){
     if(range)resetCamera(world.heroes[0].p)
     return
   }
-  if(!range&&match.mode==='round'&&match.tick>=ROUND){
-    sessions.round=match=create(current,'round')
-    note('Ещё раунд')
+  if(!range&&ended(match)){
+    if(match.duel)sessions.ladder=match=again(match.codes![0].program)
+    else sessions.round=match=create(current,'round')
+    note(match.duel?'Ещё раз':'Ещё раунд')
   }
   if(!match.codes)match.heroes[0].kit=current
   world=range?create(current,'range'):match
@@ -285,13 +297,74 @@ function fight(program:Program,name:string){
     return
   }
   battleSource=lab!.source
-  if(sessions.code)changeProgram(sessions.code,program)
-  else sessions.code=createBattle(program,lab!.company())
-  match=sessions.code
+  if(match.duel)match=sessions.ladder=again(program)
+  else{
+    if(sessions.code)changeProgram(sessions.code,program)
+    else sessions.code=createBattle(program,lab!.company())
+    match=sessions.code
+  }
   switchTo(false)
   location.hash=''
 }
 const saved=(key:string)=>{try{return localStorage.getItem(key)??''}catch{return ''}}
+// The same rival once more, from the beginning.
+const again=(program:Program)=>createDuel(program,{name:match.rivals![1],program:match.codes![1].program},match.duel!.ease)
+const victory=()=>!!world.duel&&world.heroes[0].kills>world.heroes[1].kills
+// The results stay for this visit even if the browser keeps nothing.
+let best=readLadder(saved(LADDER_KEY)||null)
+const result=({ops,time}:{ops:number,time:number})=>population(ops,'команда','команды','команд')+' · '+Math.ceil(time/HZ)+' с'
+async function climb(i:number){
+  if(online)leaveNet()
+  const lab=await openLaboratory(),{name,source}=rungs[i]
+  rung=i
+  programName=lab.title;battleSource=lab.source
+  note('Лестница «'+name+'»')
+  sessions.ladder=match=createDuel(lab.program,lab.rival(name,source),easeOf(i))
+  switchTo(false)
+}
+function settleDuel(){
+  const {name}=rungs[rung],won=victory()
+  if(won){
+    // Another tab may have climbed something as well.
+    best={...best,...readLadder(saved(LADDER_KEY)||null)}
+    best[name]=improved(best[name],{ops:world.codes![0].program.ops.length,time:world.tick})
+    try{localStorage.setItem(LADDER_KEY,JSON.stringify(best))}catch{ /* private mode */ }
+  }
+  note('Лестница «'+name+'»: '+(won?'победа':'без победы'))
+  ending=performance.now()+1100
+}
+function duelText(over:boolean){
+  const {name,about}=rungs[rung],[me,foe]=match.heroes,score='Счёт '+me.kills+' : '+foe.kills+'.'
+  if(!over)return 'Ступень '+(rung+1)+' из '+rungs.length+', соперник «'+name+'». '+about+'\n\nДуэль идёт до двух побед, на всё 90 секунд. После правки кода она начинается заново.'
+  if(!victory())return score+(match.tick>=ROUND?' Время вышло.':'')+'\n\nИзмените свою программу или посмотрите, как устроена программа соперника.'
+  return score+' '+result({ops:match.codes![0].program.ops.length,time:match.tick})+'.\nЛучшее: '+result(best[name])+'.'+
+    (rungs[rung+1]?'':'\n\nЛестница пройдена. Попробуйте победить короче или быстрее.')
+}
+el('ladderMode').onclick=async()=>{
+  const {title}=await openLaboratory(),top=reached(best={...best,...readLadder(saved(LADDER_KEY)||null)}),dialog=el<HTMLDialogElement>('ladderDialog')
+  text('ladderHint','Дуэли до двух побед, от слабого соперника к сильному. Вы сражаетесь программой из Lab, сейчас это «'+title+'».')
+  el('rungs').replaceChildren(...rungs.map(({name,about},i)=>{
+    const row=document.createElement('button'),label=document.createElement('b'),mark=document.createElement('i'),line=document.createElement('span')
+    row.disabled=i>top
+    row.classList.toggle('won',!!best[name])
+    row.classList.toggle('next',i===top&&!best[name])
+    label.textContent=(best[name]?'✓ ':i+1+'. ')+name
+    mark.textContent=best[name]?result(best[name]):''
+    line.textContent=i>top?'Откроется после победы над предыдущим.':about
+    row.append(label,mark,line)
+    row.onclick=async()=>{dialog.close();await climb(i);closePanel()}
+    return row
+  }))
+  dialog.showModal()
+  el('rungs').children[top].scrollIntoView({block:'nearest'})
+}
+el('ladderBack').onclick=()=>el<HTMLDialogElement>('ladderDialog').close()
+el('rivalCode').onclick=async()=>{
+  const lab=await openLaboratory(),{name,source}=rungs[rung]
+  location.hash='lab'
+  await route()
+  lab.openSample(name,battleSource,source)
+}
 // Forget the game first, closing it reports back to the page.
 function hangUp(){
   const game=online
@@ -379,6 +452,7 @@ el('codeMode').onclick=async()=>{
   if(online)leaveNet()
   if(sessions.code){match=sessions.code;switchTo(false);show('pause');return}
   const lab=await openLaboratory()
+  match=sessions.free
   fight(lab.program,lab.title)
   closePanel()
 }
@@ -396,7 +470,7 @@ function closePanel(){
     if(JSON.stringify(current)!==untouched)note('Сборка изменена')
   }
   if(online&&!world.range)switchTo(false)
-  if(world.mode==='round'&&world.tick>=ROUND)switchTo(false)
+  if(ended(world))switchTo(false)
   panel.close();capture=-1;release()
   if(document.activeElement instanceof HTMLElement)document.activeElement.blur()
   last=performance.now()
@@ -440,7 +514,7 @@ function hud(now:number){
   el('back').hidden=!world.range
   board.hidden=world.range
   const contested=world.control===-2&&distance(world.zone,me.p)<=ZONE&&!me.dead
-  text('mode',world.range?'Полигон':world.control===0?(free?'Зона +10/с':'Зона ваша'):contested?'Идёт спор':online?'Бой по сети':code?'Бой с кодом':free?'Свободный бой':'Захват зоны')
+  text('mode',world.range?'Полигон':world.duel?'Ступень '+(rung+1)+(innerWidth<=480?'':' · '+rungs[rung].name):world.control===0?(free?'Зона +10/с':'Зона ваша'):contested?'Идёт спор':online?'Бой по сети':code?'Бой с кодом':free?'Свободный бой':'Захват зоны')
   text('kit',code?(online&&'title' in online.loadout?online.loadout.title:programName):online&&'kit' in online.loadout?online.loadout.kit.name:me.kit.name)
   el('edit').title=code?'Изменить код в Lab (Tab)':'Мастерская (Tab)'
   const skillName=code?(code.program.ops.some(op=>op.op==='dash'&&op.key==='Space')?'Рывок':code.program.ops.some(op=>op.op==='jump'&&op.key==='Space')?'Прыжок':'Навык'):abilityName(me.kit)
@@ -482,15 +556,15 @@ function hud(now:number){
   const order=ranking(world)
   const visible=order.slice(0,innerWidth<=765||innerHeight<=570?3:5)
   if(!visible.includes(me))visible[visible.length-1]=me
-  const points=(score:number)=>free?String(score):Math.floor(score/HZ)+' с'
-  const key=visible.map(h=>h.id+'-'+points(h.score)).join()+'-'+order.indexOf(me)
+  const points=({score,kills}:typeof me)=>world.duel?String(kills):free?String(score):Math.floor(score/HZ)+' с'
+  const key=visible.map(h=>h.id+'-'+points(h)).join()+'-'+order.indexOf(me)
   if(key===rankingKey)return
   rankingKey=key
   el('rows').replaceChildren(...visible.map(h=>{
     const row=document.createElement('div')
     row.className='row'+(h.id?'':' me')
     const pos=document.createElement('em'),dot=document.createElement('i'),value=document.createElement('b')
-    pos.textContent=String(order.indexOf(h)+1);dot.style.background=colors[h.id];value.textContent=points(h.score)
+    pos.textContent=String(order.indexOf(h)+1);dot.style.background=colors[h.id];value.textContent=points(h)
     const name=document.createElement('span')
     name.textContent=names[h.id]
     row.append(pos,dot,name,value)
@@ -505,7 +579,7 @@ el('openRival').onclick=()=>{
   location.hash='lab'
   void route()
   if(offer.program)lab.openProgram(offer.name,offer.program)
-  else lab.openSample(offer.name,battleSource,world.pool?.find(r=>r.name===offer.name)?.source)
+  else lab.openSample(offer.name,battleSource,(world.pool??rungs).find(r=>r.name===offer.name)?.source)
 }
 el('reward').onclick=()=>el('openRival').click()
 // The same weapon as a program, a first step from sliders to code.
@@ -547,7 +621,7 @@ async function route(){
     field.removeAttribute('tabindex')
     resetCamera(world.heroes[0].p)
     if(lostNet)explainLoss()
-    else if(world.mode==='round'&&world.tick>=ROUND)show('end')
+    else if(ended(world))show('end')
   }
   field.classList.remove('keyboard')
   mouse.moved=false
@@ -566,6 +640,9 @@ function rewards(now:number){
   if(world.answered?.tick===world.tick){
     answer=names[world.answered.id]+' взял «'+world.answered.name+'» против вас'
     answerUntil=now+4000
+  }
+  if(world.duel&&world.effects.some(e=>e.kind==='burst')){
+    reward='Счёт '+world.heroes[0].kills+' : '+world.heroes[1].kills;rewardUntil=now+1600
   }
   if(world.mode==='free')for(const e of world.effects){
     if(e.kind==='burst'&&e.source===0){
@@ -617,6 +694,7 @@ function frame(now:number){
     else if(started||world.range){
       acc+=dt*HZ
       while(acc>=1){
+        if(ended(world)){acc=0;break}
         const code=world.codes?.[0],before=code?.error
         const input=controls.sample(aim(),me.cool,!!me.dead,code?me.p:undefined,code?labCursor():undefined)
         step(world,{0:input,...bots(world)})
@@ -627,8 +705,14 @@ function frame(now:number){
         if(me.error){notice=me.error;expires=now+650}
         else if(world.effects.some(e=>e.id===0&&e.kind==='shot'))expires=0
         acc--
-        if(world.mode==='round'&&world.tick===ROUND){note('Раунд доигран');show('end');acc=0;break}
+        if(ended(world)){
+          if(world.duel)settleDuel()
+          else{note('Раунд доигран');show('end')}
+          acc=0;break
+        }
       }
+      // Let the last blow be seen.
+      if(ending&&performance.now()>=ending){ending=0;show('end')}
     }else me.aim=aim()
   }
   field.classList.toggle('keyboard',controls.keyboardAim!==null)

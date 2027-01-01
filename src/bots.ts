@@ -58,7 +58,7 @@ function intent(w:World,h:Hero):Input{
   const targets=w.heroes.filter(o=>o!==h&&!o.dead&&!o.shield&&distance(o.p,p)<585&&
     obstruction(p,o.p,8)===Infinity).sort((a,b)=>distance(a.p,p)-distance(b.p,p)||a.id-b.id)
   const enemy=targets.find(o=>!taken(w,h,o))
-  const ease=enemy&&w.mode==='free'?Math.max(0,1-enemy.kills/LEARNING):0
+  const ease=w.duel?(id?w.duel.ease:0):enemy&&w.mode==='free'?Math.max(0,1-enemy.kills/LEARNING):0
   const gap=enemy?distance(p,enemy.p):Infinity
   const supply=nearest(p,w.crates.filter(b=>!b.wait||(b.loot&&(h.hp<100||h.energy<99))),capture?240:640)
   const heal=h.hp<46&&w.mode==='free'?nearest(p,docks,710):undefined

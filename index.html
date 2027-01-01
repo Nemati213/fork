@@ -110,7 +110,7 @@
     </section>
     <section id="info">
       <div id="modes" class="actions">
-        <button id="freeMode">Свободный бой</button><button id="roundMode">Зона · 90 с</button><button id="codeMode">Бой с кодом</button><button id="netMode">По сети</button>
+        <button id="freeMode">Свободный бой</button><button id="roundMode">Зона · 90 с</button><button id="codeMode">Бой с кодом</button><button id="netMode">По сети</button><button id="ladderMode">Лестница соперников</button>
       </div>
       <p id="summary"></p>
       <label id="volumeRow">Громкость<input id="volume" type="range" min="0" max="100" step="5"><b id="volumeValue"></b></label>
@@ -123,6 +123,7 @@
       <pre id="journal"></pre>
       <button id="copyJournal">Скопировать</button>
       </details>
+      <button id="rivalCode" hidden>Код соперника</button>
       <button id="configure">Мастерская</button>
       <button id="menuLab">FORK Lab · JavaScript</button>
     </section>
@@ -138,6 +139,12 @@
       <p id="netHint" role="status"></p>
       <div class="actions"><button type="button" id="netCancel">Отмена</button><button id="netJoin" class="primary">Подключиться</button></div>
     </form>
+  </dialog>
+  <dialog id="ladderDialog">
+    <h2>Лестница соперников</h2>
+    <p id="ladderHint"></p>
+    <div id="rungs"></div>
+    <div class="actions"><button id="ladderBack">Закрыть</button></div>
   </dialog>
   <dialog id="saveDialog">
     <form id="saveForm">

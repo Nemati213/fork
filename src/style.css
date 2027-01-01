@@ -29,6 +29,14 @@ header{left:var(--margin);top:var(--margin);gap:22px}
 #reward{position:absolute;top:calc(var(--margin) + 60px);left:50%;transform:translateX(-50%);white-space:nowrap;font-weight:1000;font-size:16px;text-shadow:0 1px 3px white,0 0 6px white,0 0 10px white;color:#1266c8}
 #modes{flex-wrap:wrap}
 #modes button{flex:1 1 40%}
+#ladderDialog{width:min(560px,95vw)}
+#rungs{display:grid;gap:8px;max-height:58dvh;overflow:auto;padding:2px;margin-bottom:12px}
+#rungs button{display:grid;grid-template-columns:1fr auto;gap:2px 12px;text-align:left;padding:10px 14px;border:2px solid transparent}
+#rungs span{grid-column:1/-1;font-size:14px;color:#50698a}
+#rungs i{font-style:normal;font-size:14px;color:#067d5f}
+#rungs button.won{background:#e6f8f2}
+#rungs button.next{border-color:#2b7cf3}
+#rungs button:disabled{opacity:.55;cursor:default}
 #netForm{display:grid;gap:14px}
 #netForm h2,#netForm p{margin:0}
 #netForm p:not(:empty){color:#9a4a16}
@@ -105,7 +113,7 @@ h2{font-size:26px;margin:0 0 18px;font-weight:1000}
 .actions button{flex:1;padding:9px;font-size:15px}
 .primary{background:var(--blue);color:white}
 .primary:hover{background:#115ec4;color:white}
-#resume,#configure{width:100%;margin-top:12px}
+#resume,#configure,#rivalCode{width:100%;margin-top:12px}
 #openLab{display:flex;align-items:center;gap:7px;margin-left:-13px;border-radius:14px;height:43px;color:#186edc;padding:0 12px}
 #openLab span{font:bold 16px monospace}
 #menuLab{width:100%;margin-top:9px;color:#1769d7}

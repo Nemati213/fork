@@ -342,7 +342,7 @@ function minimap(w:World){
     m.beginPath();m.arc(p.x,p.y,r,0,tau);m.fillStyle=color;m.fill()
     m.lineWidth=22;m.strokeStyle=edge;m.stroke()
   }
-  if(!w.range)dot(w.zone,ZONE,'#80e7ce77','#12bba5')
+  if(!w.range&&!w.duel)dot(w.zone,ZONE,'#80e7ce77','#12bba5')
   if(w.mode==='free')for(const p of docks){
     dot(p,DOCK_RADIUS,p.color,'#fff')
     m.fillStyle='#fff'
@@ -406,7 +406,7 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
   const visible=(p:Point,margin:number)=>Math.abs(p.x-camera.x)<a+margin&&Math.abs(p.y-camera.y)<b+margin
   grid(camera.x-a,camera.y-b,camera.x+a,camera.y+b)
   if(w.mode==='free')for(const d of docks)if(visible(d,180))dock(d,t)
-  if(!w.range&&visible(w.zone,ZONE+15))hill(w,t)
+  if(!w.range&&!w.duel&&visible(w.zone,ZONE+15))hill(w,t)
   if(w.ring){
     const {x,y,r}=w.ring
     c.save();c.setLineDash([12,9]);c.lineDashOffset=-t*14
@@ -555,7 +555,7 @@ export function draw(w:World,dt:number,t:number,showCursor:boolean,keyboardAim:n
     }
     robot(h,w,t,p)
   }
-  if(!w.range){
+  if(!w.range&&!w.duel){
     const dir=angle(camera,w.zone)
     const pad=Math.sin(dir)>0?Math.min(height*.26,165):Math.min(height*.18,100)
     const limit=Math.min((a-35/zoom)/Math.abs(Math.cos(dir)),(b-pad/zoom)/Math.abs(Math.sin(dir)))

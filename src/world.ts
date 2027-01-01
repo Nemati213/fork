@@ -44,7 +44,10 @@ export type World={
   // The name over the rival in a duel shown on the range.
   caption?:string,
   // The own hero starts on the right, so the free side of the picture is on the left.
-  flip?:boolean
+  flip?:boolean,
+  // One against one until somebody wins this many fights. No zone, no crystals. ease from 1
+  // to 0 is how much slower and wider than usual the rival shoots.
+  duel?:{goal:number,ease:number}
 }
 function hero(id:number,p:Point,kit:Kit,aim:number):Hero{
   return {id,p,prev:p,kit,aim,hp:100,energy:100,cool:0,dashCool:0,held:false,
@@ -110,6 +113,20 @@ export function changeProgram(w:World,program:Program){
   me.error=me.notice=''
   w.shots=w.shots.filter(s=>s.owner)
 }
+// A duel of the ladder. The rival comes to the player himself.
+export function createDuel(program:Program,rival:Rival,ease=0,goal=2):World{
+  const w=create(undefined,'round')
+  w.heroes.length=2
+  w.gems=[]
+  w.duel={goal,ease}
+  w.codes={0:labState(program),1:labState(rival.program)}
+  w.rivals={1:rival.name}
+  // A moment to look around, as after a return.
+  for(const h of w.heroes)h.shield=90
+  return w
+}
+// The round is out of time, or the duel is decided.
+export const ended=(w:World)=>w.mode==='round'&&(w.tick>=ROUND||!!w.duel&&w.heroes.some(h=>h.kills>=w.duel!.goal))
 export const ranking=(w:World)=>[...w.heroes].sort((a,b)=>b.score-a.score||b.kills-a.kills||a.id-b.id)
 
 function respawn(w:World,h:Hero){
@@ -308,14 +325,15 @@ function settle(w:World,landings:{h:Hero,owner:number,hit:Landing}[]){
 }
 
 export function step(w:World,inputs:Record<number,Input>){
-  if(w.mode==='round'&&w.tick>=ROUND)return
+  if(ended(w))return
   w.tick++
   w.effects=[]
   w.heroes.sort((a,b)=>a.id-b.id)
   const oldCount=w.shots.length
   if(w.mode==='round'){
     const t=w.tick/HZ
-    w.zone={x:42+258*Math.sin(t*.165),y:-12+166*Math.sin(t*.29)}
+    // Without an enemy in sight bots walk to the zone.
+    w.zone=w.duel?{...w.heroes[0].p}:{x:42+258*Math.sin(t*.165),y:-12+166*Math.sin(t*.29)}
   }
   if(w.mode==='free'){
     const time=w.tick/(HZ*105)
@@ -380,7 +398,7 @@ export function step(w:World,inputs:Record<number,Input>){
   }
   if(seen)shove(w,seen)
   impacts(w,remaining)
-  if(w.range)return
+  if(w.range||w.duel)return
   // One step before the return, when nothing of this step looks at the rounds any more.
   if(w.pool)for(const h of w.heroes)if(h.dead===1)answer(w,h)
   for(const g of w.gems){
