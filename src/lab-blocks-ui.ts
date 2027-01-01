@@ -1,11 +1,8 @@
-import {add,local,offered,remove,revise,sameGroup,tunedBy,type Edit,type Key,type Kind,type Op} from './lab-blocks.ts'
+import {add,local,names,offered,remove,revise,sameGroup,tunedBy,type Edit,type Key,type Kind,type Op} from './lab-blocks.ts'
 import {compile} from './lab-compiler.ts'
 import {dashDirections} from './abilities.ts'
 import {limits,type LabKey,type Trigger} from './lab.ts'
 
-const names:Record<Kind,string>={create:'Запустить снаряд',dash:'Рывок героя',jump:'Прыгнуть к снаряду',turn:'Повернуть',split:'Разделить на осколки',
-  charge:'Зарядить снаряд',launch:'Направить к прицелу',slow:'Замедлить',poison:'Отравить',drain:'Украсть энергию',
-  stop:'Остановить',burst:'Взорвать',field:'Включить поле',shoot:'Выстрелить из объекта',push:'Притянуть (−), оттолкнуть (+)'}
 const hues:Record<Kind,string>={create:'#ffc176',dash:'#20c9b0',jump:'#5fe0a8',turn:'#74d7ec',split:'#c099ff',stop:'#8fa6c8',
   charge:'#ffcf69',launch:'#74d7ec',slow:'#79dbff',poison:'#b5ed78',drain:'#ffcf69',burst:'#ff8b7a',field:'#99e4ba',shoot:'#eea3d8',push:'#9ec6ff'}
 const events:[string,Trigger,LabKey?][]=[

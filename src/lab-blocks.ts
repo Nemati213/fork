@@ -334,6 +334,9 @@ export function revise(source:string,edit:Edit):{source:string,lost:boolean}|str
 }
 
 export type Kind=Op['op']
+export const names:Record<Kind,string>={create:'Запустить снаряд',dash:'Рывок героя',jump:'Прыгнуть к снаряду',turn:'Повернуть',split:'Разделить на осколки',
+  charge:'Зарядить снаряд',launch:'Направить к прицелу',slow:'Замедлить',poison:'Отравить',drain:'Украсть энергию',
+  stop:'Остановить',burst:'Взорвать',field:'Включить поле',shoot:'Выстрелить из объекта',push:'Притянуть (−), оттолкнуть (+)'}
 // Hold repeats every step, so a launch there waits until its last round is gone.
 export const offered=(event:Trigger):Kind[]=>event==='tick'?['turn','stop','burst','split','shoot','push','field']:
   event==='hit'?['slow','poison','drain','split','burst']:

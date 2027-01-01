@@ -197,7 +197,7 @@
     </div>
     <section class="labCode">
       <div class="labTools">
-        <div class="labViews" role="group" aria-label="Вид программы"><button id="labAsCode" aria-pressed="true" title="Показать код">Код</button><button id="labAsBlocks" aria-pressed="false" title="Собрать программу из блоков без кода">Блоки</button></div>
+        <div class="labViews" role="group" aria-label="Вид программы"><button id="labAsCode" aria-pressed="true" title="Показать код">Код</button><button id="labAsBlocks" aria-pressed="false" title="Собрать программу из блоков без кода">Блоки</button><button id="labAsWords" aria-pressed="false" title="Прочитать, что делает программа, обычными словами">Словами</button></div>
         <select id="labSample" aria-label="Примеры JavaScript"></select>
         <button id="labSave" title="Сохранить программу в этом браузере" aria-label="Сохранить программу"><svg viewBox="0 0 24 24"><path d="M4 3h13l4 4v14H3V3h1M8 3v6h8V3M7 21v-8h10v8"/></svg></button>
         <button id="labDelete" title="Удалить эту программу" aria-label="Удалить программу" hidden><svg viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-10 0 1 15h12l1-15M10 10v7m4-7v7"/></svg></button>
@@ -206,11 +206,13 @@
       <div class="labWorkspace">
         <div id="labEditor"></div>
         <div id="labBlocks" role="group" aria-label="Блоки программы" hidden></div>
+        <div id="labWords" role="region" aria-label="Программа словами" tabindex="0" hidden></div>
         <div id="labDocs" hidden>
           <h3>JavaScript в Lab</h3>
           <button id="labBrief">Скопировать описание для ИИ</button>
           <p>Вставьте его в любой чат с ИИ и допишите, какую способность хотите. В тексте уже есть правила, ваша программа и ошибка, если она была. Готовый ответ вставьте в редактор.</p>
           <p>Кнопка «Блоки» показывает эту же программу карточками с ползунками. Любая правка блока сразу меняет код и действует на поле.</p>
+          <p>Кнопка «Словами» пересказывает программу обычным текстом. Так проще понять чужой код.</p>
           <p>Объявите снаряд через <code>let rocket</code>. Для чисел можно использовать <code>const</code>. Редактор принимает только эти объявления и команды ниже.</p>
           <code>const angle = param(60, 20, 120)</code>
           <p>Число с ползунком под редактором: значение, минимум и максимум. Программа должна работать на всём диапазоне. До 6 настроек.</p>

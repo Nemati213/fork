@@ -1,6 +1,8 @@
 import { along, angle, distance, travel, type Point } from './map.ts'
 
 export const HZ=60, MAX_SHOTS=36, MAX_EVENTS=3, BLAST=92
+// A walking hero moves this far in one step.
+export const WALK=4.7
 export const SHOT_LIFE=44, SPLIT_AT=10, SKILL_COOLDOWN=66
 export type Input={x:number,y:number,aim:number,fire:boolean,dash:boolean,cursor?:Point,cancelHeld?:boolean}
 export const idle:Input={x:0,y:0,aim:0,fire:false,dash:false}
@@ -160,7 +162,7 @@ export function plan(s:Snapshot,k:Kit,i:Input){
     }
   }
   if(moving&&!dashed){
-    const length=4.7*(s.pace??1)*Math.min(1,Math.hypot(i.x,i.y))
+    const length=WALK*(s.pace??1)*Math.min(1,Math.hypot(i.x,i.y))
     p=travel(s.p,dir,length,s.size)
     if(distance(s.p,p)<length-.02&&i.x&&i.y){
       const target=along(s.p,dir,length)

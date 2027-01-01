@@ -93,10 +93,11 @@
 #lab #labSpace.empty{background:#fff0dd;color:#a55518}
 #lab #labSpace.pressed{box-shadow:inset 0 0 0 2px #20c9b0}
 #labMessage:not(:empty){top:24px;padding:9px 16px;border-radius:14px;background:#223a5af2;color:white;max-width:90%;white-space:normal;width:max-content;text-align:center}
-.labCode{min-width:0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:62px minmax(0,1fr) auto auto;background:#121d30;color:#e3edff;--line:#2b3a51;--raised:#24344e}
-.labTools{padding:0 19px;gap:10px;border-bottom:1px solid var(--line);background:#19263c}
-.labViews{display:flex;flex:none;padding:3px;gap:2px;border-radius:11px;background:#121d30}
-#lab .labCode .labViews button{padding:6px 11px;border-radius:8px;background:none}
+.labCode{min-width:0;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto auto;background:#121d30;color:#e3edff;--line:#2b3a51;--raised:#24344e}
+.labTools{flex-wrap:wrap;padding:10px 19px;gap:8px 10px;border-bottom:1px solid var(--line);background:#19263c}
+/* Three shapes of the program take a row of their own, or its name would not fit. */
+.labViews{display:flex;order:1;flex:1 0 100%;padding:3px;gap:2px;border-radius:11px;background:#121d30}
+#lab .labCode .labViews button{flex:1;padding:6px 11px;border-radius:8px;background:none}
 #lab .labCode .labViews button[aria-pressed=true],#lab .labCode .labViews button[aria-pressed=true]:hover{background:#ffda50;color:#192033}
 #labBlocks{height:100%;overflow:auto;padding:16px 18px;scrollbar-color:#405371 transparent}
 #labBlocks section{margin-bottom:18px}
@@ -113,6 +114,17 @@
 .block input{width:100%;margin:0;accent-color:var(--hue)}
 .block b{text-align:right;font-variant-numeric:tabular-nums}
 #labBlocks select{background:#24344e;color:#e3edff;border:1px solid #384c6c;border-radius:8px;padding:6px 8px;font:700 14px "Nunito Variable",sans-serif;min-width:0;cursor:pointer}
+#labWords{height:100%;overflow:auto;padding:18px 20px;outline:none;user-select:text;scrollbar-color:#405371 transparent}
+#labWords section{margin-bottom:20px}
+#labWords h3{margin:0 0 8px;font-size:15px;color:#ffc176}
+#labWords ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+#labWords ul.under{margin-left:14px}
+#labWords ul~p,#labWords ul~ul{margin-top:6px}
+#labWords p{margin:0 0 6px;font-weight:700;color:#c3d5f1}
+#labWords li{padding:8px 12px;border-radius:10px;background:#1c2a42;font-size:16px;font-weight:700;line-height:1.35;transition:background .18s}
+#labWords li.ran{background:#1d4a4a}
+#labWords small{display:block;margin-top:2px;color:#a8bbd7;font-size:14px;font-weight:600}
+#labWords .labScale{margin:0;padding-top:12px;border-top:1px solid var(--line);color:#8fa3c2;font-size:13px;font-weight:600;line-height:1.45}
 .blockAdd{display:grid;grid-template-columns:1fr 1fr;gap:9px;position:sticky;bottom:-16px;margin:0 -18px -16px;padding:12px 18px;background:#19263c;border-top:1px solid var(--line)}
 #labSample{flex:1;width:0;min-width:0;background:#19263c;color:#f0f5ff;cursor:pointer;font:900 17px "Nunito Variable",sans-serif;border:none;padding-right:6px}
 #lab .labCode button:not(.primary){background:var(--raised);color:#c3d5f1}
@@ -177,9 +189,9 @@
   .duelRow .labTrack{display:none}
 }
 @media(max-height:650px),(max-width:850px){
-  .labCode{grid-template-rows:46px minmax(0,1fr) auto auto}
   .labConsole{padding:8px 13px 10px}
-  .labTools{padding:0 12px}
+  .labTools{padding:5px 12px;gap:5px 8px}
+  #lab .labCode .labViews button{padding:3px 9px}
   #labStatus{margin:6px 0}
   .labReadout{font-size:13px}
   .labCode .cm-scroller{line-height:1.5}
@@ -190,6 +202,11 @@
   .labGuide,.labLive,#labApply kbd{display:none}
   .labMeter{zoom:.7}
   #lab button{padding:5px 8px}
+  /* A lying phone has no height for the second row. */
+  .labTools{flex-wrap:nowrap}
+  .labViews{order:0;flex:none}
+  #lab .labCode .labViews button{padding:3px 6px;font-size:13px}
+  #labHelp{font-size:0!important;gap:0!important}
 }
 @media(max-width:480px){
   #labSlow{min-width:58px}

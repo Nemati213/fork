@@ -18,10 +18,13 @@ import {blockEditor} from './lab-blocks-ui.ts'
 import {brief} from './lab-brief.ts'
 import {kitCode} from './kit-code.ts'
 import {written} from './lab-blocks.ts'
+import {showWords} from './lab-words-ui.ts'
 import type {Program} from './lab.ts'
 import {alike,LENGTH,mirror,share,Sparring,type Row} from './sparring.ts'
 import {Attempt,better,merge,readMarks,trials,TRIALS_KEY,type Mark,type Trial} from './trials.ts'
 
+// Three ways to look at one program. The text stays its only source.
+type View='code'|'blocks'|'words'
 const el=(id:string)=>document.getElementById(id)!
 const plural=new Intl.PluralRules('ru')
 function text(id:string,value:string|number){
@@ -83,9 +86,9 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   let marks:Record<string,Mark>=stored()
   // Programs that were in force before, the newest last. A draft is kept with the program
   // it was written over when somebody else's code takes its place.
-  const past:{source:string,draft?:string}[]=[]
-  function keepPast(source:string,draft?:string){
-    past.push({source,draft})
+  const past:{source:string,draft?:string,from?:View}[]=[]
+  function keepPast(source:string,draft?:string,from?:View){
+    past.push({source,draft,from})
     if(past.length>30)past.shift()
   }
   const controls=new Controls()
@@ -93,7 +96,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   const select=el('labSample') as HTMLSelectElement
   // Own programs come first. A value starts with its list: m for mine, s for samples.
   const current=()=>editor.state.doc.toString()
-  let chosen='',writing=0,sliding=false,blocks=false,before=''
+  let chosen='',writing=0,sliding=false,shape:View='code',before=''
   function menu(){
     const group=(label:string,names:string[],letter:string)=>{
       const node=document.createElement('optgroup')
@@ -144,7 +147,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
         if(!update.docChanged)return
         compileError=''
         pick();knobs();remember();refresh()
-        if(blocks&&!sliding)showBlocks()
+        if(shape==='words'||shape==='blocks'&&!sliding)showShape()
       })
     ]
   })
@@ -154,7 +157,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     let params:ReturnType<typeof paramsOf>=[]
     try{params=paramsOf(current())}catch{ /* the status line reports errors on apply */ }
     // In the blocks each of these sliders is already next to its command.
-    el('labKnobs').hidden=blocks||!params.length
+    el('labKnobs').hidden=shape==='blocks'||!params.length
     el('labKnobs').replaceChildren(...params.map(({name,value,min,max})=>{
       const row=document.createElement('label'),range=document.createElement('input'),out=document.createElement('b')
       Object.assign(range,{type:'range',min:String(min),max:String(max),step:'1',value:String(value)})
@@ -182,7 +185,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
           from||=working
           live(name+' = '+range.value+'. Уже действует.')
         }
-        if(blocks)showBlocks()
+        if(shape==='blocks')showShape()
       }
       range.onchange=()=>{
         if(from&&from!==working)keepPast(from)
@@ -228,20 +231,24 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     else keepPast(old)
     live(lost?'Часть комментариев или param пропала. «Откатить» вернёт прежний код.':'Блоки изменены. Уже действует.')
   },reason=>{status=reason;refresh();text('labMessage',message=reason);until=performance.now()+2500})
-  function showBlocks(){
-    try{board.render()}
+  function showShape(){
+    try{
+      if(shape==='words')showWords(el('labWords'),compile(current()))
+      else board.render()
+      // The cards and the lines are new, so the light has to find them again.
+      shown=''
+    }
     catch(e){
       if(!(e instanceof LabError))throw e
-      // Only a program with a mistake has no blocks. Its line is shown in the code.
-      view(false);complain(e)
+      // Only a program with a mistake has no other shape. Its line is shown in the code.
+      view('code');complain(e)
     }
   }
-  function view(next:boolean){
-    blocks=next
-    el('labAsCode').setAttribute('aria-pressed',String(!blocks))
-    el('labAsBlocks').setAttribute('aria-pressed',String(blocks))
+  function view(next:View){
+    shape=next
+    for(const [id,name] of [['labAsCode','code'],['labAsBlocks','blocks'],['labAsWords','words']])el(id).setAttribute('aria-pressed',String(shape===name))
     help(false);knobs()
-    if(blocks)showBlocks()
+    if(shape!=='code')showShape()
   }
   function complain(e:InstanceType<typeof LabError>){
     compileError='Строка '+e.line+' · '+e.message
@@ -270,6 +277,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     shown=key
     editor.dispatch({effects:light.of({ran:clean?on.map(i=>ops[i].line):[],failed:line})})
     for(const card of el('labBlocks').querySelectorAll<HTMLElement>('.block'))card.classList.toggle('ran',clean&&on.includes(Number(card.dataset.op)))
+    for(const line of el('labWords').querySelectorAll<HTMLElement>('li'))
+      line.classList.toggle('ran',clean&&line.dataset.ops!.split(',').some(i=>on.includes(Number(i))))
   }
   function release(){controls.clear()}
   function showBot(){
@@ -528,9 +537,8 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   function help(show:boolean){
     el('labHelp').setAttribute('aria-expanded',String(show))
     el('labDocs').hidden=!show
-    el('labEditor').hidden=show||blocks
-    el('labBlocks').hidden=show||!blocks
-    if(!show&&!blocks)editor.requestMeasure()
+    for(const [id,name] of [['labEditor','code'],['labBlocks','blocks'],['labWords','words']])el(id).hidden=show||shape!==name
+    if(!show&&shape==='code')editor.requestMeasure()
   }
   function setSource(source:string){
     help(false)
@@ -542,7 +550,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     try{program=compile(source)}
     catch(e){
       if(!(e instanceof LabError))throw e
-      view(false)
+      view('code')
       complain(e)
       return
     }
@@ -558,16 +566,18 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     return true
   }
   // source is the program the player came with. A visit to the Lab may have left another one.
-  function bring(name:string,code:string,source:string){
+  // A rival is shown in words, because whoever has just lost to him may not read code.
+  function bring(name:string,code:string,source:string,as:View){
     const draft=current()===working?undefined:current()
     if(source!==working)keepPast(working)
-    keepPast(source,draft)
+    keepPast(source,draft,shape)
     // Somebody else's code is for looking at, not for the current trial, and it has no saved name.
     attempt=undefined
     chosen=''
-    view(false)
+    view('code')
     setSource(code)
     apply(false)
+    view(as)
     status='Код «'+name+'» применён. До перезагрузки «Откатить» вернёт ваш код'+(draft===undefined?'':' и черновик')+'.'
     refresh()
   }
@@ -619,8 +629,9 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     box.close()
     menu();refresh()
   }
-  el('labAsCode').onclick=()=>view(false)
-  el('labAsBlocks').onclick=()=>view(true)
+  el('labAsCode').onclick=()=>view('code')
+  el('labAsBlocks').onclick=()=>view('blocks')
+  el('labAsWords').onclick=()=>view('words')
   el('labFight').onclick=()=>{if(apply())fight(program,title())}
   el('labApply').onclick=()=>apply()
   el('labBrief').onclick=async()=>{
@@ -647,11 +658,13 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   el('labUndo').onclick=()=>{
     if(editor.state.doc.toString()!==working){setSource(working);refresh()}
     else if(past.length){
-      const {source,draft}=past.pop()!
-      if(draft!==undefined)view(false)
+      const {source,draft,from}=past.pop()!
+      if(draft!==undefined||from)view('code')
       setSource(source)
       apply(false)
       if(draft!==undefined)setSource(draft)
+      // Back to the own program in the shape it was left in. A draft may not compile.
+      else if(from)view(from)
     }
   }
   function keydown(e:KeyboardEvent){
@@ -743,16 +756,16 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   return {frame,company:()=>compiler.company(loadShelf().saved.filter(p=>p.source!==working)),get source(){return working},
     openSample(name:string,source:string,own?:string){
       const code=own??samples.find(([label])=>label===name)?.[1]
-      if(code)bring(name,code,source)
+      if(code)bring(name,code,source,'words')
     },
     // The host only passes this program on, so check it like any other data from outside.
     openProgram(name:string,data:unknown){
       const program=readProgram(data),text=typeof program==='string'?'':written(program)
-      if(text)bring(name,text,working)
+      if(text)bring(name,text,working,'words')
     },
     // A rival of the ladder by the name of a sample or by its own text.
     rival:(name:string,source=samples.find(([label])=>label===name)![1])=>({name,program:compile(source)}),
-    openKit(kit:Kit){bring(kit.name,kitCode(kit),working)},
+    openKit(kit:Kit){bring(kit.name,kitCode(kit),working,'code')},
     get program(){return program},get title(){return title()},keydown,controls,keyup:(key:string)=>controls.release(key),
     open:()=>{resetCamera(world.heroes[0].p);editor.requestMeasure()}}
 }

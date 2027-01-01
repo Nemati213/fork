@@ -80,7 +80,7 @@ export const CHARGE_REACH=120,LAUNCH_UNITS=100
 export const JUMP_COST=10,JUMP_WAIT=15
 // Count visible steps before arrival, including a fresh warning when a round
 // stops or relaunches. Remaining life uses the same clock in prediction and in the preview.
-const lifetime=4*HZ
+export const lifetime=4*HZ
 export const jumpWait=(s:Shot)=>Math.max(0,JUMP_WAIT-(s.stopLife??lifetime)+s.life)
 export const jumpCost=(length:number)=>price(Math.round(length*1000)/1000)+JUMP_COST
 // A round fits where a hero does not. Look along its course for the nearest free place.
