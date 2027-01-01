@@ -27,6 +27,19 @@ const round=s=>!s||s.p.x<530&&s.p.y<0?{x:560,y:-60}:s.p.y<70&&s.p.x>460?{x:530,y
 
 // Every goal has at least two solutions of a different kind.
 const solutions={
+  behind:[
+    // The second press turns the round that has flown past.
+    [`let ball
+on.press("LMB", () => {
+  if (ball.alive) ball.launch(800)
+  else ball = projectile.create({ speed: 400, energy: 30 })
+})`,(t,w)=>({fire:t<3||t>=58&&t<61,at:t<30?{x:200,y:-60}:w.heroes[1].p})],
+    [samples.find(([n])=>n==='Управляемая ракета')[1],(t,w)=>{
+      // Above the target, past it and back.
+      const s=w.shots[0],onward=!s||Math.cos(s.aim)>0,x=s?.p.x??0
+      return {fire:t<400,at:onward&&x<=100?{x:120,y:-100}:onward&&x<=190?{x:230,y:0}:{x:110,y:40}}
+    }]
+  ],
   store:[
     [`let ball, bolt
 on.press("LMB", () => { ball = projectile.create({ speed: 80, energy: 90 }); ball.stop() })
@@ -156,6 +169,18 @@ test('a slow straight shot is not an ambush and one volley is one hit',()=>{
     assert.ok(!play('ambush',shot(speed,30),foe(2,1e4),HZ*6).mark,String(speed))
   const fan=play('runner',`let a\non.press("LMB", () => { a = projectile.create({speed: 900, energy: 40}); a.split(16, 60) })`,foe(1,1e4),HZ*3)
   assert.equal(fan.progress,1)
+})
+
+test('a round that lies behind the target does not turn a shot from the front',()=>{
+  const trial=trials.find(t=>t.id==='behind'),a=new Attempt(trial,compile(shot(540,20)))
+  let hits=0
+  for(let t=0;t<120;t++){
+    if(t===5)a.world.shots.push({...a.world.shots[0],p:{x:165,y:40},prev:{x:165,y:40},speed:0,handle:undefined})
+    a.step({...idle,fire:t<3,cursor:{x:300,y:40}})
+    hits+=a.world.effects.filter(e=>e.kind==='hit').length
+  }
+  assert.equal(hits,1)
+  assert.ok(!a.mark&&a.world.shots.length===1)
 })
 
 test('poison drops are not hits and attempts repeat exactly',()=>{

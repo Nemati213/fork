@@ -6,7 +6,8 @@ import {createLab,step,type World} from './world.ts'
 // Short goals for Lab programs. A trial only places heroes and watches the ordinary
 // world, so any program that reaches the goal is a solution. The marks for commands
 // and energy are a reason to solve it once more in another way.
-type Run={ticks:number,quiet:number,last:Map<number,number>,hits:number[]}
+// seen holds the places of the hero's rounds one step ago.
+type Run={ticks:number,quiet:number,last:Map<number,number>,hits:number[],seen:Point[]}
 export type Trial={
   id:string,name:string,goal:string,hint:string,total:number,unit:string,
   // Show the best progress and not the present one.
@@ -44,6 +45,16 @@ export const trials:Trial[]=[
     hint:'field(90, "reflect") отражает выстрелы, "absorb" поглощает. Щит тратит свою энергию, его придётся обновлять.',
     total:12,unit:'с из 12',start:home,still:true,waits:true,armed:true,bot:2,foes:{2:{x:100,y:150}},
     check:(w,run)=>w.heroes[0].hp<100?'Вас задело':seconds(run)},
+  {id:'behind',name:'Сзади',goal:'Попадите в мишень с обратной стороны, не сходя с места.',
+    hint:'Второе нажатие может развернуть снаряд: if (ball.alive) ball.launch(800), else — запуск. Ещё подойдут поворот на лету и отскок.',
+    total:1,unit:'',start:home,still:true,foes:{1:{x:110,y:40}},
+    check:(w,run)=>{
+      const {p}=w.heroes[1],{x,y}=home,hit=struck(w).includes(1)
+      // The round that struck is gone. One that waits behind the target does not count.
+      const gone=run.seen.filter(q=>!w.shots.some(s=>s.prev&&distance(s.prev,q)<.01)).sort((a,b)=>distance(a,p)-distance(b,p))[0]
+      run.seen=w.shots.filter(s=>!s.owner).map(s=>s.p)
+      return Number(hit&&!!gone&&Math.cos(angle(p,gone)-angle({x,y},p))>.5)
+    }},
   {id:'pull',name:'Ко мне',goal:'Затащите мишень в круг, не сходя с места.',
     hint:'push с силой меньше нуля тянет к снаряду. Остановите снаряд в круге командой stop.',
     total:1,unit:'',start:home,still:true,foes:{1:{x:170,y:40}},ring:{x:0,y:40,r:42},
@@ -106,7 +117,7 @@ export type Mark={ops:number,energy:number}
 export class Attempt{
   trial:Trial
   world:World
-  run:Run={ticks:0,quiet:0,last:new Map(),hits:[]}
+  run:Run={ticks:0,quiet:0,last:new Map(),hits:[],seen:[]}
   // The best progress of this attempt, or the reason of a failure.
   progress=0
   lost=''
