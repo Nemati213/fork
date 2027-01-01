@@ -1,12 +1,12 @@
 import {parse,type Node} from 'acorn'
 import {compile,LabError} from './lab-compiler.ts'
-import type {Program,LabKey,Trigger} from './lab.ts'
+import {watched,type Program,type LabKey,type Trigger} from './lab.ts'
 
 // Blocks and code are two views of one program. A block edit describes the
 // wanted commands, and revise() finds the text that compiles to exactly them.
 export type Op=Program['ops'][number]
 const keys=['event','key','op','handle','speed','energy','angle','bounces','rate','nearest','incoming','home','size','mode','power','interval','reach','force',
-  'percent','time','amount','count','spread','direction','range','after','near'] as const
+  'percent','time','amount','count','spread','direction','range','after','near','alive','gone'] as const
 export type Key=typeof keys[number]
 type Value=string|number|boolean|undefined
 // Options of a launch that may be left out.
@@ -19,8 +19,25 @@ function read(op:Op,key:Key){
 // The handle is local to the handler.
 export const local=(event:Trigger)=>event==='tick'||event==='hit'
 const plain=(op:Op)=>JSON.stringify(keys.map(key=>key==='handle'&&local(op.event)?null:read(op,key)??null))
-const sameOps=(a:Op[],b:Op[])=>a.length===b.length&&a.every((op,i)=>plain(op)===plain(b[i]))
 export const sameGroup=(a:Op,b:Op)=>a.event===b.event&&a.key===b.key
+// Neighbours that watch one round: first everything of one side, then of the other. Only
+// one side ever runs, so this order means the same and fits into an if with else.
+function sides(ops:Op[],i:number){
+  const name=watched(ops[i]),side=(op:Op)=>op.alive===undefined
+  let end=i+1
+  while(name!==undefined&&ops[end]&&sameGroup(ops[end],ops[i])&&watched(ops[end])===name)end++
+  const part=ops.slice(i,end)
+  return [part.filter(op=>side(op)===side(part[0])),part.filter(op=>side(op)!==side(part[0]))]
+}
+function tidy(ops:Op[]){
+  const out:Op[]=[]
+  while(out.length<ops.length)out.push(...sides(ops,out.length).flat())
+  return out
+}
+const sameOps=(a:Op[],b:Op[])=>{
+  const [x,y]=[tidy(a),tidy(b)]
+  return x.length===y.length&&x.every((op,i)=>plain(op)===plain(y[i]))
+}
 
 function command(op:Op,name:string){
   switch(op.op){
@@ -56,11 +73,25 @@ function body(ops:Op[],name:string){
   }
   return lines
 }
+// The same for commands of a button.
+function checks(ops:Op[]){
+  const lines:string[]=[]
+  for(let i=0;i<ops.length;){
+    const name=watched(ops[i]),[yes,no]=sides(ops,i).map(part=>part.map(op=>command(op,op.handle)))
+    const test=`if (${ops[i].alive===undefined?'!':''}${name}.alive)`
+    if(name===undefined)lines.push(yes[0])
+    else if(yes.length===1&&no.length<2)lines.push(test+' '+yes[0],...no.map(l=>'else '+l))
+    else lines.push(test+' {',...yes.map(l=>'  '+l),...(no.length?['} else {',...no.map(l=>'  '+l)]:[]),'}')
+    i+=yes.length+no.length
+  }
+  return lines
+}
+const listed=(ops:Op[],name:string)=>local(ops[0].event)?body(ops,name):checks(ops)
 function handler(ops:Op[]){
   const {event,key,handle}=ops[0],own=local(event)
   const args=(key?`"${key}", `:'')+(own?handle:'()')
   // Each command keeps the variable it works with. A projectile handler has one parameter for all.
-  const lines=own?body(ops,handle):ops.map(op=>command(op,op.handle))
+  const lines=listed(ops,handle)
   return `on.${event}(${args} => {\n${lines.map(l=>'  '+l).join('\n')}\n})`
 }
 export function print(ops:Op[]){
@@ -83,11 +114,12 @@ export function written({ops}:Program){
   try{if(sameOps(compile(text).ops,ops))return text}
   catch(e){if(!(e instanceof LabError))throw e}
   const names=new Map<string,string>()
-  const safe=print(ops.map(op=>{
-    if(op.op==='dash')return op
-    if(!names.has(op.handle))names.set(op.handle,'shot'+(names.size+1))
-    return {...op,handle:local(op.event)?'p':names.get(op.handle)!}
-  }))
+  const named=(name:string)=>{
+    if(!names.has(name))names.set(name,'shot'+(names.size+1))
+    return names.get(name)!
+  }
+  const safe=print(ops.map(op=>({...op,handle:op.op==='dash'?op.handle:local(op.event)?'p':named(op.handle),
+    ...(op.alive!==undefined&&{alive:named(op.alive)}),...(op.gone!==undefined&&{gone:named(op.gone)})})))
   try{compile(safe);return safe}
   catch(e){
     if(!(e instanceof LabError))throw e
@@ -124,7 +156,7 @@ function outline(source:string){
     const visit=(stmt:Tree,path:Tree[])=>{
       if(stmt.type==='ExpressionStatement')commands.push({expr:stmt.expression,path:[...path,stmt],fn})
       else if(stmt.type==='BlockStatement')for(const child of stmt.body)visit(child,path)
-      else if(stmt.type==='IfStatement')visit(stmt.consequent,[...path,stmt])
+      else if(stmt.type==='IfStatement')for(const side of [stmt.consequent,stmt.alternate])if(side)visit(side,[...path,stmt])
     }
     if(fn.body.type==='BlockStatement')visit(fn.body,[node])
     else commands.push({expr:fn.body,path:[node],fn})
@@ -200,6 +232,13 @@ function setCuts(o:Outline,i:number,was:Op,now:Op):Cut[]|undefined{
     if(shared&&was.after!==now.after)return
     return [{from:unit.start,to:unit.end,insert:guarded(name,shared?undefined:written('after'),written('near'),o.text(expr),spaces(unit))}]
   }
+  if(read(was,'alive')!==read(now,'alive')||read(was,'gone')!==read(now,'gone')){
+    const [unit]=o.units([i],true),code=(pad:string)=>checks([now]).join('\n'+pad).replace(command(now,now.handle),()=>o.text(expr))
+    if(!unit)return [{from:expr.start,to:expr.end,insert:`{\n  ${code('  ')}\n}`}]
+    // Only a new text can take a command out of a condition it shares.
+    if(path.slice(0,path.indexOf(unit)).some(n=>n.type==='IfStatement'))return
+    return [{from:unit.start,to:unit.end,insert:code(spaces(unit))}]
+  }
   for(const key of keys){
     if(read(was,key)===read(now,key)||key==='home'||key==='incoming'||target&&key==='nearest'||key==='handle'&&local(was.event))continue
     const value=read(now,key)??(optional(key)?0:undefined),place=o.locate(i,was,key),node=place?.node
@@ -257,10 +296,10 @@ function cutsFor(source:string,o:Outline,old:Op[],edit:Edit):Cut[]|undefined{
     return [...cuts,{from:end,to:source.length,insert:'\n\n'+handler([{...op,handle}])}]
   }
   const {path,fn}=o.commands[last],name=local(op.event)?fn.params[0].name:op.handle
-  if(!path[1])return [...cuts,{from:fn.body.start,to:fn.body.end,insert:`{\n  ${o.text(fn.body)}\n  ${body([op],name).join('\n  ')}\n}`}]
+  if(!path[1])return [...cuts,{from:fn.body.start,to:fn.body.end,insert:`{\n  ${o.text(fn.body)}\n  ${listed([op],name).join('\n  ')}\n}`}]
   // A comment at the end of the line belongs to the command before it.
   const at=path[1].end+(/^[ \t]*(\/\/[^\n]*)?(?=\n)/.exec(source.slice(path[1].end))?.[0].length??0)
-  return [...cuts,{from:at,to:at,insert:'\n'+spaces(path[1])+body([op],name).join('\n'+spaces(path[1]))}]
+  return [...cuts,{from:at,to:at,insert:'\n'+spaces(path[1])+listed([op],name).join('\n'+spaces(path[1]))}]
 }
 
 // The author's own slider behind one number of a command, if there is one.
@@ -295,10 +334,10 @@ export function revise(source:string,edit:Edit):{source:string,lost:boolean}|str
 }
 
 export type Kind=Op['op']
-// Hold repeats every step, so keep creation out of it.
+// Hold repeats every step, so a launch there waits until its last round is gone.
 export const offered=(event:Trigger):Kind[]=>event==='tick'?['turn','stop','burst','split','shoot','push','field']:
   event==='hit'?['slow','poison','drain','split','burst']:
-  event==='hold'?['charge','launch','turn','shoot','push','split','stop','burst','field']:
+  event==='hold'?['create','charge','launch','turn','shoot','push','split','stop','burst','field']:
     ['create','dash','jump','turn','split','stop','launch','burst','field','shoot','push']
 const fresh={
   create:{speed:300,energy:30},dash:{direction:'move',range:150},turn:{rate:180},split:{count:6,spread:60},
@@ -320,11 +359,14 @@ export function add(source:string,ops:Op[],kind:Kind,event:Trigger,key?:LabKey):
   }
   // On every step an unconditional burst would fire at the muzzle.
   const guard=event!=='tick'?{}:kind==='stop'||kind==='split'?{after:600}:kind==='burst'?{near:100}:{}
-  const aim=event==='tick'&&kind==='turn'?{nearest:200,incoming:false}:{}
+  const aim=event==='tick'&&kind==='turn'?{nearest:200,incoming:false}:event==='hold'&&kind==='create'?{gone:handle}:{}
   return {add:{event,...(key&&{key}),line:1,op:kind,handle,...fresh[kind],...aim,...guard} as Op}
 }
 // Commands of a removed launch would have nothing to act on.
-export function remove(ops:Op[],index:number):Edit{
+export function remove(ops:Op[],index:number):Edit|string{
   const gone=ops[index],only=gone.op==='create'&&!ops.some((op,i)=>i!==index&&op.op==='create'&&op.handle===gone.handle)
-  return {cut:ops.map((_,i)=>i).filter(i=>i===index||only&&!local(ops[i].event)&&ops[i].handle===gone.handle)}
+  const cut=ops.map((_,i)=>i).filter(i=>i===index||only&&!local(ops[i].event)&&ops[i].handle===gone.handle)
+  // A condition of somebody else would lose its round. What to do instead is up to the author.
+  return only&&ops.some((op,i)=>!cut.includes(i)&&watched(op)===gone.handle)?
+    'От снаряда '+gone.handle+' зависит условие другого действия. Сначала измените его.':{cut}
 }

@@ -1,6 +1,6 @@
 import {angle,along,contact,distance,docks,obstruction,R,valid,walls,type Point} from './map.ts'
-import {idle,type Input} from './abilities.ts'
-import {actionCost,jumpWait} from './lab.ts'
+import {BLAST,idle,type Input} from './abilities.ts'
+import {actionCost,jumpWait,live} from './lab.ts'
 import type {World,Hero} from './world.ts'
 
 function nearest<T extends Point>(p:Point,points:T[],limit=Infinity){
@@ -87,7 +87,8 @@ function intent(w:World,h:Hero):Input{
   const input:Input={aim,x:Math.cos(walk)*pace,y:Math.sin(walk)*pace,dash:threat,fire}
   if(!rival)return input
 
-  const {program,down,spaceDown}=w.codes![id]
+  const {program,down,spaceDown}=w.codes![id],names=live(w.shots,id)
+  const price=(key:'LMB'|'Space')=>actionCost(program,key,names)
   input.cursor=target??goal
   const field=program.ops.find(op=>op.op==='field')
   if(field){
@@ -100,13 +101,13 @@ function intent(w:World,h:Hero):Input{
     if(key==='Space'){
       // The gun keeps its own rhythm. Four quick shots at the first threat used to kill a beginner at once.
       const own=w.shots.find(s=>s.owner===id&&s.field)
-      input.dash=spaceDown?!!own&&w.tick-own.born!<150:!!incoming&&!own&&h.energy>=actionCost(program,'Space')
-      input.fire=fire&&(spaceDown||!input.dash)&&h.energy>=actionCost(program,'LMB')
+      input.dash=spaceDown?!!own&&w.tick-own.born!<150:!!incoming&&!own&&h.energy>=price('Space')
+      input.fire=fire&&(spaceDown||!input.dash)&&h.energy>=price('LMB')
       return input
     }
     if(incoming)input.aim=angle(p,incoming.p)
     input.dash=false
-    input.fire=!down&&h.energy>=actionCost(program,'LMB')&&
+    input.fire=!down&&h.energy>=price('LMB')&&
       (incoming?clock%4===0:field.mode==='absorb'&&fire)
     if(down&&program.ops.some(op=>op.event==='release')){
       const barrier=w.shots.find(s=>s.owner===id&&s.handle)
@@ -129,7 +130,7 @@ function intent(w:World,h:Hero):Input{
       const raid=program.ops.some(op=>op.op==='dash')
       input.dash=held?hold:ready&&(raid?fire&&gap<240:threat)
       if(!raid&&input.dash)input.aim=walk
-      input.fire=fire&&(!input.dash||raid&&held)&&h.energy>=actionCost(program,'LMB')
+      input.fire=fire&&(!input.dash||raid&&held)&&h.energy>=price('LMB')
     }
     return input
   }
@@ -145,8 +146,15 @@ function intent(w:World,h:Hero):Input{
     // Alternate a second attack with the first. Save a movement skill for dodging.
     const dodge=program.ops.some(op=>op.key==='Space'&&op.op==='dash'&&op.event==='press')
     const skill=actionCost(program,'Space'),gun=actionCost(program,'LMB')
-    input.dash=skill>0&&h.energy>=skill&&(dodge?threat:fire&&(gun?clock%(2*period)!==0:!h.dashCool&&gap<330))
-    input.fire=fire&&!input.dash&&gun>0&&h.energy>=gun
+    input.dash=skill>0&&h.energy>=price('Space')&&(dodge?threat:fire&&(gun?clock%(2*period)!==0:!h.dashCool&&gap<330))
+    input.fire=fire&&!input.dash&&gun>0&&h.energy>=price('LMB')
+  }
+  // A second press that sets off a waiting round is worth it only next to the target.
+  for(const op of program.ops){
+    if(op.op!=='burst'||op.event!=='press'||op.alive!==op.handle||!names.has(op.handle))continue
+    const ready=!!target&&w.shots.some(s=>s.owner===id&&s.handle===op.handle&&distance(s.p,target)<BLAST)
+    if(op.key==='LMB')input.fire=ready&&!down
+    else input.dash=ready&&!spaceDown
   }
   return input
 }

@@ -211,3 +211,28 @@ test('a snapshot cannot replace the own program',()=>{
   assert.deepEqual(remote.mini.codes[0].program,load.program)
   assert.equal(remote.mini.codes[0].armed,false)
 })
+
+test('the second press means the same to the player and to the host, even before an answer',()=>{
+  for(const rtt of [0,60,120])for(const gap of [4,60]){
+    let dash=false
+    const net=network([{loadout:program('Мина по кнопке'),play:()=>({...idle,dash,cursor:{x:500,y:0}})}],{rtt})
+    quiet(net.room)
+    net.run(1,60)
+    const {remote,seat}=net.links[0],own=()=>net.room.world.shots.filter(s=>s.owner===seat.id)
+    let blasts=0,t=60
+    const until=end=>{for(;t<end;t++){net.frame(t);blasts+=net.room.world.effects.filter(e=>e.kind==='blast').length}}
+    const press=()=>{dash=true;until(t+2);dash=false}
+    press()
+    assert.equal(remote.mini.shots[0]?.handle,'mine')
+    until(t+gap)
+    press()
+    // The player sees the fuse at once and no second mine.
+    assert.deepEqual(remote.mini.shots.map(s=>[s.handle,s.blast]),[[undefined,true]],rtt+' '+gap)
+    until(t+60)
+    assert.equal(blasts,1,rtt+' '+gap)
+    assert.deepEqual([own().length,remote.mini.shots.length],[0,0])
+    press()
+    until(t+30)
+    assert.deepEqual([own().map(s=>s.handle),remote.mini.shots.map(s=>s.handle)],[['mine'],['mine']])
+  }
+})

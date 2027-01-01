@@ -102,6 +102,18 @@ export function blockEditor(host:HTMLElement,source:()=>string,
       node.append(choice('Когда выполнять',options,guard,index+':guard',key=>set({
         after:key==='after'||key==='both'?now()[index].after??600:undefined,near:key==='near'||key==='both'?now()[index].near??100:undefined})))
     }
+    else if(launches.length){
+      // One name says nothing new, several have to be told apart.
+      const one=launches.length===1,options:Record<string,string>={always:'Всегда'}
+      for(const name of launches){
+        options['+'+name]=one?'Если снаряд уже на поле':'Если '+name+' на поле'
+        options['-'+name]=one?'Если снаряда нет на поле':'Если '+name+' нет на поле'
+      }
+      node.append(choice('При каком условии',options,op.alive!==undefined?'+'+op.alive:op.gone!==undefined?'-'+op.gone:'always',index+':check',key=>{
+        const name=key.slice(1)
+        if(!set({alive:key[0]==='+'?name:undefined,gone:key[0]==='-'?name:undefined}))render()
+      }))
+    }
     if(op.op==='turn'){
       const target=op.home?'home':op.nearest===undefined?'cursor':op.incoming?'incoming':'nearest'
       node.append(choice('Куда повернуть',targets,target,index+':target',key=>{

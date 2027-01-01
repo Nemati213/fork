@@ -268,7 +268,44 @@ def recharge_shield():
     return game
 
 
+def button_mine():
+    game = Program()
+    bomb, shot = game.shot("mine"), game.shot("shot")
+
+    @game.press("Space")
+    def switch():
+        with bomb.alive():
+            bomb.burst()
+        with bomb.gone():
+            bomb.create(speed=80, energy=40)
+            bomb.stop()
+
+    @game.press("LMB")
+    def fire():
+        shot.create(speed=620, energy=22)
+
+    return game
+
+
+def machine_gun():
+    game = Program()
+    shot = game.shot("shot")
+
+    @game.press("LMB")
+    def first():
+        shot.create(speed=800, energy=12)
+
+    @game.hold("LMB")
+    def following():
+        with shot.gone():
+            shot.create(speed=800, energy=12)
+
+    return game
+
+
 EXAMPLES = {
+    "Мина по кнопке": button_mine,
+    "Автомат": machine_gun,
     "Заряженный выстрел": charged_shot,
     "Подпитка щита": recharge_shield,
     "Заморозка": freeze,

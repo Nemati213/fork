@@ -5,7 +5,9 @@ import type {World,Hero,Effect} from './world.ts'
 
 export type Trigger='press'|'hold'|'release'|'tick'|'hit'
 export type LabKey='LMB'|'Space'
-export type Guard={after?:number,near?:number}
+// alive and gone name a round of the author that must be, or must not be, on the field when
+// the event begins. A command has at most one of them.
+export type Guard={after?:number,near?:number,alive?:string,gone?:string}
 type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard & (
   {op:'dash',direction:DashDirection,range:number} |
   {op:'create',speed:number,energy:number,angle?:number,bounces?:number} |
@@ -20,7 +22,7 @@ type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard &
   {op:'stop'|'burst'|'jump'} |
   {op:'split',count:number,spread:number}
 )
-export const VERSION=10
+export const VERSION=11
 export type Program={version:typeof VERSION,ops:Instruction[]}
 export type LabState={
   program:Program,down:boolean,spaceDown:boolean,notice:string,error:string,armed:boolean,blocked:number,
@@ -103,7 +105,12 @@ export function checkOp(op:Instruction){
   if(op.op==='launch'&&own)return 'Запуск доступен только в on.press, on.hold и on.release'
   if(op.event==='hit'&&!['slow','poison','drain','split','burst'].includes(op.op))return 'В on.hit доступны slow, poison, drain, split и burst'
   if(op.event!=='hit'&&['slow','poison','drain'].includes(op.op))return op.op+' доступен только в on.hit'
-  if(!own&&(op.after!==undefined||op.near!==undefined))return 'Условия доступны в on.tick и on.hit'
+  if(!own&&(op.after!==undefined||op.near!==undefined))return 'Условия age и near доступны в on.tick и on.hit'
+  for(const name of [op.alive,op.gone])if(name!==undefined){
+    if(own)return 'Условие alive доступно в on.press, on.hold и on.release'
+    if(typeof name!=='string'||!name||name.length>32)return 'Неизвестное имя снаряда в условии'
+  }
+  if(op.alive!==undefined&&op.gone!==undefined)return 'У команды может быть одно условие alive'
   if(op.event==='hit'&&op.near!==undefined)return 'В on.hit цель уже рядом, доступно только условие age'
   const guardIssue=(op.after!==undefined&&check('after',op.after))||(op.near!==undefined&&check('radius',op.near))
   if(guardIssue)return guardIssue
@@ -143,7 +150,7 @@ export function readProgram(value:unknown):Program|string{
     const own=raw&&typeof raw==='object'&&typeof raw.op==='string'&&Object.hasOwn(fields,raw.op)?fields[raw.op]:undefined
     if(!own||!Number.isInteger(raw.line)||(raw.line as number)<1)return 'Неизвестная команда'
     const op={} as Record<string,unknown>
-    for(const key of ['event','line','op','handle',...own,'key','after','near'])if(raw[key]!==undefined)op[key]=raw[key]
+    for(const key of ['event','line','op','handle',...own,'key','after','near','alive','gone'])if(raw[key]!==undefined)op[key]=raw[key]
     if(op.incoming!==undefined&&typeof op.incoming!=='boolean')return 'Строка '+raw.line+' · Неизвестный поиск цели'
     if(op.home!==undefined&&(op.home!==true||op.nearest!==undefined))return 'Строка '+raw.line+' · Выберите одну цель поворота'
     const known=op as unknown as Instruction,issue=checkOp(known)
@@ -151,10 +158,38 @@ export function readProgram(value:unknown):Program|string{
     ops.push(known)
   }
   if(!ops.some(op=>op.op==='create'||op.op==='dash'))return 'Добавьте создание снаряда или рывок'
-  for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&op.event!=='hit'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
-    return 'Строка '+op.line+' · Нет создания снаряда '+op.handle
-  return {version:VERSION,ops}
+  const lost=orphan(ops)??late(ops)
+  return lost?'Строка '+lost.line+' · '+lost.reason:{version:VERSION,ops}
 }
+
+// Input commands and conditions need a round that somebody creates.
+export function orphan(ops:Instruction[]){
+  const made=new Set(ops.filter(op=>op.op==='create').map(op=>op.handle))
+  for(const op of ops){
+    if(op.event==='tick'||op.event==='hit')continue
+    const name=[op.op==='dash'?undefined:op.handle,watched(op)].find(n=>n!==undefined&&!made.has(n))
+    if(name!==undefined)return {line:op.line,reason:'Нет создания снаряда '+name}
+  }
+}
+export const watched=(op:Guard)=>op.alive??op.gone
+// After these commands the name means another round or none at all.
+export const renames=(op:Instruction,name:string)=>op.handle===name&&['create','split','burst','jump'].includes(op.op)
+export const LATE='Проверьте alive до команд, которые создают или убирают этот снаряд. Для второго случая есть else.'
+// Conditions are checked once, when the event begins. Text that checks a round after
+// changing it would promise something else. Neighbours that watch one round are an if with else.
+function late(ops:Instruction[]){
+  const near=(a:Instruction,b?:Instruction)=>b&&a.event===b.event&&a.key===b.key
+  for(const [i,op] of ops.entries()){
+    const name=watched(op)
+    if(name===undefined)continue
+    let first=i
+    while(near(op,ops[first-1])&&watched(ops[first-1])===name)first--
+    if(ops.slice(0,first).some(o=>near(op,o)&&renames(o,name)))return {line:op.line,reason:LATE}
+  }
+}
+// The names the author's commands can reach right now.
+export const live=(shots:Shot[],owner:number)=>new Set(shots.flatMap(s=>s.owner===owner&&s.handle!==undefined?[s.handle]:[]))
+const met=(op:Guard,names:ReadonlySet<string>)=>op.alive!==undefined?names.has(op.alive):op.gone===undefined||!names.has(op.gone)
 
 // What all programs see in one step. With live positions a hero would react to the
 // dash of a smaller ID at once and to the dash of a larger one a step later.
@@ -198,10 +233,23 @@ export function shove(w:World,{moves}:Seen){
 }
 
 // Energy of the hero that one press, hold step or release can ask for at most.
-export function actionCost(program:Program,key:LabKey){
-  const costs=(['press','hold','release'] as const).map(event=>program.ops.reduce((n,op)=>
-    n+(op.key!==key||op.event!==event?0:op.op==='create'?launchCost(op):op.op==='charge'?Math.ceil(op.rate/HZ):
-      op.op==='dash'?price(op.range):op.op==='jump'?JUMP_COST:0),0))
+// With the names on the field only the commands that would run now count.
+export function actionCost(program:Program,key:LabKey,names?:ReadonlySet<string>){
+  const costs=(['press','hold','release'] as const).map(event=>{
+    let sum=0
+    // Of an if and its else only one runs.
+    const pairs=new Map<string,[number,number]>()
+    for(const op of program.ops){
+      if(op.key!==key||op.event!==event||names&&!met(op,names))continue
+      const cost=op.op==='create'?launchCost(op):op.op==='charge'?Math.ceil(op.rate/HZ):
+        op.op==='dash'?price(op.range):op.op==='jump'?JUMP_COST:0,name=watched(op)
+      if(name===undefined){sum+=cost;continue}
+      const pair=pairs.get(name)??[0,0]
+      pair[Number(op.gone!==undefined)]+=cost
+      pairs.set(name,pair)
+    }
+    return [...pairs.values()].reduce((n,pair)=>n+Math.max(...pair),sum)
+  })
   return Math.max(...costs)
 }
 
@@ -211,7 +259,8 @@ function trigger(down:boolean,wasDown:boolean){
 
 export function dashPreview(program:Program,start:Point,input:Input,shots:Shot[]=[],held=false){
   // A button that is already down can only be released, and that may be another move.
-  const moves=program.ops.filter(op=>(op.op==='dash'||op.op==='jump')&&op.key==='Space')
+  const names=live(shots,0)
+  const moves=program.ops.filter(op=>(op.op==='dash'||op.op==='jump')&&op.key==='Space'&&met(op,names))
   const action=moves.find(op=>op.event===(held?'release':'press'))??moves[0]
   if(!action)return
   let path,wait=0
@@ -225,7 +274,7 @@ export function dashPreview(program:Program,start:Point,input:Input,shots:Shot[]
   }
   let total=path.cost
   for(const op of program.ops){
-    if(op.key===action.key&&op.event===action.event&&op.op==='create')total+=launchCost(op)
+    if(op.key===action.key&&op.event===action.event&&op.op==='create'&&met(op,names))total+=launchCost(op)
   }
   return {...path,total,wait}
 }
@@ -245,7 +294,8 @@ export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number,
   // Like the arena, let the skill act first. Each control has its own transaction.
   for(const key of ['Space','LMB'] as const){
     if(!actions[key])continue
-    const active=program.ops.filter(op=>op.event===actions[key]&&op.key===key)
+    const names=live(w.shots,me.id)
+    const active=program.ops.filter(op=>op.event===actions[key]&&op.key===key&&met(op,names))
     if(active.length)oldCount=commit(w,lab,me,input,active,oldCount,seen)??oldCount
   }
   const tick=program.ops.filter(op=>op.event==='tick')

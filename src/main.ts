@@ -3,7 +3,7 @@ import './style.css'
 import {workshop} from './workshop.ts'
 import { HZ, idle, kits, abilityName, shotCost, SKILL_COOLDOWN, payloadCost } from './abilities.ts'
 import { step, create, createBattle, changeProgram, bots, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
-import { actionCost, dashPreview, type Program } from './lab.ts'
+import { actionCost, dashPreview, live, type Program } from './lab.ts'
 import { Controls, defaults, actions } from './controls.ts'
 import { hear, toggleSound, unlock } from './audio.ts'
 import { docks, DOCK_RADIUS, distance } from './map.ts'
@@ -432,7 +432,8 @@ function hud(now:number){
   }
   text('health',me.hp);text('charge',Math.floor(me.energy))
   el('hp').style.width=me.hp+'%';el('energy').style.width=me.energy+'%'
-  const gun=code?actionCost(code.program,'LMB'):shotCost(me.kit),skill=code?actionCost(code.program,'Space'):payloadCost(me.kit)
+  const flying=code&&live(world.shots,0)
+  const gun=code?actionCost(code.program,'LMB',flying):shotCost(me.kit),skill=code?actionCost(code.program,'Space',flying):payloadCost(me.kit)
   const uses=(key:string)=>!code||code.program.ops.some(op=>op.key===key&&op.event!=='tick')
   el('shoot').parentElement!.hidden=!uses('LMB')
   el('dash').parentElement!.hidden=!uses('Space')

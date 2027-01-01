@@ -1,4 +1,4 @@
-"""Сборщик программ FORK Lab на Python. Выдаёт тот же IR версии 10, что и редактор.
+"""Сборщик программ FORK Lab на Python. Выдаёт тот же IR версии 11, что и редактор.
 
 Запускать только свои файлы. Код выполняется при сборке, в игру попадает JSON.
 """
@@ -88,6 +88,13 @@ class Shot:
     def near(self, radius):
         return self._program._guard(near=radius)
 
+    # Снаряд на поле или его нет. Проверяется один раз, в начале события.
+    def alive(self):
+        return self._program._watch(alive=self._name)
+
+    def gone(self):
+        return self._program._watch(gone=self._name)
+
 
 class _Block:
     def __init__(self, program, **change):
@@ -121,6 +128,13 @@ class Program:
         # Второе такое же условие молча заменило бы первое.
         if any(key in self._context for key in change):
             raise ValueError("Условие уже задано снаружи")
+        return _Block(self, **change)
+
+    def _watch(self, **change):
+        if self._context.get("event") not in ("press", "hold", "release"):
+            raise ValueError("Условия alive и gone доступны только в press, hold и release")
+        if "alive" in self._context or "gone" in self._context:
+            raise ValueError("Условия alive и gone нельзя вкладывать")
         return _Block(self, **change)
 
     def _emit(self, op, handle, **args):
@@ -161,4 +175,4 @@ class Program:
         self._emit("jump", shot._name)
 
     def json(self):
-        return json.dumps({"version": 10, "ops": self._ops}, separators=(",", ":"))
+        return json.dumps({"version": 11, "ops": self._ops}, separators=(",", ":"))

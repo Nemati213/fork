@@ -1,7 +1,7 @@
 import {parse,type Node,type Expression,type Statement} from 'acorn'
 import {choices,kind} from './answers.ts'
 import {dashDirections} from './abilities.ts'
-import {checkOp,limits,MAX_OPS,VERSION,type Program,type Trigger,type Guard,type LabKey} from './lab.ts'
+import {checkOp,LATE,limits,MAX_OPS,orphan,renames,VERSION,watched,type Program,type Trigger,type Guard,type LabKey} from './lab.ts'
 
 type Context=Guard & {key?:LabKey}
 
@@ -252,6 +252,55 @@ on.press("LMB", () => {
 on.release("LMB", () => {
   self.jump(wing)
   second = projectile.create({ speed: 650, energy: 22 })
+})`],
+  ['Мина по кнопке',`let mine, shot
+
+on.press("Space", () => {
+  // Второе нажатие взрывает мину.
+  if (mine.alive) mine.burst()
+  else {
+    mine = projectile.create({ speed: 80, energy: 40 })
+    mine.stop()
+  }
+})
+
+on.press("LMB", () => {
+  shot = projectile.create({ speed: 620, energy: 22 })
+})`],
+  ['Метка возврата',`let mark, shot
+
+on.press("Space", () => {
+  // Второе нажатие возвращает к метке.
+  if (mark.alive) self.jump(mark)
+  else {
+    mark = projectile.create({ speed: 80, energy: 3 })
+    mark.stop()
+  }
+})
+
+on.press("LMB", () => {
+  shot = projectile.create({ speed: 620, energy: 24 })
+})`],
+  ['Выстрел из засады',`let ball
+
+on.press("LMB", () => {
+  // Оставь шар, отойди и нажми ещё раз.
+  if (ball.alive) ball.launch(800)
+  else {
+    ball = projectile.create({ speed: 80, energy: 42 })
+    ball.stop()
+  }
+})`],
+  ['Автомат',`let shot
+const power = param(12, 6, 30)
+
+on.press("LMB", () => {
+  shot = projectile.create({ speed: 800, energy: power })
+})
+
+on.hold("LMB", () => {
+  // Чем ближе цель, тем чаще выстрелы.
+  if (!shot.alive) shot = projectile.create({ speed: 800, energy: power })
 })`],
   ['Рывок и мина',`let mine, shot
 
@@ -510,9 +559,20 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     for(const stmt of body){
       if(stmt.type==='EmptyStatement')continue
       if(stmt.type==='ExpressionStatement'){emit(stmt.expression,event,param,guard);continue}
-      if(!param||stmt.type!=='IfStatement'||stmt.alternate)
-        return fail(stmt,'Используйте команды API. Условия if без else доступны в on.tick и on.hit')
-      const {test,consequent}=stmt
+      if(stmt.type!=='IfStatement')return fail(stmt,'Используйте команды API и условия if')
+      const {test,consequent,alternate}=stmt
+      const inner=(s:Statement)=>s.type==='BlockStatement'?s.body:[s]
+      if(!param){
+        const not=test.type==='UnaryExpression'&&test.operator==='!',[name,field]=member(not?test.argument:test)
+        if(field!=='alive'||!handles.has(name))return fail(test,'Ожидается снаряд.alive или !снаряд.alive')
+        if(watched(guard)!==undefined)return fail(stmt,'Условия alive нельзя вкладывать друг в друга')
+        if(ops.some(op=>op.event===event&&op.key===guard.key&&renames(op,name)))return fail(test,LATE)
+        const yes={...guard,alive:name},no={...guard,gone:name}
+        statements(inner(consequent),event,param,not?no:yes)
+        if(alternate)statements(inner(alternate),event,param,not?yes:no)
+        continue
+      }
+      if(alternate)return fail(alternate,'В on.tick и on.hit условия без else')
       const next={...guard}
       if(test.type==='BinaryExpression'&&test.operator==='>='&&test.left.type!=='PrivateIdentifier'&&
         member(test.left).join('.')===param+'.age'&&guard.after===undefined&&guard.near===undefined){
@@ -522,7 +582,7 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
         if(object!==param||method!=='near'||args.length!==1)return fail(test,'Ожидается '+param+'.near(радиус)')
         next.near=number(args[0])
       }else return fail(test,'Доступны '+param+'.age >= миллисекунды и '+param+'.near(радиус)')
-      const children=consequent.type==='BlockStatement'?consequent.body:[consequent]
+      const children=inner(consequent)
       if(next.near!==undefined&&children.length!==1)return fail(consequent,'Для проверки near укажите одно действие')
       statements(children,event,param,next)
     }
@@ -565,7 +625,7 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     else emit(fn.body,method as Trigger,param,context)
   }
   if(!ops.some(op=>op.op==='create'||op.op==='dash'))throw new LabError(1,'Добавьте projectile.create или self.dash')
-  for(const op of ops)if(op.op!=='dash'&&op.event!=='tick'&&op.event!=='hit'&&!ops.some(c=>c.op==='create'&&c.handle===op.handle))
-    throw new LabError(op.line,'Нет создания снаряда '+op.handle)
+  const lost=orphan(ops)
+  if(lost)throw new LabError(lost.line,lost.reason)
   return {version:VERSION,ops}
 }

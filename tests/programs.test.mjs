@@ -37,7 +37,7 @@ test('every value of a slider must be playable, errors name the param line',()=>
   bad(Array.from({length:7},(_,i)=>`const a${i} = param(1, 0, 2)`).join('\n')+'\n'+starter,7,/Максимум/)
   const {min,max,name}=paramsOf(tuned)[0]
   for(let v=min;v<=max;v++)assert.equal(compile(withParam(tuned,paramsOf(tuned)[0],v)).ops[1].spread,v,name)
-  assert.equal(samples.filter(([,s])=>paramsOf(s).length).length,7)
+  assert.equal(samples.filter(([,s])=>paramsOf(s).length).length,8)
 })
 
 test('the shelf survives damage, keeps names unique and never drops other programs',()=>{
