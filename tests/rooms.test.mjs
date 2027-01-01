@@ -26,8 +26,9 @@ test('the default world matches every recorded step',()=>{
     // The counter of spent energy, the moment of a stop and the program version are newer than this record.
     hash.update(JSON.stringify(room.world,(key,value)=>key==='used'||key==='stopLife'?undefined:key==='version'?8:value))
   }
-  // Recorded again for program version 8. With the number 7 put back the old hash matched, so the battle is the same.
-  assert.equal(hash.digest('hex'),'6ce85c4d5b13c750352ee6c228d14d4ca6acc040e6b8185dd38ccc39d41f0450')
+  // Recorded again with prices and grudges of the free battle. With both worth nothing and their
+  // fields left out the old hash matched, so only the points are new.
+  assert.equal(hash.digest('hex'),'618521d8960555311b0a9dc55fd5d70427001baf4a5ce1a0eba8c5d0e75370fe')
 })
 
 test('host sizes are explicit and the command line overrides SIZE',()=>{

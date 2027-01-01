@@ -1,7 +1,7 @@
 import {angle, along, distance, valid, obstruction, contact, R, type Point} from './map.ts'
 import {type Kit, type Input, type Wave, HZ, BLAST, slots, idle, kits, plan, validInput} from './abilities.ts'
 import {camps, DEFAULT_HEROES, supplies, crystals, collector, spawnNear, updateSupplies, type Supply,
-  CRATE_RADIUS, REFILL, KILL_VALUE, CRATE_VALUE} from './arena.ts'
+  CRATE_RADIUS, REFILL, KILL_VALUE, CRATE_VALUE, REVENGE, bounty} from './arena.ts'
 import {spawn, pathOf, finishStep, BULLET, type Shot} from './flight.ts'
 import {DOSE,DRIP,labStarts,land,look,MAX_POISON,pace,runLab,shove,stronger,type LabState,type Landing,type Program,type Slow} from './lab.ts'
 import {resolveFields} from './lab-fields.ts'
@@ -18,13 +18,17 @@ export type Mode='free'|'round'|'range'
 type Event=Wave & {owner:number,due:number}
 export type Effect={kind:'blast'|'split'|'hit'|'burst'|'dash'|'jump'|'shot'|'pickup'|'wall'|'open'|'repair'|'chip'|'block',id:number,p:Point,end?:Point,amount?:number,
   // How much of the amount is poison.
-  poison?:number,source?:number,aim?:number,parts?:[number,number][]}
+  poison?:number,source?:number,aim?:number,parts?:[number,number][],
+  // What the winner of a fight in the free battle got, and whether he had a score to settle.
+  points?:number,revenge?:boolean}
 export type Hero={
   id:number,p:Point,prev:Point,aim:number,kit:Kit,hp:number,energy:number,
   cool:number,dashCool:number,held:boolean,score:number,kills:number,
   dead:number,killer:number,shield:number,flash:number,error:string,hurt:number,zoneTicks:number,
   // Left by hits of Lab programs: the share of speed lost and poison per attacker.
-  slow?:Slow,poison?:[owner:number,left:number][]
+  slow?:Slow,poison?:[owner:number,left:number][],
+  // Victories since the last death, and the hero who caused it. Only the free battle counts them.
+  streak?:number,grudge?:number
 }
 export type World={
   tick:number,mode:Mode,range:boolean,zone:Point,heroes:Hero[],shots:Shot[],queue:Event[],crates:Supply[],
@@ -276,6 +280,9 @@ function impacts(w:World,oldCount:number){
     }
   }
   settle(w,landings)
+  // Two heroes may end each other in one step. Prices and grudges are those from before it.
+  const before=new Map(w.heroes.map(h=>[h.id,{price:bounty(h.streak),grudge:h.grudge}]))
+  const won=new Map<Hero,number>(),fallen:Hero[]=[]
   for(const [h,hits] of damage){
     const sum=(parts?:Map<number,number>)=>[...parts?.values()??[]].reduce((a,b)=>a+b,0)
     const drips=dripped.get(h),amount=sum(hits),poison=sum(drips)
@@ -291,11 +298,21 @@ function impacts(w:World,oldCount:number){
       if(!h.id&&w.rivals)w.beaten=w.rivals[h.killer]
       const killer=w.heroes[h.killer]
       killer.kills++
-      if(w.mode==='free')killer.score+=KILL_VALUE
+      const due:Partial<Effect>={}
+      if(w.mode==='free'){
+        const revenge=before.get(killer.id)!.grudge===h.id
+        due.points=KILL_VALUE+before.get(h.id)!.price+(revenge?REVENGE:0)
+        if(revenge){due.revenge=true;delete killer.grudge}
+        killer.score+=due.points
+        won.set(killer,(won.get(killer)??0)+1)
+        fallen.push(h)
+      }
       w.queue=w.queue.filter(e=>e.owner!==h.id)
-      w.effects.push({kind:'burst',id:h.id,p:h.p,source:killer.id})
+      w.effects.push({kind:'burst',id:h.id,p:h.p,source:killer.id,...due})
     }
   }
+  for(const [h,n] of won)h.streak=(h.streak??0)+n
+  for(const h of fallen){delete h.streak;h.grudge=h.killer}
 }
 
 // All hits of a step count together, so neither their order nor hero numbers matter.

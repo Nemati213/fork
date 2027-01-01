@@ -1,5 +1,5 @@
 import {angle, along, distance, X,Y, walls, docks, DOCK_RADIUS, type Point, type Wall} from './map.ts'
-import {CRATE_HP,type Supply} from './arena.ts'
+import {bounty,CRATE_HP,REVENGE,type Supply} from './arena.ts'
 import {ZONE,BULLET,type World,type Hero,type Effect} from './world.ts'
 import {BLAST,HZ,volley,type Kit} from './abilities.ts'
 import {satellite,spawn,traceShot} from './flight.ts'
@@ -256,6 +256,16 @@ function robot(h:Hero,w:World,t:number,p:Point){
   // In a battle with code it helps to know what the rival is going to do.
   if(w.rivals?.[i]&&!w.caption)label(w.rivals[i],0,above-19,13,'#7240bf')
   if(!i)path([-8,above-25,8,above-25,0,above-16],colors[i],'white',2)
+  // What this head is worth on top of an ordinary victory.
+  const price=bounty(h.streak),debt=i&&w.heroes[0].grudge===i?REVENGE:0
+  if(price+debt){
+    const y=above-(i?(w.rivals?.[i]?40:23):38)
+    c.save();c.translate(-20,y-5)
+    if(price)path([-10,6,-11,-6,-5,-1,0,-9,5,-1,11,-6,10,6],'#ffc62e','#a8660b',2)
+    else for(const s of [-1,1])path([-7*s,-7,7*s,7],'','#cc344e',3.4)
+    c.restore()
+    label('+'+(price+debt),11,y,16,price?'#a8660b':'#cc344e')
+  }
   const hy=target?40:50
   rect(-28,hy,56,8,4,ink,'white',1.8)
   rect(-26,hy+2,52*h.hp/100,4,2,h.poison?'#7ccf37':i?colors[i]:'#3cde95')
@@ -352,7 +362,7 @@ function minimap(w:World){
   const a=width/zoom,b=height/zoom
   m.strokeStyle='#7393c0';m.lineWidth=13
   m.strokeRect(camera.x-a/2,camera.y-b/2,a,b)
-  for(const h of w.heroes.slice().reverse())if(!h.dead)dot(h.p,h.id?65:99,colors[h.id],'white')
+  for(const h of w.heroes.slice().reverse())if(!h.dead)dot(h.p,bounty(h.streak)?118:h.id?65:99,colors[h.id],bounty(h.streak)?'#ffb400':'white')
 }
 let trace:{kit:Kit,p:Point,aim:number,lines:Path2D}|undefined
 function rangeGuide(me:Hero){

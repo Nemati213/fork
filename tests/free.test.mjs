@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {create,step,bots,ROUND,ranking} from '../src/world.ts'
-import {CRATE_HP,REFILL} from '../src/arena.ts'
+import {CRATE_HP,KILL_VALUE,REFILL,REVENGE} from '../src/arena.ts'
 import {idle, HZ} from '../src/abilities.ts'
 import {distance,docks,valid} from '../src/map.ts'
 
@@ -57,7 +57,10 @@ test('contested circle, alone bonus and combat credit persist after respawn',()=
   for(let i=0;i<HZ*2;i++)step(w,{})
   assert.equal(me.hp,100)
   assert.ok(valid(me.p))
-  assert.equal(ranking(w)[0].id,0)
+  assert.equal(me.score,110)
+  // The other one had a score to settle.
+  assert.equal(other.score,KILL_VALUE+REVENGE)
+  assert.equal(ranking(w)[0],other)
 })
 test('repair docks pause on damage and never exceed max health',()=>{
   const w=create()

@@ -4,6 +4,10 @@ import type {World,Hero} from './world.ts'
 
 export const CRATE_HP=30, CRATE_RADIUS=26, REFILL=HZ*20
 export const KILL_VALUE=100, CRATE_VALUE=25
+// Three victories without a death put a price on a head, every next one raises it, up to
+// twice the value of a fight. Whoever beats the last hero who beat him gets his due too.
+export const WANTED=3, REVENGE=50
+export const bounty=(streak=0)=>streak<WANTED?0:50*Math.min(streak-WANTED+1,4)
 export type Supply=Point & {hp:number,wait:number,loot:boolean}
 export const DEFAULT_HEROES=13
 export const camps:Point[]=[

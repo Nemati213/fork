@@ -87,6 +87,7 @@ export class Remote{
     mini.heroes=[{...snap.me,id:0,kit:me.kit,killer:swap(snap.me.killer)}]
     const {poison}=snap.me
     if(poison)mini.heroes[0].poison=poison.map(([id,left])=>[swap(id),left])
+    if(snap.me.grudge!==undefined)mini.heroes[0].grudge=swap(snap.me.grudge)
     mini.tick=snap.t
     // The full private rounds carry fractional charges and the last stop or launch.
     mini.shots=structuredClone(snap.own).map(s=>({...s,owner:0}))
@@ -142,9 +143,9 @@ export class Remote{
       const jump=Math.hypot(to[1]-from[1],to[2]-from[2])>120||from[7]&&!to[7]
       const g=jump?Number(f>=1):f,turn=Math.atan2(Math.sin(to[3]-from[3]),Math.cos(to[3]-from[3]))
       const p={x:from[1]+(to[1]-from[1])*g,y:from[2]+(to[2]-from[2])*g}
-      const [,,,,hp,score,kills,dead,shield,flash,mark=0]=f<1?from:to
+      const [,,,,hp,score,kills,dead,shield,flash,mark=0,streak]=f<1?from:to
       heroes.push({...me,id:swap(id),kit:player?.kit??me.kit,p,prev:p,aim:from[3]+turn*g,hp,score,kills,dead,shield,flash,error:'',killer:-1,
-        slow:mark%100?[mark%100,1]:undefined,poison:mark>=100?[[-1,1]]:undefined})
+        slow:mark%100?[mark%100,1]:undefined,poison:mark>=100?[[-1,1]]:undefined,streak,grudge:undefined})
     }
     const ahead=Math.max(0,Math.min(DELAY,time-a.snap.t))
     const shots=a.snap.shots.map(raw=>{

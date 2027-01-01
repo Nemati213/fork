@@ -2,6 +2,7 @@ import {HZ,idle,kits,validInput,validKit,type Input,type Kit} from './abilities.
 import {along,type Point} from './map.ts'
 import {readProgram,type LabState,type Program} from './lab.ts'
 import type {Shot} from './flight.ts'
+import {WANTED} from './arena.ts'
 import {bots,create,labState,step,type Effect,type Hero,type World} from './world.ts'
 
 // The authoritative match. It knows nothing about sockets or real time, so tests
@@ -60,7 +61,11 @@ export function unpackShots({data,extra}:PackedShots){
   return shots
 }
 // The slow in percent, plus 100 for a poisoned hero. Most rows need neither.
-const marks=(h:Hero)=>h.slow||h.poison?[(h.slow?.[0]??0)+(h.poison?100:0)]:[]
+// A hero with a price on his head adds the number of his victories.
+const marks=(h:Hero)=>{
+  const mark=(h.slow?.[0]??0)+(h.poison?100:0),streak=h.streak??0
+  return streak>=WANTED?[mark,streak]:mark?[mark]:[]
+}
 export type WireSnapshot=Omit<Snapshot,'shots'>&{
   shots:Partial<Shot>[]|PackedShots,stock?:{crates:[number,number,boolean][],gems:number[]}
 }
@@ -125,6 +130,10 @@ export class Room{
       const h=this.hero(id)
       // A player starts from zero, the bot's score does not carry over.
       h.score=h.kills=0
+      delete h.streak
+      delete h.grudge
+      // Nobody has a score to settle with a newcomer.
+      for(const o of this.world.heroes)if(o.grudge===id)delete o.grudge
       // The next step respawns the hero with full health and protection, not in the bot's last fight.
       h.dead=1
     }

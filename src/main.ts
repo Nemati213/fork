@@ -9,7 +9,7 @@ import { Controls, defaults, actions, assignable } from './controls.ts'
 import { hear, setSound, trySound, unlock } from './audio.ts'
 import { loadSettings, storeSettings, switched, turned } from './settings.ts'
 import { docks, DOCK_RADIUS, distance } from './map.ts'
-import { CRATE_VALUE, KILL_VALUE } from './arena.ts'
+import { bounty, CRATE_VALUE, KILL_VALUE, REVENGE, WANTED } from './arena.ts'
 import { Online, hostAddress } from './online.ts'
 import type { Loadout } from './room.ts'
 import { Recap } from './recap.ts'
@@ -250,7 +250,7 @@ function show(next:string){
       match.codes?
       'Герой действует по программе «'+programName+'». Бой ждёт, пока вы меняете код. После кнопки «В бой» противники и очки остаются прежними.\n\nЭнергия восстанавливается так же, как у ботов. Очки как в свободном бою.':
       world.mode==='free'?
-      'Свободный бой без таймера. Очки сохраняются после возрождения.\n\n+100 за соперника, +25 за контейнер, +10 в секунду за удержание круга в одиночку.\n\nСтреляйте по ящикам и подбирайте аптечки. На площадках с крестом ремонт начинается через 2 секунды без урона. Кристаллы дают 25 энергии.':
+      'Свободный бой без таймера. Очки сохраняются после возрождения.\n\n+100 за соперника, +25 за контейнер, +10 в секунду за удержание круга в одиночку.\n\nТри победы без гибели, и за вашу голову дают больше. За победу над тем, кто уничтожил вас последним, +50.\n\nСтреляйте по ящикам и подбирайте аптечки. На площадках с крестом ремонт начинается через 2 секунды без урона. Кристаллы дают 25 энергии.':
       'Удерживайте круг в одиночку. Побеждает тот, кто дольше контролировал зону за 90 секунд. Кристаллы дают 25 энергии.')
     keyButtons()
   }
@@ -646,7 +646,10 @@ function rewards(now:number){
   }
   if(world.mode==='free')for(const e of world.effects){
     if(e.kind==='burst'&&e.source===0){
-      reward='Уничтожен '+names[e.id]+'  +'+KILL_VALUE;rewardUntil=now+1250
+      const points=e.points??KILL_VALUE,{streak=0}=world.heroes[0]
+      reward='Уничтожен '+names[e.id]+'  +'+points+(e.revenge?' · реванш':'')+(points>KILL_VALUE+(e.revenge?REVENGE:0)?' · награда за голову':'')
+      rewardUntil=now+(points>KILL_VALUE?2200:1250)
+      if(streak>=WANTED){answer='Побед подряд: '+streak+'. За вашу голову дают +'+bounty(streak);answerUntil=rewardUntil+2500}
     }else if(e.kind==='open'&&e.id===0){
       reward='Контейнер  +'+CRATE_VALUE;rewardUntil=now+850
     }
