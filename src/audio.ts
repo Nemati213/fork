@@ -5,7 +5,10 @@ const names=['shot','hit','dash','pickup','burst'] as const
 type Cue=typeof names[number]
 const samples=new Map<Cue,AudioBuffer>()
 let ctx:AudioContext|undefined,master:GainNode|undefined
-let enabled=true
+// The loudest the game gets. The player's volume is a share of it.
+const LOUD=.45
+let enabled=true,volume=1
+const level=()=>enabled?LOUD*volume:0
 const last=new Map<string,number>()
 const data=names.map(async name=>{
   try{
@@ -22,7 +25,7 @@ export function unlock(){
       const ac=new AudioContext({latencyHint:'interactive'})
       ctx=ac
       master=ac.createGain()
-      master.gain.value=.45
+      master.gain.value=level()
       const limiter=ac.createDynamicsCompressor()
       limiter.threshold.value=-12
       limiter.ratio.value=8
@@ -35,11 +38,21 @@ export function unlock(){
     if(ctx.state==='suspended')void ctx.resume().catch(()=>{})
   }catch{enabled=false}
 }
-export function toggleSound(){
-  enabled=!enabled
-  if(enabled)unlock()
-  if(master&&ctx)master.gain.setTargetAtTime(enabled ? .45:0,ctx.currentTime,.01)
-  return enabled
+// Called on loading too, when no device may be opened yet.
+export function setSound(on:boolean,percent:number){
+  enabled=on;volume=percent/100
+  if(master&&ctx)master.gain.setTargetAtTime(level(),ctx.currentTime,.01)
+}
+// One short sound to judge a new volume by.
+export function trySound(){
+  unlock()
+  const sample=samples.get('pickup')
+  if(!ctx||!master||!enabled||!sample)return
+  const voice=ctx.createBufferSource(),gain=ctx.createGain()
+  voice.buffer=sample
+  gain.gain.value=.7
+  voice.connect(gain).connect(master)
+  voice.start()
 }
 
 export function hear(w:World){

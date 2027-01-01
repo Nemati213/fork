@@ -4,6 +4,8 @@ import {Touch} from './touch.ts'
 
 export const defaults=['KeyW','KeyA','KeyS','KeyD','Mouse0','Space','KeyF',
   'ArrowUp','ArrowLeft','ArrowDown','ArrowRight']
+// Keys a player may choose. Tab, Escape and Enter keep their own meaning.
+export const assignable=/^(Key[A-Z]|Digit[0-9]|Space|ShiftLeft|Arrow(Up|Down|Right|Left))$/
 export const actions=['Вверх','Влево','Вниз','Вправо','Залп','Навык','Залп (доп.)',
   'Огонь ↑','Огонь ←','Огонь ↓','Огонь →']
 

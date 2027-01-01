@@ -4,8 +4,9 @@ import {workshop} from './workshop.ts'
 import { HZ, idle, kits, abilityName, shotCost, SKILL_COOLDOWN, payloadCost } from './abilities.ts'
 import { step, create, createBattle, changeProgram, bots, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
 import { actionCost, dashPreview, live, type Program } from './lab.ts'
-import { Controls, defaults, actions } from './controls.ts'
-import { hear, toggleSound, unlock } from './audio.ts'
+import { Controls, defaults, actions, assignable } from './controls.ts'
+import { hear, setSound, trySound, unlock } from './audio.ts'
+import { loadSettings, storeSettings, switched, turned } from './settings.ts'
 import { docks, DOCK_RADIUS, distance } from './map.ts'
 import { CRATE_VALUE, KILL_VALUE } from './arena.ts'
 import { Online, hostAddress } from './online.ts'
@@ -50,16 +51,33 @@ const bench=workshop(kit=>{
 })
 let started=false,mode='',capture=-1,notice='',expires=0,rankingKey=''
 let reward='',rewardUntil=0,answer='',answerUntil=0
+let settings=loadSettings()
+function applySound(){
+  const {sound,volume}=settings
+  setSound(sound,volume)
+  el('sound').setAttribute('aria-pressed',String(sound))
+  el('sound').title=sound?'Выключить звук':'Включить звук'
+  el<HTMLInputElement>('volume').value=String(sound?volume:0)
+  text('volumeValue',(sound?volume:0)+'%')
+}
+function keepSettings(next:Partial<typeof settings>){
+  settings={...settings,...next}
+  storeSettings(settings)
+}
 el('sound').onclick=()=>{
-  const on=toggleSound()
-  el('sound').setAttribute('aria-pressed',String(on))
-  el('sound').title=on?'Выключить звук':'Включить звук'
+  keepSettings(switched(settings))
+  applySound()
+  if(settings.sound)unlock()
   el('sound').blur()
 }
+el('volume').oninput=()=>{keepSettings(turned(settings,Number(el<HTMLInputElement>('volume').value)));applySound()}
+el('volume').onchange=()=>trySound()
+applySound()
 const symbols:Record<string,string>={Mouse0:'ЛКМ',ArrowUp:'↑',ArrowLeft:'←',ArrowDown:'↓',ArrowRight:'→',ShiftLeft:'Shift'}
 const keyName=(key:string)=>symbols[key]??key.replace(/^Key|^Digit/,'')
 const controls=new Controls()
 const bindings=controls.bindings
+bindings.splice(0,bindings.length,...settings.keys)
 const active=()=>inLab?lab!.controls:controls
 function release(){active().clear()}
 function start(){
@@ -133,11 +151,11 @@ window.onkeydown=e=>{
     return
   }
   if(panel.open){
-    if(capture>=0 && /^(Key[A-Z]|Digit[0-9]|Space|ShiftLeft|Arrow(Up|Down|Right|Left))$/.test(e.code)){
+    if(capture>=0 && assignable.test(e.code)){
       e.preventDefault()
       const other=bindings.indexOf(e.code)
       if(other>=0)bindings[other]=bindings[capture]
-      bindings[capture]=e.code;capture=-1;keyButtons()
+      bindings[capture]=e.code;capture=-1;keepSettings({keys:[...bindings]});keyButtons()
     }
     return
   }
@@ -169,7 +187,7 @@ el('edit').onclick=el('configure').onclick=()=>{
   else show('builder')
 }
 el('close').onclick=el('resume').onclick=closePanel
-el('defaults').onclick=()=>{bindings.splice(0,bindings.length,...defaults);capture=-1;keyButtons()}
+el('defaults').onclick=()=>{bindings.splice(0,bindings.length,...defaults);capture=-1;keepSettings({keys:[...bindings]});keyButtons()}
 function keyButtons(){
   el('keys').replaceChildren(...bindings.map((code,i)=>{
     const button=document.createElement('button')
@@ -630,5 +648,7 @@ function frame(now:number){
   hud(now)
 }
 resize()
+// The hints on the screen name the player's own keys from the first frame.
+keyButtons()
 requestAnimationFrame(frame)
 if(guest&&!location.hash)el('netMode').click()
