@@ -8,8 +8,9 @@ const hues:Record<Kind,string>={create:'#ffc176',dash:'#20c9b0',jump:'#5fe0a8',t
 const events:[string,Trigger,LabKey?][]=[
   ['ЛКМ нажата','press','LMB'],['ЛКМ удерживается','hold','LMB'],['ЛКМ отпущена','release','LMB'],
   ['Space нажат','press','Space'],['Space удерживается','hold','Space'],['Space отпущен','release','Space'],
-  ['Каждый шаг, все снаряды','tick'],['Каждый шаг, снаряды ЛКМ','tick','LMB'],['Каждый шаг, снаряды Space','tick','Space'],
-  ['Попадание, все снаряды','hit'],['Попадание, снаряды ЛКМ','hit','LMB'],['Попадание, снаряды Space','hit','Space']]
+  ['E нажата','press','E'],['E удерживается','hold','E'],['E отпущена','release','E'],
+  ['Каждый шаг, все снаряды','tick'],['Каждый шаг, снаряды ЛКМ','tick','LMB'],['Каждый шаг, снаряды Space','tick','Space'],['Каждый шаг, снаряды E','tick','E'],
+  ['Попадание, все снаряды','hit'],['Попадание, снаряды ЛКМ','hit','LMB'],['Попадание, снаряды Space','hit','Space'],['Попадание, снаряды E','hit','E']]
 const directions={move:'По ходу движения',aim:'К прицелу',back:'Назад от прицела',left:'Влево от прицела',right:'Вправо от прицела'}
 const targets={cursor:'К курсору',nearest:'К ближайшему противнику',incoming:'К чужому выстрелу',home:'К своему герою'}
 const modes={absorb:'Поглощает выстрелы',reflect:'Отражает выстрелы'}

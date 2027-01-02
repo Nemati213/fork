@@ -1,7 +1,7 @@
 import {parse,type Node,type Expression,type Statement} from 'acorn'
 import {choices,kind} from './answers.ts'
 import {dashDirections} from './abilities.ts'
-import {checkOp,LATE,limits,MAX_OPS,orphan,renames,VERSION,watched,type Program,type Trigger,type Guard,type LabKey} from './lab.ts'
+import {checkOp,labKeys,LATE,limits,MAX_OPS,orphan,renames,VERSION,watched,type Program,type Trigger,type Guard,type LabKey} from './lab.ts'
 
 type Context=Guard & {key?:LabKey}
 
@@ -363,6 +363,62 @@ on.hold("Space", () => {
 
 on.press("LMB", () => {
   bolt = projectile.create({ speed: 720, energy: 24 })
+})`],
+  ['Три кнопки',`let shot, shield
+
+on.press("LMB", () => {
+  shot = projectile.create({ speed: 620, energy: 24 })
+})
+
+on.press("Space", () => {
+  self.dash("move", 150)
+})
+
+on.press("E", () => {
+  // Выручит, пока рывок заряжается.
+  shield = projectile.create({ speed: 80, energy: 40 })
+  shield.stop()
+  shield.field(80, "reflect")
+})`],
+  ['Ледяной налёт',`let ice, blast
+
+on.press("E", () => {
+  // Сначала замедли врага.
+  ice = projectile.create({ speed: 620, energy: 18 })
+})
+
+on.hit("E", p => {
+  p.slow(50, 1500)
+})
+
+on.press("Space", () => {
+  // Потом догони рывком.
+  self.dash("aim", 170)
+})
+
+on.press("LMB", () => {
+  // И стреляй в упор.
+  blast = projectile.create({ speed: 300, energy: 35 })
+  blast.split(7, 36)
+})`],
+  ['Капкан',`let mine, shot
+
+on.press("Space", () => {
+  // Первое нажатие ставит мину, второе взрывает.
+  if (mine.alive) mine.burst()
+  else {
+    mine = projectile.create({ speed: 80, energy: 45 })
+    mine.stop()
+  }
+})
+
+on.hold("E", () => {
+  // Держи E, и мина потянет врагов к себе.
+  mine.push(200, -170)
+})
+
+on.press("LMB", () => {
+  shot = projectile.create({ speed: 620, energy: 20 })
 })`]
 ]
 
@@ -607,8 +663,8 @@ function build(source:string,params:Param[],values:Record<string,number>={}):Pro
     if(fn?.type!=='ArrowFunctionExpression'||fn.async)return fail(node,'Ожидается стрелочная функция')
     const context:Context={}
     if(!own||args.length!==1){
-      const key=args[0].type==='Literal'?args[0].value:null
-      if(args.length!==2||(key!=='LMB'&&key!=='Space'))return fail(node,'Укажите клавишу "LMB" или "Space"')
+      const requested=args[0].type==='Literal'?args[0].value:null,key=labKeys.find(k=>k===requested)
+      if(args.length!==2||!key)return fail(node,'Укажите клавишу "LMB", "Space" или "E"')
       context.key=key
     }
     let param:string|undefined

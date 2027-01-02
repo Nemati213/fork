@@ -14,7 +14,7 @@ export function replays(n){
       const a=createBattle(compile(code)),b=createBattle(compile(code))
       for(let i=0;i<HZ*12;i++){
         const me=a.heroes[0].p
-        const input={...idle,x:Math.cos(i/90),y:Math.sin(i/70),aim:i/40,fire:i%50<25,dash:i%90<4,
+        const input={...idle,x:Math.cos(i/90),y:Math.sin(i/70),aim:i/40,fire:i%50<25,dash:i%90<4,...(i%70<20&&{extra:true}),
           cursor:{x:me.x+300*Math.cos(i/40),y:me.y+300*Math.sin(i/40)}}
         step(a,{...bots(a),0:input})
         if(i%7===0)b.heroes.reverse()

@@ -4,7 +4,8 @@ export const HZ=60, MAX_SHOTS=36, MAX_EVENTS=3, BLAST=92
 // A walking hero moves this far in one step.
 export const WALK=4.7
 export const SHOT_LIFE=44, SPLIT_AT=10, SKILL_COOLDOWN=66
-export type Input={x:number,y:number,aim:number,fire:boolean,dash:boolean,cursor?:Point,cancelHeld?:boolean}
+// extra is the third button. Only programs use it, so it is absent unless it is down.
+export type Input={x:number,y:number,aim:number,fire:boolean,dash:boolean,extra?:boolean,cursor?:Point,cancelHeld?:boolean}
 export const idle:Input={x:0,y:0,aim:0,fire:false,dash:false}
 export type Kit={
   name:string, spread:number, count:number, range:number,
@@ -48,7 +49,8 @@ export function dashPath(start:Point,i:Input,direction:DashDirection,range:numbe
   return {end,length,cost:price(Math.round(length*1000)/1000)}
 }
 export const validInput=(i:Input)=>[i.x,i.y,i.aim].every(Number.isFinite) &&
-  Math.abs(i.x)<=1 && Math.abs(i.y)<=1 && typeof i.dash==='boolean' && typeof i.fire==='boolean'
+  Math.abs(i.x)<=1 && Math.abs(i.y)<=1 && typeof i.dash==='boolean' && typeof i.fire==='boolean' &&
+  (i.extra===undefined||typeof i.extra==='boolean')
 
 const integer=(n:number,min:number,max:number)=>Number.isInteger(n)&&n>=min&&n<=max
 export const slots=(s:Pick<Packet,'split'>)=>s.split?2:1

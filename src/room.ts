@@ -15,7 +15,7 @@ export type Loadout={kit:Kit}|{program:Program,title:string,open?:boolean}
 // A held seat of a disconnected player is driven by a bot and shown as one.
 export type Player={id:number,name:string,kit:Kit,title:string,human:boolean,giant?:true}
 export type Snapshot={
-  t:number,ack:number,me:Omit<Hero,'kit'>,code?:Pick<LabState,'down'|'spaceDown'|'error'|'notice'|'blocked'|'spent'|'used'>,
+  t:number,ack:number,me:Omit<Hero,'kit'>,code?:Pick<LabState,'down'|'spaceDown'|'extraDown'|'error'|'notice'|'blocked'|'spent'|'used'>,
   own:Shot[],queue:World['queue'],others:number[][],shots:Partial<Shot>[],zone:Point,control:number,
   // Supplies change rarely. They are sent when they do and with the first snapshot.
   supplies?:Pick<World,'crates'|'gems'>,effects:Effect[],
@@ -79,7 +79,7 @@ const plain=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!
 
 export function readInput(raw:unknown):Sent|undefined{
   if(!plain(raw)||!Number.isSafeInteger(raw.seq)||(raw.seq as number)<1)return
-  const {seq,x,y,aim,fire,dash,cursor,cancelHeld}=raw as Sent
+  const {seq,x,y,aim,fire,dash,extra,cursor,cancelHeld}=raw as Sent
   const input:Sent={seq,x,y,aim,fire,dash}
   // A huge angle is valid for the simulation but not for rounding and JSON.
   if(!validInput(input)||Math.abs(aim)>1000)return
@@ -87,6 +87,7 @@ export function readInput(raw:unknown):Sent|undefined{
     if(!plain(cursor)||![cursor.x,cursor.y].every(v=>Number.isFinite(v)&&Math.abs(v)<1e5))return
     input.cursor={x:cursor.x,y:cursor.y}
   }
+  if(extra===true)input.extra=true
   if(cancelHeld===true)input.cancelHeld=true
   return input
 }
@@ -198,9 +199,9 @@ export class Room{
   // Merge two inputs into one step. Extra packets never buy extra movement.
   // Prefer a pair with equal buttons, so a release and a new press both survive.
   fold(seat:Seat){
-    const q=seat.queue,i=Math.max(0,q.findIndex((a,i)=>i+1<q.length&&a.fire===q[i+1].fire&&a.dash===q[i+1].dash))
+    const q=seat.queue,i=Math.max(0,q.findIndex((a,i)=>i+1<q.length&&a.fire===q[i+1].fire&&a.dash===q[i+1].dash&&a.extra===q[i+1].extra))
     const [a,b]=[q[i],q[i+1]]
-    q.splice(i,2,{...b,fire:a.fire||b.fire,dash:a.dash||b.dash,...(a.cancelHeld||b.cancelHeld?{cancelHeld:true}:{})})
+    q.splice(i,2,{...b,fire:a.fire||b.fire,dash:a.dash||b.dash,...(a.extra&&{extra:true}),...(a.cancelHeld||b.cancelHeld?{cancelHeld:true}:{})})
   }
   next(seat:Seat):Input{
     // A queue that never empties is only added delay. Shorten it slowly.
@@ -274,7 +275,7 @@ export class Room{
     seat.stocked=stock
     return {
       t:w.tick,ack:seat.ack,me,queue:w.queue.filter(e=>e.owner===id),own:w.shots.filter(s=>s.owner===id),effects,
-      ...(code?{code:{down:code.down,spaceDown:code.spaceDown,error:code.error,notice:code.notice,blocked:code.blocked,spent:code.spent,used:code.used}}:{}),
+      ...(code?{code:{down:code.down,spaceDown:code.spaceDown,extraDown:code.extraDown,error:code.error,notice:code.notice,blocked:code.blocked,spent:code.spent,used:code.used}}:{}),
       zone:w.zone,control:w.control,gear,...(lesson===undefined?{}:{lesson}),...(fresh?{supplies:{crates:w.crates,gems:w.gems}}:{})
     }
   }

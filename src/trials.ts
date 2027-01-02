@@ -131,10 +131,10 @@ export class Attempt{
     if(ring)this.world.ring=ring
   }
   step(input:Input){
-    const {trial,world,run}=this,{lab}=world
-    const waiting=trial.waits&&!run.ticks&&!input.fire&&!input.dash
+    const {trial,world,run}=this,{lab}=world,pressed=input.fire||input.dash||input.extra
+    const waiting=trial.waits&&!run.ticks&&!pressed
     lab!.armed=!!trial.armed&&!waiting
-    run.quiet=input.fire||input.dash?0:run.quiet+1
+    run.quiet=pressed?0:run.quiet+1
     step(world,{0:trial.still?{...input,x:0,y:0}:input,...(waiting?{2:idle}:trial.act?.(world,run))})
     if(waiting||this.lost||this.mark)return
     run.ticks++

@@ -15,7 +15,7 @@ function play(program){
   const w=createBattle(program),log=[]
   for(let i=0;i<HZ*30;i++){
     const me=w.heroes[0].p
-    step(w,{...bots(w),0:{...idle,x:Math.cos(i/90),y:Math.sin(i/70),aim:i/40,fire:i%50<25,dash:i%90<4,
+    step(w,{...bots(w),0:{...idle,x:Math.cos(i/90),y:Math.sin(i/70),aim:i/40,fire:i%50<25,dash:i%90<4,extra:i%70<20,
       cursor:{x:me.x+300*Math.cos(i/40),y:me.y+300*Math.sin(i/40)}}})
     if(i%30===0)log.push([w.heroes.map(h=>[h.p.x,h.p.y,h.hp,h.energy,h.score]),w.shots.map(s=>[s.p.x,s.p.y,s.power])])
   }

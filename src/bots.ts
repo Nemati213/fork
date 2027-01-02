@@ -1,7 +1,8 @@
 import {angle,along,contact,distance,docks,obstruction,R,valid,walls,type Point} from './map.ts'
 import {abilityCost,BLAST,idle,shotCost,type Input} from './abilities.ts'
 import {GIANT_R} from './giant.ts'
-import {actionCost,jumpWait,live} from './lab.ts'
+import type {Shot} from './flight.ts'
+import {actionCost,jumpWait,live,type LabKey,type Program} from './lab.ts'
 import {REGEN,type World,type Hero} from './world.ts'
 
 function nearest<T extends Point>(p:Point,points:T[],limit=Infinity){
@@ -53,6 +54,47 @@ function prowl(w:World,h:Hero):Input{
 }
 // Bots from this far away leave their business and come to fight the boss.
 const CALL=900
+// A foreign round that is about to hit the hero or the shield around him.
+const inbound=(w:World,{id,p}:Hero,size=0)=>w.shots.find(s=>s.owner!==id&&s.speed&&
+  contact(s.p,along(s.p,s.aim,200),p,p,R+size/2)<1)
+
+// The third button of a program. It works between the shots and only with energy to spare,
+// so a bot with three buttons still shoots as often as one with two.
+const HELD=40
+function third(w:World,h:Hero,{ops}:Program,names:ReadonlySet<string>,target:Point|undefined,
+  {beat,threat,rich}:{beat:boolean,threat:boolean,rich:boolean}):boolean{
+  const own=ops.filter(op=>op.key==='E'&&op.event!=='tick'&&op.event!=='hit')
+  if(!own.length)return false
+  const down=w.codes![h.id].extraDown,round=(handle:string)=>w.shots.find(s=>s.owner===h.id&&s.handle===handle)
+  const close=(s:Shot|undefined,reach:number)=>!!s&&!!target&&distance(s.p,target)<reach
+  // A second press does something else with the round that waits on the field.
+  const second=own.find(op=>op.event==='press'&&op.alive!==undefined&&names.has(op.alive))
+  if(second){
+    if(down)return false
+    if(second.op==='jump')return threat&&!h.dashCool&&!jumpWait(round(second.handle)!)
+    return second.op==='burst'?close(round(second.handle),BLAST):beat&&!!target
+  }
+  // Holding it pulls or pushes with a round of another button.
+  const drag=own.find(op=>op.event==='hold'&&op.op==='push'&&!own.some(o=>o.op==='create'&&o.handle===op.handle))
+  if(drag?.op==='push')return close(round(drag.handle),drag.reach)
+  const leap=own.find(op=>op.op==='jump'),made=w.shots.find(s=>s.owner===h.id&&s.originKey==='E'&&s.handle!==undefined)
+  if(down){
+    if(leap?.event==='release'){
+      const anchor=round(leap.handle)
+      return !!anchor&&(jumpWait(anchor)>0||h.dashCool>1)
+    }
+    return own.some(op=>op.event!=='press')&&!!made&&w.tick-made.born!<HELD
+  }
+  if(!rich)return false
+  const field=ops.find(op=>op.op==='field'&&(op.key==='E'||op.key===undefined&&own.some(o=>o.op==='create')))
+  if(field?.op==='field')return !made&&!!inbound(w,h,field.size)
+  if(leap?.event==='press'){
+    const anchor=round(leap.handle)
+    return threat&&!h.dashCool&&!!anchor&&!jumpWait(anchor)
+  }
+  if(leap||own.some(op=>op.op==='dash'))return threat&&!h.dashCool
+  return beat&&!!target
+}
 
 // Only the hero closest to a target attacks it. Three bots used to open fire on a
 // newcomer at once and the first life lasted 1.5 seconds. Another hero takes over
@@ -106,15 +148,18 @@ function intent(w:World,h:Hero):Input{
   const input:Input={aim,x:Math.cos(walk)*pace,y:Math.sin(walk)*pace,dash:threat,fire}
   if(!rival)return input
 
-  const {program,down,spaceDown}=w.codes![id],names=live(w.shots,id)
-  const price=(key:'LMB'|'Space')=>actionCost(program,key,names)
+  const {program:full,down,spaceDown}=w.codes![id],names=live(w.shots,id)
+  const price=(key:LabKey)=>actionCost(full,key,names)
   input.cursor=target??goal
+  const more=full.ops.some(op=>op.key==='E')
+  if(more&&third(w,h,full,names,target??undefined,{beat:(clock+(period>>1))%(2*period)===0,threat,
+    rich:h.energy>=Math.min(100,price('E')+price('LMB'))}))input.extra=true
+  const program=more?{...full,ops:full.ops.filter(op=>op.key!=='E')}:full
   const field=program.ops.find(op=>op.op==='field')
   if(field){
     // A stationary mirror needs an actual incoming round. A moving field
     // can also lead an attack when the opponent holds fire.
-    const incoming=w.shots.find(s=>s.owner!==id&&s.speed&&
-      contact(s.p,along(s.p,s.aim,200),p,p,R+field.size/2)<1)
+    const incoming=inbound(w,h,field.size)
     // A field of on.tick has no key of its own, then the round that carries it tells.
     const key=field.key??(program.ops.every(op=>op.op!=='create'||op.key==='Space')?'Space':'LMB')
     if(key==='Space'){

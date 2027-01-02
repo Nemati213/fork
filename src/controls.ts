@@ -3,11 +3,11 @@ import {along,type Point} from './map.ts'
 import {Touch} from './touch.ts'
 
 export const defaults=['KeyW','KeyA','KeyS','KeyD','Mouse0','Space','KeyF',
-  'ArrowUp','ArrowLeft','ArrowDown','ArrowRight']
+  'ArrowUp','ArrowLeft','ArrowDown','ArrowRight','KeyE']
 // Keys a player may choose. Tab, Escape and Enter keep their own meaning.
 export const assignable=/^(Key[A-Z]|Digit[0-9]|Space|ShiftLeft|Arrow(Up|Down|Right|Left))$/
 export const actions=['Вверх','Влево','Вниз','Вправо','Залп','Навык','Залп (доп.)',
-  'Огонь ↑','Огонь ←','Огонь ↓','Огонь →']
+  'Огонь ↑','Огонь ←','Огонь ↓','Огонь →','Кнопка E (Lab)']
 
 // Keep presses shorter than a simulation tick. Only a fresh tap near the
 // end of a cooldown may reserve one shot, never a released held trigger.
@@ -118,6 +118,7 @@ export class Controls {
       aim:queued&&!firing?this.buffered!:direction,
       fire:!dead&&(firing||queued),dash:!!down(5)||active('DashButton')
     }
+    if(down(11)||active('ExtraButton'))input.extra=true
     if(hero)input.cursor=this.keyboardAim!==null?along(hero,input.aim,320):
       this.touch.aim!==null?along(hero,input.aim,this.touch.reach):cursor
     if(this.cancelHeld){input.cancelHeld=true;this.cancelHeld=false}

@@ -5,7 +5,7 @@ import { HZ, idle, kits, abilityName, shotCost, SKILL_COOLDOWN, payloadCost } fr
 import { step, create, createBattle, createDuel, summon, changeProgram, bots, ended, regen, ROUND, ranking, ZONE, REGEN, type World } from './world.ts'
 import { nextRule, rules } from './rules.ts'
 import { advice, easeOf, improved, LADDER_KEY, reached, readLadder, rungs, stars } from './ladder.ts'
-import { actionCost, dashPreview, live, type Program } from './lab.ts'
+import { actionCost, live, nextMove, type LabKey, type Program } from './lab.ts'
 import { Controls, defaults, actions, assignable } from './controls.ts'
 import { hear, setSound, trySound, unlock } from './audio.ts'
 import { loadSettings, storeSettings, switched, turned } from './settings.ts'
@@ -129,7 +129,7 @@ field.onpointerdown=e=>{
   if(inLab)el('labHint').hidden=true
   start()
 }
-for(const [id,code] of [['shoot','ShootButton'],['dash','DashButton'],['labSpace','DashButton']]){
+for(const [id,code] of [['shoot','ShootButton'],['dash','DashButton'],['extra','ExtraButton'],['labSpace','DashButton'],['labExtra','ExtraButton']]){
   const button=el(id)
   button.onpointerdown=e=>{
     if(e.button!==0||panel.open)return
@@ -213,6 +213,7 @@ function keyButtons(){
   }))
   el('shoot').querySelector('kbd')!.textContent=keyName(bindings[4])+' / '+keyName(bindings[6])
   el('dash').querySelector('kbd')!.textContent=keyName(bindings[5])
+  el('extra').querySelector('kbd')!.textContent=keyName(bindings[11])
   text('fireKey',keyName(bindings[4]))
   text('arrows',[8,7,9,10].map(i=>keyName(bindings[i])).join(' '))
   el('hint').querySelector('kbd')!.textContent=bindings.slice(0,4).map(keyName).join('')
@@ -548,27 +549,36 @@ function hud(now:number){
   text('mode',world.range?'Полигон':world.duel?'Ступень '+(rung+1)+(innerWidth<=480?'':' · '+rungs[rung].name):world.control===0?(free?'Зона +10/с':'Зона ваша'):contested?'Идёт спор':online?'Бой по сети':code?'Бой с кодом':free?'Свободный бой':world.rule?(innerWidth<=480?'':'Зона · ')+rules[world.rule].name:'Захват зоны')
   text('kit',code?(online&&'title' in online.loadout?online.loadout.title:programName):online&&'kit' in online.loadout?online.loadout.kit.name:me.kit.name)
   el('edit').title=code?'Изменить код в Lab (Tab)':'Мастерская (Tab)'
-  const skillName=code?(code.program.ops.some(op=>op.op==='dash'&&op.key==='Space')?'Рывок':code.program.ops.some(op=>op.op==='jump'&&op.key==='Space')?'Прыжок':'Навык'):abilityName(me.kit)
-  if(el('dashName').textContent!==skillName){
-    text('dashName',skillName)
-    el('dash').setAttribute('aria-label',skillName)
+  const pressed=(key:LabKey)=>code?code.program.ops.filter(op=>op.key===key&&op.event!=='tick'&&op.event!=='hit'):[]
+  const does=(key:LabKey,...kinds:string[])=>pressed(key).some(op=>kinds.includes(op.op))
+  const called=(key:LabKey,other:string)=>does(key,'dash')?'Рывок':does(key,'jump')?'Прыжок':does(key,'field')?'Щит':other
+  for(const [id,name] of [['dash',code?called('Space','Навык'):abilityName(me.kit)],['extra',called('E','Навык 2')]]){
+    if(el(id+'Name').textContent===name)continue
+    text(id+'Name',name)
+    el(id).setAttribute('aria-label',name)
   }
   text('health',me.hp);text('charge',Math.floor(me.energy))
   el('hp').style.width=me.hp+'%';el('energy').style.width=me.energy+'%'
   const flying=code&&live(world.shots,0)
-  const gun=code?actionCost(code.program,'LMB',flying):shotCost(me.kit),skill=code?actionCost(code.program,'Space',flying):payloadCost(me.kit)
-  const uses=(key:string)=>!code||code.program.ops.some(op=>op.key===key&&op.event!=='tick')
-  el('shoot').parentElement!.hidden=!uses('LMB')
-  el('dash').parentElement!.hidden=!uses('Space')
+  const gun=code?actionCost(code.program,'LMB',flying):shotCost(me.kit),skill=code?actionCost(code.program,'Space',flying):payloadCost(me.kit),third=code?actionCost(code.program,'E',flying):0
+  el('shoot').parentElement!.hidden=!!code&&!pressed('LMB').length
+  el('dash').parentElement!.hidden=!!code&&!pressed('Space').length
+  // Only programs have a third button.
+  el('extra').parentElement!.hidden=!pressed('E').length
   text('shootName',code?'Программа':'Залп')
-  const recharge=(gun-me.energy)/regen(world)
-  for(const [id,f] of [['shoot',Math.max(me.cool,recharge)/(code?Math.max(1,gun/REGEN):me.kit.cooldown)],['dash',me.dashCool/SKILL_COOLDOWN]] as const){
+  // How much of a button is still dark: the cooldown of a dash and a jump, or the missing energy.
+  const missing=(cost:number)=>Math.max(0,cost-me.energy)/regen(world)/Math.max(1,cost/REGEN)
+  const waits=(key:LabKey,cost:number)=>!code||does(key,'dash','jump')?me.dashCool/SKILL_COOLDOWN:missing(cost)
+  for(const [id,f] of [['shoot',code?missing(gun):Math.max(me.cool,(gun-me.energy)/regen(world))/me.kit.cooldown],
+    ['dash',waits('Space',skill)],['extra',waits('E',third)]] as const){
     el(id).querySelector('i')!.style.clipPath='inset('+Math.max(0,100-100*f)+'% 0 0)'
   }
   el('shoot').classList.toggle('empty',me.energy<gun)
   el('shoot').classList.toggle('pressed',code?code.down:me.cool>me.kit.cooldown-6)
-  el('dash').classList.toggle('pressed',me.dashCool>SKILL_COOLDOWN-6)
+  el('dash').classList.toggle('pressed',code?code.spaceDown:me.dashCool>SKILL_COOLDOWN-6)
   el('dash').classList.toggle('empty',me.energy<skill)
+  el('extra').classList.toggle('pressed',!!code?.extraDown)
+  el('extra').classList.toggle('empty',me.energy<third)
   el('hint').hidden=started||world.range
   el('touchHint').hidden=now>=hintUntil||!!me.dead||now<expires
   text('hintTab',code?'Изменить код':'Мастерская')
@@ -754,8 +764,8 @@ function frame(now:number){
     }else me.aim=aim()
   }
   field.classList.toggle('keyboard',controls.keyboardAim!==null)
-  const preview=world.codes&&dashPreview(world.codes[0].program,world.heroes[0].p,
-    {...idle,...controls.direction(),aim:controls.keyboardAim??controls.touch.aim??aim()},world.shots,world.codes[0].spaceDown)
+  const preview=world.codes&&nextMove(world.codes[0],world.heroes[0].p,
+    {...idle,...controls.direction(),aim:controls.keyboardAim??controls.touch.aim??aim()},world.shots)
   const past=panel.open||world.range?undefined:replay.show(world,acc)
   if(past){
     if(past.start)resetCamera(past.world.heroes[0].p)

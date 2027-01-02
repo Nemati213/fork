@@ -5,7 +5,9 @@ import {spawn,type Shot} from './flight.ts'
 import type {World,Hero,Effect} from './world.ts'
 
 export type Trigger='press'|'hold'|'release'|'tick'|'hit'
-export type LabKey='LMB'|'Space'
+// Buttons pressed together act in this order. Like the arena, a skill goes before the gun.
+export const labKeys=['Space','E','LMB'] as const
+export type LabKey=typeof labKeys[number]
 // alive and gone name a round of the author that must be, or must not be, on the field when
 // the event begins. A command has at most one of them.
 export type Guard={after?:number,near?:number,alive?:string,gone?:string}
@@ -23,10 +25,10 @@ type Instruction={event:Trigger,key?:LabKey,line:number,handle:string} & Guard &
   {op:'stop'|'burst'|'jump'} |
   {op:'split',count:number,spread:number}
 )
-export const VERSION=11
+export const VERSION=12
 export type Program={version:typeof VERSION,ops:Instruction[]}
 export type LabState={
-  program:Program,down:boolean,spaceDown:boolean,notice:string,error:string,armed:boolean,blocked:number,
+  program:Program,down:boolean,spaceDown:boolean,extraDown:boolean,notice:string,error:string,armed:boolean,blocked:number,
   // Energy of the last action and of the whole life of this state.
   spent:number,used:number,
   // Commands that worked in the last step, by their place in the program. Only the range asks for them.
@@ -100,7 +102,7 @@ export function checkOp(op:Instruction){
   if(!['press','hold','release','tick','hit'].includes(op.event)||typeof op.handle!=='string'||!op.handle||op.handle.length>32)
     return 'Неизвестное событие или имя снаряда'
   const own=op.event==='tick'||op.event==='hit'
-  if((!own||op.key!==undefined)&&op.key!=='LMB'&&op.key!=='Space')return 'Нужна клавиша LMB или Space'
+  if((!own||op.key!==undefined)&&!labKeys.includes(op.key!))return 'Нужна клавиша LMB, Space или E'
   if(own&&op.op==='create')return 'Создавать снаряды можно только по вводу'
   if(op.op==='charge'&&op.event!=='hold')return 'Заряжать снаряд можно только в on.hold'
   if(op.op==='launch'&&own)return 'Запуск доступен только в on.press, on.hold и on.release'
@@ -259,10 +261,10 @@ function trigger(down:boolean,wasDown:boolean){
   return down?(wasDown?'hold':'press'):wasDown?'release':null
 }
 
-export function dashPreview(program:Program,start:Point,input:Input,shots:Shot[]=[],held=false){
+export function dashPreview(program:Program,start:Point,input:Input,shots:Shot[]=[],held=false,key:LabKey='Space'){
   // A button that is already down can only be released, and that may be another move.
   const names=live(shots,0)
-  const moves=program.ops.filter(op=>(op.op==='dash'||op.op==='jump')&&op.key==='Space'&&met(op,names))
+  const moves=program.ops.filter(op=>(op.op==='dash'||op.op==='jump')&&op.key===key&&met(op,names))
   const action=moves.find(op=>op.event===(held?'release':'press'))??moves[0]
   if(!action)return
   let path,wait=0
@@ -276,25 +278,34 @@ export function dashPreview(program:Program,start:Point,input:Input,shots:Shot[]
   }
   let total=path.cost
   for(const op of program.ops){
-    if(op.key===action.key&&op.event===action.event&&op.op==='create'&&met(op,names))total+=launchCost(op)
+    if(op.key===key&&op.event===action.event&&op.op==='create'&&met(op,names))total+=launchCost(op)
   }
   return {...path,total,wait}
 }
 
+// One circle on the field shows where the hero would land. A button that is held down goes
+// first, otherwise Space does.
+export function nextMove({program,spaceDown,extraDown}:LabState,start:Point,input:Input,shots:Shot[]){
+  const space=()=>dashPreview(program,start,input,shots,spaceDown),extra=()=>dashPreview(program,start,input,shots,extraDown,'E')
+  return extraDown&&!spaceDown?extra()??space():space()??extra()
+}
+
 export function runLab(w:World,lab:LabState,me:Hero,input:Input,oldCount:number,seen=look(w)){
   const {program}=lab
-  const actions={Space:trigger(input.dash,!input.cancelHeld&&lab.spaceDown),LMB:trigger(input.fire,!input.cancelHeld&&lab.down)}
+  const actions={Space:trigger(input.dash,!input.cancelHeld&&lab.spaceDown),E:trigger(!!input.extra,!input.cancelHeld&&lab.extraDown),
+    LMB:trigger(input.fire,!input.cancelHeld&&lab.down)}
   if(lab.ran)lab.ran.length=0
   lab.down=input.fire
   lab.spaceDown=input.dash
+  lab.extraDown=!!input.extra
   if(me.dead)return
   if(program.version!==VERSION||program.ops.length>MAX_OPS){lab.error='Строка 1 · Недопустимая программа';return}
   if(program.ops.some(op=>op.event!=='tick'&&op.key&&actions[op.key]==='press')){
     lab.spent=0;lab.error='';lab.notice=''
   }
   for(const shot of w.shots)if(shot.owner===me.id&&shot.born!==undefined){delete shot.sensor;delete shot.push}
-  // Like the arena, let the skill act first. Each control has its own transaction.
-  for(const key of ['Space','LMB'] as const){
+  // Each control has its own transaction.
+  for(const key of labKeys){
     if(!actions[key])continue
     const names=live(w.shots,me.id)
     const active=program.ops.filter(op=>op.event===actions[key]&&op.key===key&&met(op,names))

@@ -23,9 +23,9 @@ test('the default world matches every recorded step',()=>{
         fire:(seq+id*7)%50<25,dash:(seq+id*11)%120<3,cursor:{x:300,y:-100}}])
     }
     room.tick()
-    // The counter of spent energy, the moment of a stop and the program version are newer than this record.
+    // The counter of spent energy, the moment of a stop, the third button and the program version are newer than this record.
     // The boss is still far away, and without him everything is as it was before he was invented.
-    hash.update(JSON.stringify(room.world,(key,value)=>key==='used'||key==='stopLife'?undefined:key==='version'?8:
+    hash.update(JSON.stringify(room.world,(key,value)=>['used','stopLife','extraDown'].includes(key)?undefined:key==='version'?8:
       key==='heroes'?value.filter(h=>!h.giant):value))
   }
   // Recorded again with prices and grudges of the free battle. With both worth nothing and their

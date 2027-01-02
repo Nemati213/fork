@@ -115,7 +115,7 @@ test('random programs are told completely and the promised failures do fail',()=
     let source=samples[n%samples.length][1]
     for(let i=0;i<8;i++){
       const {ops}=compile(source),event=['press','hold','release','tick','hit'][random(5)],kinds=offered(event)
-      const key=event==='tick'||event==='hit'?[undefined,'LMB','Space'][random(3)]:random(2)?'LMB':'Space'
+      const key=event==='tick'||event==='hit'?[undefined,'LMB','Space','E'][random(4)]:['LMB','Space','E'][random(3)]
       const one=random(ops.length),two=ops.findIndex((o,j)=>j>one&&o.event===ops[one].event&&o.key===ops[one].key)
       const edit=random(5)?add(source,ops,kinds[random(kinds.length)],event,key):two>0&&random(2)?{swap:[one,two]}:remove(ops,one)
       const result=typeof edit==='string'?edit:revise(source,edit)
@@ -127,8 +127,8 @@ test('random programs are told completely and the promised failures do fail',()=
     dead+=lost.size
     const w=createLab(program)
     for(let t=0;t<3*HZ;t++){
-      const fire=t%50<30,dash=t%70>45
-      step(w,{0:{x:0,y:0,aim:t/40,fire,dash,cursor:{x:100,y:40}}})
+      const fire=t%50<30,dash=t%70>45,extra=t%60>20&&t%60<45
+      step(w,{0:{x:0,y:0,aim:t/40,fire,dash,extra,cursor:{x:100,y:40}}})
       for(const i of w.lab.ran){
         worked++
         assert.ok(!lost.has(i),source+'\n'+i)

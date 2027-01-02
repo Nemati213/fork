@@ -2,7 +2,7 @@
 :root{font:800 16px/1.3 "Nunito Variable",sans-serif;color:#203451;--margin:24px;--blue:#2177eb}
 html,body{overflow:hidden;overscroll-behavior:none;touch-action:manipulation}
 body{margin:0;background:#f3f7fc;-webkit-user-select:none;user-select:none;pointer-events:none}
-#field,.buttonIcon,#labSpace{-webkit-touch-callout:none}
+#field,.buttonIcon,.labSkill{-webkit-touch-callout:none}
 dialog{overflow:auto;overscroll-behavior:contain}
 [hidden]{display:none!important}
 button,input,dialog{pointer-events:auto}
@@ -89,6 +89,7 @@ kbd{font:900 13px/1.3 "Nunito Variable",sans-serif;border:1px solid #ccd9eb;back
 .skill b{font-weight:1000;font-size:14px;text-shadow:0 1px 2px white}
 .buttonIcon{width:65px;height:65px;display:grid;place-items:center;position:relative;background:linear-gradient(#55abff,#1d73ed);border:3px solid white;box-shadow:0 2px 5px #28477136,inset 0 -4px 0 #0002;border-radius:19px}
 #dash{background:linear-gradient(#39dcc2,#06af9d)}
+#extra{background:linear-gradient(#b893ff,#7b4fe3)}
 .buttonIcon i{position:absolute;inset:0;border-radius:16px;background:#14253f80;clip-path:inset(100% 0 0)}
 .buttonIcon svg{width:41px;height:41px;transform:translateY(-3px)}
 .buttonIcon .skillGlyph{width:36px;height:36px;stroke:white;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;fill:none}

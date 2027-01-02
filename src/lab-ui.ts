@@ -8,7 +8,7 @@ import {HighlightStyle,syntaxHighlighting,bracketMatching} from '@codemirror/lan
 import {autocompletion,closeBrackets,completionStatus,type CompletionContext} from '@codemirror/autocomplete'
 import {tags} from '@lezer/highlight'
 import {HZ,type Kit} from './abilities.ts'
-import {dashPreview,JUMP_WAIT,live as flying,readProgram} from './lab.ts'
+import {dashPreview,JUMP_WAIT,live as flying,nextMove,readProgram} from './lab.ts'
 import {bots,createLab,step,type World} from './world.ts'
 import {draw,record,aim,labCursor,resetCamera} from './view.ts'
 import {Controls} from './controls.ts'
@@ -36,7 +36,7 @@ function complete(ctx:CompletionContext){
   if(!token&&!ctx.explicit)return null
   const source=ctx.state.doc.toString()
   const names=Array.from(source.matchAll(/\blet\s+(\w+(?:\s*,\s*\w+)*)/g),m=>m[1].split(/\s*,\s*/)).flat()
-  const params=Array.from(source.matchAll(/on\.(tick|hit)\s*\(\s*(?:["'](?:Space|LMB)["']\s*,\s*)?\(?\s*(\w+)/g),m=>[m[1],m[2]])
+  const params=Array.from(source.matchAll(/on\.(tick|hit)\s*\(\s*(?:["'](?:Space|LMB|E)["']\s*,\s*)?\(?\s*(\w+)/g),m=>[m[1],m[2]])
   const ticks=params.filter(([event])=>event==='tick').map(([,name])=>name)
   const entries=['on.press','on.hold','on.release','on.tick','on.hit','projectile.create','input.cursor','self.dash','self.jump','speed','energy','angle','bounces',
     ...names.flatMap(n=>[n+'.alive',n+'.charge',n+'.launch']),
@@ -92,7 +92,9 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     if(past.length>30)past.shift()
   }
   const controls=new Controls()
-  const space=el('labSpace')
+  // The buttons besides the mouse. On a phone they are pressed right here.
+  const skills=([['Space','DashButton','Space','labSpace','labAction','labReady'],['E','ExtraButton','KeyE','labExtra','labExtraAction','labExtraReady']] as const)
+    .map(([key,button,code,id,action,ready])=>({key,button,code,node:el(id),action,ready}))
   const select=el('labSample') as HTMLSelectElement
   // Own programs come first. A value starts with its list: m for mine, s for samples.
   const current=()=>editor.state.doc.toString()
@@ -495,11 +497,12 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
   function gestures(){
     showShare()
     status='Код применён. Зажмите ЛКМ на поле.'
-    const mouseOps=program.ops.filter(op=>op.key!=='Space')
-    const spaceOps=program.ops.filter(op=>op.key==='Space'&&op.event!=='tick')
+    const mouseOps=program.ops.filter(op=>op.key===undefined||op.key==='LMB')
+    const uses=skills.map(skill=>({...skill,ops:program.ops.filter(op=>op.key===skill.key&&op.event!=='tick'&&op.event!=='hit')}))
     const onRelease=mouseOps.find(op=>op.event==='release')
-    el('labMouse').hidden=!mouseOps.some(op=>op.event!=='tick')
-    space.hidden=!spaceOps.length
+    const mouse=mouseOps.some(op=>op.key&&op.event!=='tick'&&op.event!=='hit')
+    el('labMouse').hidden=!mouse
+    for(const {node,ops} of uses)node.hidden=!ops.length
     el('labRelease').hidden=!onRelease
     text('labRelease',onRelease?.op==='launch'?'Отпустите для выстрела':onRelease?.op==='stop'?'Отпустите для остановки':
       onRelease?.op==='split'?'Отпустите для разделения':'Отпустите для действия')
@@ -507,7 +510,6 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     text('labGesture',hold?'Зажмите и ведите к цели':'Выстрел')
     if(!hold)status='Код применён. Нажмите ЛКМ на поле.'
     const second=(list:Op[])=>list.find(op=>op.event==='press'&&op.alive!==undefined)
-    const twice=second(spaceOps)
     if(mouseOps.some(op=>op.op==='charge'))text('labGesture','Зажмите для зарядки')
     else if(mouseOps.some(op=>op.event==='hold'&&op.op==='create'))text('labGesture','Зажмите для очереди')
     else if(mouseOps.some(op=>op.op==='push'&&op.force<0))text('labGesture','Бросьте воронку рядом с ботом')
@@ -521,17 +523,21 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     else if(mouseOps.some(op=>op.after!==undefined))text('labGesture','Запустите снаряд с таймером')
     else if(mouseOps.some(op=>op.op==='dash'))text('labGesture','Рывок')
     else if(mouseOps.some(op=>op.op==='jump'))text('labGesture','Прыжок к снаряду')
-    if(spaceOps.length){
-      const dash=spaceOps.find(op=>op.op==='dash')
-      const leap=spaceOps.find(op=>op.op==='jump')
-      const charge=spaceOps.some(op=>op.op==='charge')
-      const releaseOnly=spaceOps.every(op=>op.event==='release')
-      text('labAction',dash?(dash.event==='release'?'Рывок при отпускании':'Рывок'):leap?(leap.event==='release'?'Прыжок при отпускании':'Прыжок к снаряду'):charge?'Зарядка':releaseOnly?'Отпустите':'Навык')
-      status=twice?'Нажмите Space, а потом ещё раз.':charge?'Удерживайте Space рядом со снарядом.':leap?.event==='release'?'Удерживайте Space хотя бы '+String(JUMP_WAIT/HZ).replace('.',',')+' с и отпустите.':
-        releaseOnly?'Зажмите Space, прицельтесь и отпустите.':'Код применён. Нажмите Space на поле.'
+    again=([['labGesture',second(mouseOps)],...uses.map(({action,ops})=>[action,second(ops)] as const)] as const).flatMap(([id,op])=>op?[[id,op] as [string,Op]]:[])
+    if(again.length)status='Нажмите ЛКМ, а потом ещё раз.'
+    // Space is explained first, so its line stays when both are in use.
+    for(const {key,action,ops} of [...uses].reverse())if(ops.length){
+      const dash=ops.find(op=>op.op==='dash')
+      const leap=ops.find(op=>op.op==='jump')
+      const charge=ops.some(op=>op.op==='charge')
+      const pull=ops.find(op=>op.op==='push'&&op.event==='hold')
+      const releaseOnly=ops.every(op=>op.event==='release')
+      text(action,dash?(dash.event==='release'?'Рывок при отпускании':'Рывок'):leap?(leap.event==='release'?'Прыжок при отпускании':'Прыжок к снаряду'):charge?'Зарядка':
+        pull?.op==='push'?(pull.force<0?'Держите, чтобы тянуть':'Держите, чтобы толкать'):ops.some(op=>op.op==='field')?'Щит':releaseOnly?'Отпустите':'Навык')
+      status=second(ops)?'Нажмите '+key+', а потом ещё раз.':charge?'Удерживайте '+key+' рядом со снарядом.':leap?.event==='release'?'Удерживайте '+key+' хотя бы '+String(JUMP_WAIT/HZ).replace('.',',')+' с и отпустите.':
+        releaseOnly?'Зажмите '+key+', прицельтесь и отпустите.':'Код применён. Нажмите '+key+' на поле.'
     }
-    again=([['labGesture',second(mouseOps)],['labAction',twice]] as const).flatMap(([id,op])=>op?[[id,op] as [string,Op]]:[])
-    if(again.length&&!twice)status='Нажмите ЛКМ, а потом ещё раз.'
+    if(mouse&&uses.every(({ops})=>ops.length))status='Код применён. Работают ЛКМ, Space и E.'
     captions()
   }
   function help(show:boolean){
@@ -640,7 +646,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     text('labBrief',copied?'Скопировано. Вставьте в чат с ИИ':'Браузер не разрешил копирование')
     setTimeout(()=>text('labBrief','Скопировать описание для ИИ'),2500)
   }
-  space.onclick=e=>{if(e.detail===0)controls.taps.add('DashButton')}
+  for(const {node,button} of skills)node.onclick=e=>{if(e.detail===0)controls.taps.add(button)}
   el('labBot').onclick=()=>{
     world.lab!.armed=!world.lab!.armed
     showBot()
@@ -679,9 +685,11 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
       return
     }
     if(editor.hasFocus||e.ctrlKey||e.metaKey||e.altKey)return
-    if(e.code==='Space'&&!space.hidden&&!(e.target instanceof HTMLSelectElement||e.target instanceof HTMLButtonElement)){
+    // Space presses a focused button, and a list jumps to the letter E.
+    const skill=skills.find(({code,node})=>code===e.code&&!node.hidden)
+    if(skill&&!(e.target instanceof HTMLSelectElement||skill.key==='Space'&&e.target instanceof HTMLButtonElement)){
       e.preventDefault()
-      if(!e.repeat){unlock();controls.press('Space')}
+      if(!e.repeat){unlock();controls.press(skill.code)}
     }else if(['KeyW','KeyA','KeyS','KeyD'].includes(e.code)){
       e.preventDefault();controls.held.add(e.code)
     }
@@ -729,16 +737,16 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     if(attempt)showGoal()
     captions()
     const me=world.heroes[0],energy=me.energy
-    const input={...controls.direction(),aim:controls.touch.aim??aim(),fire:lab.down,
-      dash:controls.held.has('DashButton')||controls.held.has('Space')}
-    const preview=space.hidden?undefined:dashPreview(program,me.p,input,world.shots,lab.spaceDown)
-    if(!space.hidden){
+    const input={...controls.direction(),aim:controls.touch.aim??aim(),fire:lab.down,dash:lab.spaceDown}
+    for(const {key,button,code,node,ready} of skills){
+      if(node.hidden)continue
+      const preview=dashPreview(program,me.p,input,world.shots,key==='E'?lab.extraDown:lab.spaceDown,key)
       const wait=Math.max(me.dashCool,preview?.wait??0),cooling=!!preview&&wait>0
-      text('labReady',!preview?'':cooling?(Math.ceil(wait*10/HZ)/10).toFixed(1).replace('.',',')+' с':
+      text(ready,!preview?'':cooling?(Math.ceil(wait*10/HZ)/10).toFixed(1).replace('.',',')+' с':
         preview.length<1?'Стена':'⚡ '+preview.total)
-      space.classList.toggle('wait',cooling)
-      space.classList.toggle('empty',!!preview&&!cooling&&(preview.length<1||energy<preview.total))
-      space.classList.toggle('pressed',input.dash)
+      node.classList.toggle('wait',cooling)
+      node.classList.toggle('empty',!!preview&&!cooling&&(preview.length<1||energy<preview.total))
+      node.classList.toggle('pressed',controls.held.has(button)||controls.held.has(code))
     }
     text('labCharge',Math.floor(energy))
     el('labFill').style.width=energy+'%'
@@ -748,7 +756,7 @@ export function laboratory(field:HTMLCanvasElement,compiler:typeof import('./lab
     el('labDefense').hidden=!lab.armed&&!lab.blocked
     text('labDamage',damage)
     text('labMessage',now<until?message:'')
-    draw(world,dt,world.tick/HZ,true,null,acc,preview,controls.touch)
+    draw(world,dt,world.tick/HZ,true,null,acc,nextMove(lab,me.p,input,world.shots),controls.touch)
   }
   menu()
   knobs()

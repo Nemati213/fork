@@ -98,8 +98,8 @@ export class Remote{
     mini.gems=structuredClone(this.supplies.gems)
     if(mini.codes&&snap.code){
       // Known fields only, the program itself never comes from the host.
-      const {down,spaceDown,error,notice,blocked,spent,used}=snap.code
-      Object.assign(mini.codes[0],{down,spaceDown,error,notice,blocked,spent,used})
+      const {down,spaceDown,extraDown,error,notice,blocked,spent,used}=snap.code
+      Object.assign(mini.codes[0],{down,spaceDown,extraDown,error,notice,blocked,spent,used})
     }
     for(const input of this.pending)this.advance(input)
     const after=mini.heroes[0].p,gap=distance(before,after)

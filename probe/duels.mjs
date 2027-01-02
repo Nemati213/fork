@@ -1,4 +1,5 @@
-// node probe/duels.mjs [seed] [validation repeats per map] [mutants per generation] [--variety|--no-jump|--jump|--charge]
+// node probe/duels.mjs [seed] [validation repeats per map] [mutants per generation] [--variety|--no-jump|--jump|--charge|--third]
+// --third gives the strongest programs an action on the third button and compares them with themselves.
 // --jump searches the additional candidates only. Combine with the same seed --no-jump.
 // Recheck named anchors on identical panels across balance changes:
 // node probe/duels.mjs 90131 32 --fixed PullShort PullVenom Siphon Pull60
@@ -15,7 +16,7 @@ import {print} from '../src/lab-blocks.ts'
 
 const fixed=process.argv[4]==='--fixed'?process.argv.slice(5):undefined
 const jumps=process.argv[5]==='--jump',control=process.argv[5]==='--no-jump'
-const variety=!fixed&&process.argv[5]==='--variety'
+const variety=!fixed&&process.argv[5]==='--variety',thirds=!fixed&&process.argv[5]==='--third'
 const charges=!fixed&&process.argv.includes('--charge')
 const [seed=2712,repeats=3,batch=20]=process.argv.slice(2,fixed?4:5).filter(x=>x!=='--charge').map(Number)
 if(jumps&&batch<4)throw Error('Use at least four mutants per generation with --jump')
@@ -64,7 +65,7 @@ function scenario(map,held,s,i,j){
   return [seat(a,c,i),seat(b,d,j)]
 }
 
-function pilot({kit,program,jump,charge},{style,seed,cover,start}){
+function pilot({kit,program,jump,charge,third},{style,seed,cover,start}){
   const [kind,range,lead,error,delay,dodge]=style,rng=random(seed)
   const ops=program?.ops??[],lmb=!!kit||ops.some(o=>o.key==='LMB')
   const cost=kit?shotCost(kit):actionCost(program,lmb?'LMB':'Space')
@@ -74,7 +75,8 @@ function pilot({kit,program,jump,charge},{style,seed,cover,start}){
   const history=[],side=rng()<.5?1:-1
   const play=jump&&jumper(jump,side,cost)
   let seen
-  let last=-100,up=-10,walk=0,aim=0,dash=false,fire=false,cursor,still=false
+  let last=-100,up=-10,walk=0,aim=0,dash=false,fire=false,cursor,still=false,pressed=-100
+  const price=third&&actionCost(program,'E')
   return (w,h,enemy)=>{
     const t=w.tick,p=h.p
     // The minimap shows all heroes. Outside the viewport use only a coarse bearing.
@@ -114,10 +116,13 @@ function pilot({kit,program,jump,charge},{style,seed,cover,start}){
         last=t
         up=t+(charge?charge.hold+1:release?Math.max(6,Math.min(55,Math.round(gap/speed)-6)):4)
       }
+      // No random number here, or every other pilot would change with it.
+      if(third&&t>=pressed+30&&h.energy>=price&&(third.when==='threat'?seen.threat&&t>=delay:
+        seen.visible&&!blocked&&(third.when==='close'?gap<190:t-last>=5)))pressed=t
     }
     const key=x=>still||charge?.wait&&t<up||Math.abs(x)<.38?0:Math.sign(x)
     const input={x:key(Math.cos(walk)),y:key(Math.sin(walk)),aim,cursor,
-      fire:lmb&&(kit?fire:t<up),dash:lmb?dash:t<up}
+      fire:lmb&&(kit?fire:t<up),dash:lmb?dash:t<up,...(third&&t<pressed+4&&{extra:true})}
     return play?play(w,h,seen,input,input.fire):input
   }
 }
@@ -395,6 +400,29 @@ async function rank(roster,held,opponents=panel,prior){
   }).sort((a,b)=>b.score-a.score)
 }
 
+// What the third button can add to a program that is strong already: a defence, a way out,
+// a second weapon or a trap. when tells the pilot what to wait for.
+const press={event:'press',key:'E',handle:'extra'},own={event:'tick',key:'E',handle:'p'}
+const shield=(energy,size,mode)=>[{...press,op:'create',speed:80,energy},{...press,op:'stop'},{...press,op:'field',size,mode}]
+const actions={
+  mirror:['threat',shield(40,80,'reflect')],screen:['threat',shield(40,60,'absorb')],
+  leave:['threat',[{...press,handle:'self',op:'dash',direction:'left',range:120}]],
+  blink:['threat',[{...press,op:'jump',alive:'extra'},{...press,op:'create',speed:500,energy:4,gone:'extra'}]],
+  frost:['attack',[{...press,op:'create',speed:900,energy:20},{...press,event:'hit',handle:'p',op:'slow',percent:50,time:1500}]],
+  leech:['attack',[{...press,op:'create',speed:900,energy:30},{...press,event:'hit',handle:'p',op:'drain',amount:20}]],
+  well:['attack',[{...press,op:'create',speed:360,energy:40},{...own,op:'stop',after:400},{...own,op:'push',force:-200,reach:220,after:400}]],
+  second:['attack',[{...press,op:'create',speed:900,energy:40}]],
+  mine:['close',[{...press,op:'create',speed:80,energy:40},{...press,op:'stop'},{...own,op:'burst',near:90}]]
+}
+function thirdButton(){
+  const leaders=rechecks.filter(l=>['Mirror60','Guard','RushFuse','Pull60'].includes(l.name))
+  return leaders.flatMap(l=>[l,...Object.entries(actions).map(([name,[when,ops]])=>{
+    const ir=readProgram({version:VERSION,ops:[...l.program.ops,...ops.map(o=>({...o,line:1}))]})
+    if(typeof ir==='string')throw Error(name+': '+ir)
+    return {...program(l.name+'+'+name,print(ir.ops)),third:{when}}
+  })])
+}
+
 const time=()=>Math.round(performance.now()/1000)+'s'
 const features=['angle','bounces','force','field','slow','poison','drain','split']
 // An independent population keeps the control mutations and the reference
@@ -475,6 +503,7 @@ async function chargeSearch(){
 }
 
 async function search(){
+  if(thirds)return thirdButton()
   if(charges)return chargeSearch()
   if(jumps)return jumpSearch()
   const pool=[...new Set([...panel,...ordinary,...stock,...controls,...hits])]
@@ -522,7 +551,7 @@ async function main(){
   const validation=await rank(finalists,true)
   console.log(time(),duels,'duels',finalists.length,'validated',
     {heldOut:duels-searched,perEntry:2*panel.length*valCases.length,draws,timeouts})
-  if(variety||control||jumps||charges){
+  if(variety||control||jumps||charges||thirds){
     if(charges)console.log('After genes: charge settings, duels with energy transferred')
     if(jumps)console.log('After genes: duels with jump, jumps, through solid, draws, timeouts')
     for(const {load,score,ci,metrics} of validation)

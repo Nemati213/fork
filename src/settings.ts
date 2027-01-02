@@ -11,6 +11,8 @@ export function readSettings(raw:string|null):Settings{
   if(!raw||raw.length>2000)return result
   try{
     const {keys,sound,volume}=JSON.parse(raw)??{}
+    // A list stored before the third button has one key less. Eleven keys cannot take all of these.
+    if(Array.isArray(keys)&&keys.length===defaults.length-1)keys.push([...'EQRCXZTGVBNM'].map(k=>'Key'+k).find(k=>!keys.includes(k)))
     // Two actions on one key would leave the second one dead.
     if(Array.isArray(keys)&&keys.length===defaults.length&&new Set(keys).size===keys.length&&
       keys.every(k=>typeof k==='string'&&(k==='Mouse0'||assignable.test(k))))result.keys=keys

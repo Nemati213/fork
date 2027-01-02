@@ -303,7 +303,31 @@ def machine_gun():
     return game
 
 
+def snare():
+    game = Program()
+    mine, shot = game.shot("mine"), game.shot("shot")
+
+    @game.press("Space")
+    def place():
+        with mine.alive():
+            mine.burst()
+        with mine.gone():
+            mine.create(speed=80, energy=45)
+            mine.stop()
+
+    @game.hold("E")
+    def pull():
+        mine.push(200, -170)
+
+    @game.press("LMB")
+    def fire():
+        shot.create(speed=620, energy=20)
+
+    return game
+
+
 EXAMPLES = {
+    "Капкан": snare,
     "Мина по кнопке": button_mine,
     "Автомат": machine_gun,
     "Заряженный выстрел": charged_shot,

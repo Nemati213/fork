@@ -15,7 +15,7 @@ type Create=Op & {op:'create'}
 type Item={op:Op,ops:number[],still?:boolean,volley?:Create[]}
 // about is the round a line speaks of, so the next line may call it "он".
 type Clause={who:string,verb:string,note?:string,about?:string}
-const buttons:Record<LabKey,string>={LMB:'ЛКМ',Space:'Space'}
+const buttons:Record<LabKey,string>={LMB:'ЛКМ',Space:'Space',E:'E'}
 const order:Trigger[]=['press','hold','release','tick','hit']
 const plural=new Intl.PluralRules('ru')
 const shards=(n:number)=>{

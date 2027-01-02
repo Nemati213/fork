@@ -186,11 +186,11 @@ const settled=ops=>{
 test('random conditions survive every edit of the blocks',()=>{
   let seed=11,total=0,conditions=0,refused=0
   const random=n=>((seed=Math.imul(seed,1103515245)+12345&0x7fffffff)>>>12)%n
-  for(const name of ['Мина по кнопке','Метка возврата','Выстрел из засады','Автомат','Налёт','Косой дубль'])for(let run=0;run<4;run++){
+  for(const name of ['Мина по кнопке','Метка возврата','Выстрел из засады','Автомат','Налёт','Косой дубль','Капкан'])for(let run=0;run<4;run++){
     let source=sample(name)
     for(let n=0;n<40;n++){
       const {ops}=compile(source),i=random(ops.length),op=ops[i],names=[...new Set(ops.filter(o=>o.op==='create').map(o=>o.handle))]
-      const key=random(2)?'LMB':'Space',event=['press','hold','release'][random(3)],offers=offered(event),what=random(5)
+      const key=['LMB','Space','E'][random(3)],event=['press','hold','release'][random(3)],offers=offered(event),what=random(5)
       const j=ops.findIndex((o,j)=>j>i&&o.event===op.event&&o.key===op.key),watch=names[random(names.length)],side=random(3)
       const edit=what===0?add(source,ops,offers[random(offers.length)],event,key):what===1?remove(ops,i):what===2&&j>0?{swap:[i,j]}:
         {set:i,op:{...op,alive:side===1?watch:undefined,gone:side===2?watch:undefined}}

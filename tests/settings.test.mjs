@@ -23,7 +23,7 @@ test('keys and sound come back after a reload and drive the hero',()=>{
 test('damaged settings give the standard ones, field by field',()=>{
   for(const raw of [null,'','{','null','5','[]','"x"','x'.repeat(3000)])assert.deepEqual(readSettings(raw),fresh,String(raw).slice(0,9))
   const read=value=>readSettings(JSON.stringify(value))
-  for(const keys of [5,[],defaults.slice(1),defaults.with(0,'KeyS'),defaults.with(0,'Escape'),defaults.with(0,'Tab'),defaults.with(0,7),defaults.with(0,'KeyWW')])
+  for(const keys of [5,[],defaults.slice(2),defaults.with(0,'KeyS'),defaults.with(0,'Escape'),defaults.with(0,'Tab'),defaults.with(0,7),defaults.with(0,'KeyWW')])
     assert.deepEqual(read({keys,sound:false,volume:40}),{keys:defaults,sound:false,volume:40},JSON.stringify(keys))
   for(const volume of [-5,101,2.5,'40',null])assert.deepEqual(read({sound:'no',volume}),fresh)
   // The list of defaults itself must never be handed out for changes.

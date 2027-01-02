@@ -89,7 +89,7 @@ export function createLab(program:Program,armed=false,starts:Point[]=labStarts){
   return w
 }
 export function labState(program:Program,armed=false):LabState{
-  return {program,down:false,spaceDown:false,spent:0,used:0,notice:'',error:'',armed,blocked:0}
+  return {program,down:false,spaceDown:false,extraDown:false,spent:0,used:0,notice:'',error:'',armed,blocked:0}
 }
 // source is kept for a program of the author, he may change the saved one during the battle.
 export type Rival={name:string,program:Program,source?:string}
